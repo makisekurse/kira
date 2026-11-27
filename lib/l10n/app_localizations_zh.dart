@@ -4133,6 +4133,138 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get accountViewCopiedToast => '已复制';
+
+  @override
+  String get readerPageLayout => '页面布局';
+
+  @override
+  String get readerPageLayoutSingle => '单页';
+
+  @override
+  String get readerPageLayoutDouble => '双页';
+
+  @override
+  String get readerPageLayoutAuto => '自动';
+
+  @override
+  String get readerPageLayoutHintSingle => '当前使用单页';
+
+  @override
+  String get readerPageLayoutHintDoubleActive => '当前使用双页';
+
+  @override
+  String get readerPageLayoutHintDoubleWaiting => '横屏时自动切换为双页';
+
+  @override
+  String get readerPageLayoutHintAutoActive => '当前使用双页 · 随屏幕宽度自动切换';
+
+  @override
+  String get readerPageLayoutHintAutoWaiting => '大屏横屏时自动显示双页';
+
+  @override
+  String get readerFirstPageSingle => '每章首张单页';
+
+  @override
+  String get readerFirstPageSingleDesc => '将每章第 1 页（封面/扉页）单独显示，不与第 2 页拼接';
+
+  @override
+  String get readerQuickPairingTooltip => '错位拼页纠偏';
+
+  @override
+  String get readerQuickPairingAdjusted => '已调整当前拼页配对';
+
+  @override
+  String get readerQuickPairingRestored => '已恢复当前默认拼页';
+
+  @override
+  String get readerQualitySection => '画质增强';
+
+  @override
+  String get readerQualitySummaryOff => '已关闭';
+
+  @override
+  String readerQualitySummarySharpness(int percent) {
+    return '锐化 $percent%';
+  }
+
+  @override
+  String readerQualitySummaryRestore(String mode, String level) {
+    return '$mode · $level';
+  }
+
+  @override
+  String get readerQualityLiveAdjustHint => '点击进入实时放大预览与调节';
+
+  @override
+  String get readerQualityBack => '返回';
+
+  @override
+  String get readerQualityCompareBefore => '查看原图';
+
+  @override
+  String get readerQualityCompareAfter => '查看增强后';
+
+  @override
+  String get readerQualityComparingOriginal => '当前显示原图（对比模式）';
+
+  @override
+  String get readerRestoreTitle => '画质修复（Anime4K）';
+
+  @override
+  String get readerRestoreModeOff => '关';
+
+  @override
+  String get readerRestoreModeRestore => 'Restore';
+
+  @override
+  String get readerRestoreModeSoft => 'RestoreSoft';
+
+  @override
+  String get readerRestoreLevelLabel => '模型档位';
+
+  @override
+  String get readerRestoreStatusOriginal => '原图';
+
+  @override
+  String get readerRestoreStatusWaiting => '等待原图加载';
+
+  @override
+  String get readerRestoreStatusProcessing => '修复中，先显示原图';
+
+  @override
+  String get readerRestoreStatusReadyCached => '已修复 · 使用缓存';
+
+  @override
+  String readerRestoreStatusReadyTimed(int ms) {
+    return '已修复 · $ms ms';
+  }
+
+  @override
+  String get readerRestoreStatusTooLarge => '图片分辨率超出处理上限，显示原图';
+
+  @override
+  String get readerRestoreStatusUnavailable => '当前设备不支持 Vulkan 修复，显示原图';
+
+  @override
+  String get readerRestoreStatusFailed => '修复失败，显示原图';
+
+  @override
+  String get readerSharpenTitle => '边缘锐化';
+
+  @override
+  String get readerSharpenStrength => '锐化强度';
+
+  @override
+  String get readerSharpenReset => '恢复默认';
+
+  @override
+  String get readerSharpenPausedByRestore => '画质修复开启时自动暂停锐化';
+
+  @override
+  String get readerSharpenUnavailable => '当前渲染环境不支持锐化，显示原图';
+
+  @override
+  String get readerSharpenTooLarge => '图片尺寸超出锐化上限，显示原图';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -8264,4 +8396,136 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get accountViewCopiedToast => '已複製';
+
+  @override
+  String get readerPageLayout => '頁面佈局';
+
+  @override
+  String get readerPageLayoutSingle => '單頁';
+
+  @override
+  String get readerPageLayoutDouble => '雙頁';
+
+  @override
+  String get readerPageLayoutAuto => '自動';
+
+  @override
+  String get readerPageLayoutHintSingle => '目前使用單頁';
+
+  @override
+  String get readerPageLayoutHintDoubleActive => '目前使用雙頁';
+
+  @override
+  String get readerPageLayoutHintDoubleWaiting => '橫螢幕時自動切換為雙頁';
+
+  @override
+  String get readerPageLayoutHintAutoActive => '目前使用雙頁 · 隨螢幕寬度自動切換';
+
+  @override
+  String get readerPageLayoutHintAutoWaiting => '大螢幕橫向時自動顯示雙頁';
+
+  @override
+  String get readerFirstPageSingle => '每章首張單頁';
+
+  @override
+  String get readerFirstPageSingleDesc => '將每章第 1 頁（封面／扉頁）單獨顯示，不與第 2 頁拼接';
+
+  @override
+  String get readerQuickPairingTooltip => '錯位拼頁糾偏';
+
+  @override
+  String get readerQuickPairingAdjusted => '已調整目前拼頁配對';
+
+  @override
+  String get readerQuickPairingRestored => '已恢復目前預設拼頁';
+
+  @override
+  String get readerQualitySection => '畫質增強';
+
+  @override
+  String get readerQualitySummaryOff => '已關閉';
+
+  @override
+  String readerQualitySummarySharpness(int percent) {
+    return '銳化 $percent%';
+  }
+
+  @override
+  String readerQualitySummaryRestore(String mode, String level) {
+    return '$mode · $level';
+  }
+
+  @override
+  String get readerQualityLiveAdjustHint => '點擊進入即時放大預覽與調節';
+
+  @override
+  String get readerQualityBack => '返回';
+
+  @override
+  String get readerQualityCompareBefore => '檢視原圖';
+
+  @override
+  String get readerQualityCompareAfter => '檢視增強後';
+
+  @override
+  String get readerQualityComparingOriginal => '目前顯示原圖（對比模式）';
+
+  @override
+  String get readerRestoreTitle => '畫質修復（Anime4K）';
+
+  @override
+  String get readerRestoreModeOff => '關';
+
+  @override
+  String get readerRestoreModeRestore => 'Restore';
+
+  @override
+  String get readerRestoreModeSoft => 'RestoreSoft';
+
+  @override
+  String get readerRestoreLevelLabel => '模型檔位';
+
+  @override
+  String get readerRestoreStatusOriginal => '原圖';
+
+  @override
+  String get readerRestoreStatusWaiting => '等待原圖載入';
+
+  @override
+  String get readerRestoreStatusProcessing => '修復中，先顯示原圖';
+
+  @override
+  String get readerRestoreStatusReadyCached => '已修復 · 使用快取';
+
+  @override
+  String readerRestoreStatusReadyTimed(int ms) {
+    return '已修復 · $ms ms';
+  }
+
+  @override
+  String get readerRestoreStatusTooLarge => '圖片解析度超出處理上限，顯示原圖';
+
+  @override
+  String get readerRestoreStatusUnavailable => '目前裝置不支援 Vulkan 修復，顯示原圖';
+
+  @override
+  String get readerRestoreStatusFailed => '修復失敗，顯示原圖';
+
+  @override
+  String get readerSharpenTitle => '邊緣銳化';
+
+  @override
+  String get readerSharpenStrength => '銳化強度';
+
+  @override
+  String get readerSharpenReset => '恢復預設';
+
+  @override
+  String get readerSharpenPausedByRestore => '畫質修復開啟時自動暫停銳化';
+
+  @override
+  String get readerSharpenUnavailable => '目前算繪環境不支援銳化，顯示原圖';
+
+  @override
+  String get readerSharpenTooLarge => '圖片尺寸超出銳化上限，顯示原圖';
 }

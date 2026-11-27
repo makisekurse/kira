@@ -16,6 +16,7 @@ import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chapter.dart';
 import '../models/chapter_comment.dart';
+import '../models/reader_settings.dart';
 import '../models/user_manager.dart';
 import '../repositories/comic_detail_repository.dart';
 import '../routing/app_router.dart';
@@ -46,8 +47,12 @@ import '../widgets/settings_section.dart';
 import 'chapter_comment_display.dart';
 import 'chapter_comments_sheet.dart';
 import 'reader/chain_scroll_layout.dart';
+import 'reader/reader_image_enhancer.dart';
 import 'reader/reader_image_viewer.dart';
 import 'reader/reader_long_press_zoom.dart';
+import 'reader/reader_quality_panel.dart';
+import 'reader/reader_restore_engine.dart';
+import 'reader/reader_spread.dart';
 
 part 'reader/reader_auto_scroll.dart';
 part 'reader/reader_bottom_bar.dart';
@@ -88,6 +93,9 @@ class ReaderPage extends StatefulWidget {
   /// [_ReaderPageState._exitToCatalog] 据此决定 pop 还是原地替换详情页。
   final bool noCatalogBelow;
 
+  /// 可选注入的画质修复计算后端（生产默认使用 Android Vulkan FFI，测试可注入替身）。
+  final ReaderRestoreBackend? restoreBackend;
+
   const ReaderPage({
     super.key,
     required this.pathWord,
@@ -98,6 +106,7 @@ class ReaderPage extends StatefulWidget {
     this.chapterListPage,
     this.initialPage = 1,
     this.noCatalogBelow = false,
+    this.restoreBackend,
   });
 
   @override
@@ -251,9 +260,31 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   // 图片原始尺寸缓存：key 为图片 URL / 本地路径。
   // 用于在竖向滚动模式下为占位符和错误 Widget 提供与真实图片一致的预估高度，
-  // 避免 placeholder → 真图尺寸不同导致的页面跳动。
+  // 以及在双页模式下识别横图并自动独占单页。
   // Map 保持插入序，超限时淘汰最早写入的项。
   final Map<String, Size> _imageNaturalSizes = {};
+  final Set<String> _failedImageSources = {};
+
+  // 双页拼页状态：按章节 UUID 记录一键错位纠偏断点，不跨章配对。
+  final Map<String, List<int>> _pairingRestarts = {};
+  List<ReaderSpreadPageEntry> _spreadPages = const [];
+  List<ReaderSpread> _spreads = const [];
+  bool _lastSpreadActive = false;
+  bool _spreadRelayoutScheduled = false;
+
+  // 画质增强（Anime4K Vulkan 修复 + GPU 防光晕锐化）与实时预览面板状态。
+  late final ReaderRestoreController _restoreController;
+  final PinchZoomController _activePageZoomController = PinchZoomController();
+  bool _qualityPanelOpen = false;
+  bool _qualityCompareOriginal = false;
+  ReaderRestoreStatus _restoreStatus = const ReaderRestoreStatus(
+    ReaderRestoreStage.original,
+  );
+  bool _sharpenApplied = true;
+
+  bool get _hasAnyImageEnhancement =>
+      _user.reader.restoreMode != ReaderRestoreMode.off ||
+      _user.reader.sharpness > 0;
 
   // 评论缓存按章节 uuid 存放，连续阅读链中各章均可独立缓存，
   // 供分隔区评论按钮显示数量并避免重复打开时重新加载。
@@ -324,6 +355,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _restoreController = ReaderRestoreController(
+      backend: widget.restoreBackend,
+    );
     WidgetsBinding.instance.addObserver(this);
     _user.reader.addListener(_onScreenOnSettingsChanged);
     _setScreenOn(_user.reader.keepScreenOn);
@@ -355,6 +389,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _setScreenOn(false);
     // 进度保存是防抖的，离开阅读页必须立刻落盘，否则最后几页会丢。
     unawaited(ReadingHistory.flush());
+    unawaited(_restoreController.dispose());
     _setVolumeIntercept(false);
     _systemUi.restore();
     _volumeChannel.setMethodCallHandler(null);
@@ -367,6 +402,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _autoScrollGeneration++;
     _autoScrollResumeTimer?.cancel();
     _pageController.dispose();
+    _activePageZoomController.dispose();
     _scrollZoomController.dispose();
     super.dispose();
   }
@@ -407,6 +443,58 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _setScreenOn(
       state == AppLifecycleState.resumed && _user.reader.keepScreenOn,
     );
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(_restoreController.releaseResources());
+    }
+  }
+
+  void _handleRestoreStatusChanged(ReaderRestoreStatus status) {
+    if (!mounted || status == _restoreStatus) return;
+    setState(() => _restoreStatus = status);
+  }
+
+  void _handleSharpenAppliedChanged(bool applied) {
+    if (!mounted || applied == _sharpenApplied) return;
+    setState(() => _sharpenApplied = applied);
+  }
+
+  void _openQualityPanel() {
+    if (!mounted || _qualityPanelOpen) return;
+    _pauseAutoScrollForOverlay();
+    setState(() {
+      _qualityPanelOpen = true;
+      _qualityCompareOriginal = false;
+      _showToolbar = false;
+    });
+    _systemUi.setToolbarVisible(false);
+    // 进入实时画质调节面板时仅自动放大一次，方便观察细线、小字与网点；
+    // 后续切档、切换模式或退出面板均保持用户手动调整的位置与缩放。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_qualityPanelOpen) return;
+      if (_isPageMode) {
+        if (!_activePageZoomController.zoomed) {
+          _activePageZoomController.zoomTo(3.0);
+        }
+      } else {
+        if (!_scrollZoomController.zoomed) {
+          _scrollZoomController.zoomTo(2.5);
+        }
+      }
+    });
+  }
+
+  void _closeQualityPanel() {
+    if (!mounted || !_qualityPanelOpen) return;
+    setState(() {
+      _qualityPanelOpen = false;
+      _qualityCompareOriginal = false;
+    });
+    if (_user.reader.restoreMode == ReaderRestoreMode.off) {
+      unawaited(_restoreController.releaseResources());
+    }
+    _resumeAutoScrollAfterOverlay();
   }
 
   /// 「返回目录」统一出口：顶栏、章末按钮、末尾空白页、滚动回顶、
@@ -453,11 +541,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         ..add(_detail!);
       _chainIndex = 0;
     }
+    if (mounted) {
+      _lastSpreadActive = shouldUseSpreadLayout(
+        layout: _user.reader.pageLayout,
+        isPageMode: _isPageMode,
+        viewportSize: MediaQuery.sizeOf(context),
+      );
+    }
     _rebuildChainStructure();
     if (_isPageMode) {
       final oldController = _pageController;
-      final initialIndex = _chainChapterStart(_chainIndex) + (page - 1);
-      _pageController = PageController(initialPage: initialIndex);
+      final rawGlobal = _chainChapterStart(_chainIndex) + (page - 1);
+      final initialSpread = spreadIndexForGlobalPage(_spreads, rawGlobal);
+      _pageController = PageController(initialPage: initialSpread);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         oldController.dispose();
       });
@@ -498,10 +594,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       builder: (_) => _ReaderSettingsPanel(
         onChanged: _onSettingsChanged,
         onAutoScrollVisibilityChanged: _onUserSettingsChanged,
+        onOpenQualityPanel: _openQualityPanel,
       ),
     ).whenComplete(() {
       if (!mounted) return;
-      _resumeAutoScrollAfterOverlay();
+      if (!_qualityPanelOpen) {
+        _resumeAutoScrollAfterOverlay();
+      }
     });
   }
 
@@ -513,9 +612,35 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final viewportSize = MediaQuery.sizeOf(context);
+    final spreadActive = shouldUseSpreadLayout(
+      layout: _user.reader.pageLayout,
+      isPageMode: _isPageMode,
+      viewportSize: viewportSize,
+    );
+    if (spreadActive != _lastSpreadActive) {
+      _lastSpreadActive = spreadActive;
+      if (_chain.isNotEmpty) {
+        final anchorGlobal = _currentGlobalPageIndex;
+        _rebuildSpreads(spreadActive: spreadActive);
+        final targetSpread = spreadIndexForGlobalPage(_spreads, anchorGlobal);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_isPageMode || !_pageController.hasClients) return;
+          if (_pageController.page?.round() != targetSpread) {
+            _pageController.jumpToPage(targetSpread);
+          }
+        });
+      }
+    }
+
+    final quickPairingTarget = _currentQuickPairingTarget;
+    final quickPairingActive =
+        quickPairingTarget != null &&
+        (_pairingRestarts[_currentUuid]?.contains(quickPairingTarget) ?? false);
+    final effectiveShowToolbar = _showToolbar && !_qualityPanelOpen;
 
     final content = AnnotatedRegion<SystemUiOverlayStyle>(
-      value: _showToolbar
+      value: effectiveShowToolbar
           ? ReaderChrome.systemUiToolbar
           : ReaderChrome.systemUiImmersive,
       child: Scaffold(
@@ -563,7 +688,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 ),
               ),
             // 状态显示（时间/电量/网络/页码/帧率）：默认关闭，开启后按设置停在六位之一
-            if (_user.reader.statusOverlay)
+            if (_user.reader.statusOverlay && !_qualityPanelOpen)
               Positioned(
                 top: _statusOverlayIsTop ? 0 : null,
                 bottom: _statusOverlayIsTop ? null : 0,
@@ -587,7 +712,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                       ),
               ),
             _ReaderTopBar(
-              showToolbar: _showToolbar,
+              showToolbar: effectiveShowToolbar,
               chapterName: _detail?.name ?? widget.chapterName,
               slideOffset: _hiddenToolbarSlideOffset,
               onBack: () => Navigator.pop(context),
@@ -595,10 +720,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               onToggleBookmark: _detail == null ? null : _toggleBookmark,
               isRefreshing: _refreshingChapter,
               onRefresh: _detail == null ? null : _refreshChapter,
+              quickPairingActive: quickPairingActive,
+              onToggleQuickPairing: quickPairingTarget != null
+                  ? _toggleQuickPairing
+                  : null,
             ),
             if (_detail != null)
               _ReaderBottomBar(
-                showToolbar: _showToolbar,
+                showToolbar: effectiveShowToolbar,
                 currentPage: _currentPage,
                 totalPage: _detail!.contents.length,
                 hasPrev: _detail!.prev != null,
@@ -614,10 +743,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 onPageChanged: (page) {
                   setState(() => _currentPage = page);
                   if (_isPageMode) {
-                    final globalIndex = _continuousReading
+                    final rawGlobal = _continuousReading
                         ? _chainChapterStart(_chainIndex) + (page - 1)
-                        : page;
-                    _pageController.jumpToPage(globalIndex);
+                        : (page - 1);
+                    final targetSpread = spreadIndexForGlobalPage(
+                      _spreads,
+                      rawGlobal,
+                    );
+                    _pageController.jumpToPage(targetSpread);
                   } else {
                     _jumpToScrollPage(
                       page,
@@ -642,12 +775,49 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                     ? () => _goChapter(_detail!.next)
                     : null,
               ),
+            if (_qualityPanelOpen)
+              ReaderQualityPanel(
+                settings: _user.reader,
+                restoreStatus: _restoreStatus,
+                restoreUnavailableReason: _restoreController.unavailableReason,
+                sharpenSupported: !ReaderSharpenProgram.failed,
+                sharpenApplied: _sharpenApplied,
+                compareOriginal: _qualityCompareOriginal,
+                onToggleCompare: () => setState(
+                  () => _qualityCompareOriginal = !_qualityCompareOriginal,
+                ),
+                onRestoreModeChanged: (mode) async {
+                  await _user.reader.setRestoreMode(mode);
+                  if (mode == ReaderRestoreMode.off) {
+                    _restoreController.bumpGeneration();
+                  }
+                  if (mounted) setState(() {});
+                },
+                onRestoreLevelChanged: (level) async {
+                  await _user.reader.setActiveRestoreLevel(level);
+                  if (mounted) setState(() {});
+                },
+                onSharpnessChanged: (value) async {
+                  await _user.reader.setSharpness(value);
+                  if (mounted) setState(() {});
+                },
+                onResetSharpness: () async {
+                  await _user.reader.resetSharpness();
+                  if (mounted) setState(() {});
+                },
+                onClose: _closeQualityPanel,
+              ),
           ],
         ),
       ),
     );
     return PopScope(
+      canPop: !_qualityPanelOpen,
       onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _qualityPanelOpen) {
+          _closeQualityPanel();
+          return;
+        }
         if (didPop) _systemUi.restore();
       },
       child: content,

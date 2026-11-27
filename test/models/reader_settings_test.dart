@@ -321,4 +321,76 @@ void main() {
       expect(callCount, 1);
     });
   });
+
+  group('spread layout and image quality enhancement', () {
+    test('defaults are safe and disabled by default', () {
+      expect(settings.pageLayout, ReaderPageLayout.single);
+      expect(settings.firstPageSingle, isTrue);
+      expect(settings.sharpness, 0.0);
+      expect(settings.sharpnessRestore, ReaderSettings.defaultSharpnessRestore);
+      expect(settings.restoreMode, ReaderRestoreMode.off);
+      expect(settings.restoreLastMode, ReaderRestoreMode.restore);
+      expect(settings.restoreLevel, ReaderRestoreLevel.m);
+      expect(settings.restoreSoftLevel, ReaderRestoreLevel.m);
+      expect(settings.activeRestoreLevel, ReaderRestoreLevel.m);
+    });
+
+    test(
+      'pageLayout and firstPageSingle persist across cold restarts',
+      () async {
+        await settings.setPageLayout(ReaderPageLayout.auto);
+        await settings.setFirstPageSingle(false);
+
+        settings.resetPrefsCache();
+        await settings.initFromPrefs(await SharedPreferences.getInstance());
+
+        expect(settings.pageLayout, ReaderPageLayout.auto);
+        expect(settings.firstPageSingle, isFalse);
+      },
+    );
+
+    test(
+      'sharpness normalizes to 5% steps and remembers last non-zero value',
+      () async {
+        await settings.setSharpness(0.37);
+        expect(settings.sharpness, 0.35);
+        expect(settings.sharpnessRestore, 0.35);
+
+        await settings.setSharpness(0.0);
+        expect(settings.sharpness, 0.0);
+        expect(settings.sharpnessRestore, 0.35);
+
+        await settings.resetSharpness();
+        expect(settings.sharpness, 0.0);
+        expect(
+          settings.sharpnessRestore,
+          ReaderSettings.defaultSharpnessRestore,
+        );
+      },
+    );
+
+    test('Restore and RestoreSoft remember levels independently', () async {
+      await settings.setRestoreMode(ReaderRestoreMode.restore);
+      await settings.setActiveRestoreLevel(ReaderRestoreLevel.vl);
+      expect(settings.restoreLevel, ReaderRestoreLevel.vl);
+      expect(settings.restoreSoftLevel, ReaderRestoreLevel.m);
+
+      await settings.setRestoreMode(ReaderRestoreMode.soft);
+      expect(settings.activeRestoreLevel, ReaderRestoreLevel.m);
+      await settings.setActiveRestoreLevel(ReaderRestoreLevel.s);
+      expect(settings.restoreSoftLevel, ReaderRestoreLevel.s);
+      expect(settings.restoreLevel, ReaderRestoreLevel.vl);
+
+      await settings.setRestoreMode(ReaderRestoreMode.off);
+      expect(settings.restoreLastMode, ReaderRestoreMode.soft);
+      expect(settings.activeRestoreLevel, ReaderRestoreLevel.s);
+
+      settings.resetPrefsCache();
+      await settings.initFromPrefs(await SharedPreferences.getInstance());
+      expect(settings.restoreMode, ReaderRestoreMode.off);
+      expect(settings.restoreLastMode, ReaderRestoreMode.soft);
+      expect(settings.restoreLevel, ReaderRestoreLevel.vl);
+      expect(settings.restoreSoftLevel, ReaderRestoreLevel.s);
+    });
+  });
 }

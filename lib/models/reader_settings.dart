@@ -6,6 +6,58 @@ import '../utils/app_logger.dart';
 import 'prefs_store.dart';
 import 'reader_status_prefs.dart';
 
+/// 漫画翻页模式的页面布局方式。
+enum ReaderPageLayout {
+  single('single'),
+  doublePage('double'),
+  auto('auto');
+
+  final String storageValue;
+  const ReaderPageLayout(this.storageValue);
+
+  static ReaderPageLayout fromStorage(String? value) => switch (value) {
+    'double' => ReaderPageLayout.doublePage,
+    'auto' => ReaderPageLayout.auto,
+    _ => ReaderPageLayout.single,
+  };
+}
+
+/// 漫画画质修复模式（Anime4K 同尺寸修复）。
+enum ReaderRestoreMode {
+  off('off'),
+  restore('restore'),
+  soft('soft');
+
+  final String storageValue;
+  const ReaderRestoreMode(this.storageValue);
+
+  static ReaderRestoreMode fromStorage(String? value) => switch (value) {
+    'restore' => ReaderRestoreMode.restore,
+    'soft' => ReaderRestoreMode.soft,
+    _ => ReaderRestoreMode.off,
+  };
+}
+
+/// Anime4K 同尺寸修复网络档位。
+enum ReaderRestoreLevel {
+  s('S'),
+  m('M'),
+  l('L'),
+  vl('VL'),
+  ul('UL');
+
+  final String label;
+  const ReaderRestoreLevel(this.label);
+
+  static ReaderRestoreLevel fromStorage(String? value) => switch (value) {
+    'S' => ReaderRestoreLevel.s,
+    'L' => ReaderRestoreLevel.l,
+    'VL' => ReaderRestoreLevel.vl,
+    'UL' => ReaderRestoreLevel.ul,
+    _ => ReaderRestoreLevel.m,
+  };
+}
+
 /// Reader-specific settings, extracted from UserManager.
 ///
 /// Each field change notifies only the listeners of *this* store,
@@ -15,10 +67,23 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   factory ReaderSettings() => _instance;
   ReaderSettings._();
 
+  static const double defaultSharpness = 0.0;
+  static const double defaultSharpnessRestore = 0.20;
+  static const double minSharpnessRestore = 0.05;
+  static const double maxSharpness = 1.0;
+
   // ── Preference keys ────────────────────────────────────────────────
 
   static const _keyMode = 'reader_mode';
   static const _keyScrollDirection = 'reader_scroll_direction';
+  static const _keyPageLayout = 'reader_page_layout';
+  static const _keyFirstPageSingle = 'reader_first_page_single';
+  static const _keySharpness = 'reader_sharpness';
+  static const _keySharpnessRestore = 'reader_sharpness_restore';
+  static const _keyRestoreMode = 'reader_restore_mode';
+  static const _keyRestoreLastMode = 'reader_restore_last_mode';
+  static const _keyRestoreLevel = 'reader_restore_level';
+  static const _keyRestoreSoftLevel = 'reader_restore_soft_level';
   static const _keyImageGap = 'reader_image_gap';
   static const _keyVolumeKey = 'reader_volume_key';
   static const _keyKeepScreenOn = 'reader_keep_screen_on';
@@ -93,6 +158,14 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
 
   int _mode = 0;
   int _scrollDirection = 2;
+  ReaderPageLayout _pageLayout = ReaderPageLayout.single;
+  bool _firstPageSingle = true;
+  double _sharpness = defaultSharpness;
+  double _sharpnessRestore = defaultSharpnessRestore;
+  ReaderRestoreMode _restoreMode = ReaderRestoreMode.off;
+  ReaderRestoreMode _restoreLastMode = ReaderRestoreMode.restore;
+  ReaderRestoreLevel _restoreLevel = ReaderRestoreLevel.m;
+  ReaderRestoreLevel _restoreSoftLevel = ReaderRestoreLevel.m;
   double _imageGap = 0.0;
   bool _volumeKey = true;
   bool _keepScreenOn = true;
@@ -159,6 +232,25 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
 
   int get mode => _mode;
   int get scrollDirection => _scrollDirection;
+  ReaderPageLayout get pageLayout => _pageLayout;
+  bool get firstPageSingle => _firstPageSingle;
+  double get sharpness => _sharpness;
+  double get sharpnessRestore => _sharpnessRestore;
+  ReaderRestoreMode get restoreMode => _restoreMode;
+  ReaderRestoreMode get restoreLastMode => _restoreLastMode;
+  ReaderRestoreLevel get restoreLevel => _restoreLevel;
+  ReaderRestoreLevel get restoreSoftLevel => _restoreSoftLevel;
+
+  /// 当前生效（或关闭时上次使用）模式对应的修复档位。
+  ReaderRestoreLevel get activeRestoreLevel {
+    final effective = _restoreMode == ReaderRestoreMode.off
+        ? _restoreLastMode
+        : _restoreMode;
+    return effective == ReaderRestoreMode.soft
+        ? _restoreSoftLevel
+        : _restoreLevel;
+  }
+
   double get imageGap => _imageGap;
   bool get volumeKey => _volumeKey;
   bool get keepScreenOn => _keepScreenOn;
@@ -248,6 +340,29 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     syncPrefs(prefs);
     _mode = prefs.getInt(_keyMode) ?? 0;
     _scrollDirection = prefs.getInt(_keyScrollDirection) ?? 2;
+    _pageLayout = ReaderPageLayout.fromStorage(prefs.getString(_keyPageLayout));
+    _firstPageSingle = prefs.getBool(_keyFirstPageSingle) ?? true;
+    _sharpness = normalizeSharpness(
+      prefs.getDouble(_keySharpness) ?? defaultSharpness,
+    );
+    _sharpnessRestore = normalizeSharpnessRestore(
+      prefs.getDouble(_keySharpnessRestore) ?? defaultSharpnessRestore,
+    );
+    _restoreMode = ReaderRestoreMode.fromStorage(
+      prefs.getString(_keyRestoreMode),
+    );
+    final rawLastMode = ReaderRestoreMode.fromStorage(
+      prefs.getString(_keyRestoreLastMode),
+    );
+    _restoreLastMode = rawLastMode == ReaderRestoreMode.off
+        ? ReaderRestoreMode.restore
+        : rawLastMode;
+    _restoreLevel = ReaderRestoreLevel.fromStorage(
+      prefs.getString(_keyRestoreLevel),
+    );
+    _restoreSoftLevel = ReaderRestoreLevel.fromStorage(
+      prefs.getString(_keyRestoreSoftLevel),
+    );
     _imageGap = prefs.getDouble(_keyImageGap) ?? 0.0;
     _volumeKey = prefs.getBool(_keyVolumeKey) ?? true;
     _keepScreenOn = prefs.getBool(_keyKeepScreenOn) ?? true;
@@ -323,6 +438,19 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     );
   }
 
+  static double normalizeSharpness(double value) {
+    if (!value.isFinite || value <= 0) return 0.0;
+    final clamped = value.clamp(0.0, maxSharpness);
+    return (clamped * 20).round() / 20.0;
+  }
+
+  static double normalizeSharpnessRestore(double value) {
+    final normalized = normalizeSharpness(value);
+    return normalized < minSharpnessRestore
+        ? defaultSharpnessRestore
+        : normalized;
+  }
+
   // ── Setters ────────────────────────────────────────────────────────
 
   Future<void> setMode(int value) async {
@@ -333,6 +461,78 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   Future<void> setScrollDirection(int value) async {
     _scrollDirection = value;
     await setInt(_keyScrollDirection, value);
+  }
+
+  Future<void> setPageLayout(ReaderPageLayout value) async {
+    if (_pageLayout == value) return;
+    _pageLayout = value;
+    await setString(_keyPageLayout, value.storageValue);
+  }
+
+  Future<void> setFirstPageSingle(bool value) async {
+    if (_firstPageSingle == value) return;
+    _firstPageSingle = value;
+    await setBool(_keyFirstPageSingle, value);
+  }
+
+  Future<void> setSharpness(double value) async {
+    final normalized = normalizeSharpness(value);
+    final nextRestore = normalized > 0 ? normalized : _sharpnessRestore;
+    final changed =
+        _sharpness != normalized || _sharpnessRestore != nextRestore;
+    if (!changed) return;
+    _sharpness = normalized;
+    _sharpnessRestore = nextRestore;
+    final storage = await prefs;
+    await storage.setDouble(_keySharpness, normalized);
+    await storage.setDouble(_keySharpnessRestore, nextRestore);
+    notifyListeners();
+  }
+
+  Future<void> resetSharpness() async {
+    if (_sharpness == defaultSharpness &&
+        _sharpnessRestore == defaultSharpnessRestore) {
+      return;
+    }
+    _sharpness = defaultSharpness;
+    _sharpnessRestore = defaultSharpnessRestore;
+    final storage = await prefs;
+    await storage.setDouble(_keySharpness, _sharpness);
+    await storage.setDouble(_keySharpnessRestore, _sharpnessRestore);
+    notifyListeners();
+  }
+
+  Future<void> setRestoreMode(ReaderRestoreMode value) async {
+    final nextLast = value == ReaderRestoreMode.off ? _restoreLastMode : value;
+    if (_restoreMode == value && _restoreLastMode == nextLast) return;
+    _restoreMode = value;
+    _restoreLastMode = nextLast;
+    final storage = await prefs;
+    await storage.setString(_keyRestoreMode, value.storageValue);
+    await storage.setString(_keyRestoreLastMode, nextLast.storageValue);
+    notifyListeners();
+  }
+
+  Future<void> setRestoreLevel(ReaderRestoreLevel value) async {
+    if (_restoreLevel == value) return;
+    _restoreLevel = value;
+    await setString(_keyRestoreLevel, value.label);
+  }
+
+  Future<void> setRestoreSoftLevel(ReaderRestoreLevel value) async {
+    if (_restoreSoftLevel == value) return;
+    _restoreSoftLevel = value;
+    await setString(_keyRestoreSoftLevel, value.label);
+  }
+
+  /// 按当前（或关闭前记忆的）修复模式写入对应档位。
+  Future<void> setActiveRestoreLevel(ReaderRestoreLevel value) {
+    final targetMode = _restoreMode == ReaderRestoreMode.off
+        ? _restoreLastMode
+        : _restoreMode;
+    return targetMode == ReaderRestoreMode.soft
+        ? setRestoreSoftLevel(value)
+        : setRestoreLevel(value);
   }
 
   Future<void> setImageGap(double value) async {

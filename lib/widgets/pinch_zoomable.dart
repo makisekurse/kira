@@ -154,6 +154,25 @@ class PinchZoomController extends ChangeNotifier {
     _applyPan(delta);
   }
 
+  /// 外部程序化缩放到指定倍率（默认以视口中心为焦点），供实时画质预览进入时放大。
+  void zoomTo(double targetScale, {Offset? focal}) {
+    stopFling();
+    final nextScale = targetScale.clamp(minScale, maxScale);
+    if (_viewportSize.isEmpty) {
+      _scale = nextScale;
+      _offset = Offset.zero;
+      notifyListeners();
+      return;
+    }
+    final anchor =
+        focal ?? Offset(_viewportSize.width / 2, _viewportSize.height / 2);
+    final sceneFocal = (anchor - _offset) / _scale;
+    _scale = nextScale;
+    _offset = anchor - sceneFocal * _scale;
+    _clampOffset();
+    notifyListeners();
+  }
+
   /// 惯性滑行：沿 [velocity]（逻辑像素/秒）方向按摩擦衰减继续平移。
   /// 顶到边界、速度衰减完毕、再次调用或 [stopFling]/[reset] 时停止；
   /// 未放大时直接忽略。

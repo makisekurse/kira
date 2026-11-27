@@ -1,9 +1,6 @@
 part of '../reader_page.dart';
 
 extension _ReaderChain on _ReaderPageState {
-  /// 链中所有章节图片的累计数量（用于渲染 PageView / 滚动列表的总条目数）。
-  int get _chainImageCount => _cachedChainImageCount;
-
   /// 全局图片索引 -> (章节索引, 章节内图片索引)。
   (int chapterIndex, int imageIndex) _resolveChainImage(int globalIndex) {
     if (_chain.isEmpty) return (0, 0);
@@ -53,7 +50,7 @@ extension _ReaderChain on _ReaderPageState {
     return lo;
   }
 
-  /// 根据章节链重建滚动 item 列表与索引缓存。
+  /// 根据章节链重建滚动 item 列表与索引缓存（含翻页模式双页分组）。
   void _rebuildChainStructure() {
     final layout = buildChainScrollLayout(
       chain: _chain,
@@ -68,6 +65,7 @@ extension _ReaderChain on _ReaderPageState {
       ..addAll(layout.chapterScrollStarts);
     _cachedChainImageCount = layout.imageCount;
     _scrollItems = layout.items;
+    _rebuildSpreads();
   }
 
   /// 清理被裁剪章节关联的缓存状态。
@@ -75,8 +73,10 @@ extension _ReaderChain on _ReaderPageState {
     for (final chapter in prunedChapters) {
       _commentCache.remove(chapter.uuid);
       _commentTotalCache.remove(chapter.uuid);
+      _pairingRestarts.remove(chapter.uuid);
       for (final source in chapter.contents) {
         _imageNaturalSizes.remove(source);
+        _failedImageSources.remove(source);
       }
     }
   }
@@ -140,9 +140,10 @@ extension _ReaderChain on _ReaderPageState {
       _detail?.contents.isNotEmpty == true ? _detail!.contents.length : 1,
     );
     if (_isPageMode) {
-      final initialIndex = _chainChapterStart(_chainIndex) + (page - 1);
+      final rawGlobal = _chainChapterStart(_chainIndex) + (page - 1);
+      final initialSpread = spreadIndexForGlobalPage(_spreads, rawGlobal);
       final oldController = _pageController;
-      _pageController = PageController(initialPage: initialIndex);
+      _pageController = PageController(initialPage: initialSpread);
       _bumpScrollWidgetVersion();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         oldController.dispose();
@@ -339,9 +340,10 @@ extension _ReaderChain on _ReaderPageState {
           1,
           _detail?.contents.isNotEmpty == true ? _detail!.contents.length : 1,
         );
-        final initialIndex = _chainChapterStart(_chainIndex) + (page - 1);
+        final rawGlobal = _chainChapterStart(_chainIndex) + (page - 1);
+        final initialSpread = spreadIndexForGlobalPage(_spreads, rawGlobal);
         final oldController = _pageController;
-        _pageController = PageController(initialPage: initialIndex);
+        _pageController = PageController(initialPage: initialSpread);
         _bumpScrollWidgetVersion();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           oldController.dispose();

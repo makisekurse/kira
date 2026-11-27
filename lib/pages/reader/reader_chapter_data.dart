@@ -93,6 +93,7 @@ extension _ReaderChapterData on _ReaderPageState {
         _imageRetryCounts.clear();
         _imageRetryTokens.clear();
         _imageNaturalSizes.clear();
+        _failedImageSources.clear();
         // 重置连续阅读链：首项即当前章节。
         _chain
           ..clear()
@@ -114,8 +115,9 @@ extension _ReaderChapterData on _ReaderPageState {
       });
       if (_isPageMode) {
         final oldController = _pageController;
-        final initialIndex = _chainChapterStart(_chainIndex) + (startPage - 1);
-        _pageController = PageController(initialPage: initialIndex);
+        final rawGlobal = _chainChapterStart(_chainIndex) + (startPage - 1);
+        final initialSpread = spreadIndexForGlobalPage(_spreads, rawGlobal);
+        _pageController = PageController(initialPage: initialSpread);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           oldController.dispose();
         });

@@ -1,0 +1,92 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kira/backup/backup_codec.dart';
+import 'package:kira/models/reader_settings.dart';
+import 'package:kira/models/secure_credential_store.dart';
+import 'package:kira/utils/settings_backup.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../account_storage_test_support.dart';
+import 'backup_test_support.dart';
+
+class _ReaderSettingsRuntime extends TestBackupRuntime {
+  @override
+  Future<void> reload(Set<BackupCategory> categories) async {
+    await super.reload(categories);
+    if (categories.contains(BackupCategory.settings)) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      await ReaderSettings().initFromPrefs(prefs);
+    }
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final settings = ReaderSettings();
+  final codec = BackupCodec();
+  late AccountPreferencesPlatform platform;
+  late MemoryBackupJournal journal;
+  late _ReaderSettingsRuntime runtime;
+  late SettingsBackupService service;
+
+  SettingsBackupService createService() => SettingsBackupService(
+    journal: journal,
+    runtime: runtime,
+    logger: TestBackupLogger(),
+  );
+
+  setUp(() async {
+    platform = AccountPreferencesPlatform()..install();
+    SecureCredentialStore.resetInstance();
+    settings.resetPrefsCache();
+    await settings.initFromPrefs(await SharedPreferences.getInstance());
+    journal = MemoryBackupJournal();
+    runtime = _ReaderSettingsRuntime();
+    service = createService();
+  });
+
+  tearDown(() {
+    settings.resetPrefsCache();
+    platform.dispose();
+    SecureCredentialStore.resetInstance();
+  });
+
+  test(
+    'page layout, firstPageSingle, sharpness, and Anime4K restore settings survive backup round-trip',
+    () async {
+      await settings.setPageLayout(ReaderPageLayout.doublePage);
+      await settings.setFirstPageSingle(false);
+      await settings.setSharpness(0.45);
+      await settings.setRestoreMode(ReaderRestoreMode.restore);
+      await settings.setActiveRestoreLevel(ReaderRestoreLevel.vl);
+      await settings.setRestoreMode(ReaderRestoreMode.soft);
+      await settings.setActiveRestoreLevel(ReaderRestoreLevel.ul);
+
+      final document = (await service.capture()).select({
+        BackupCategory.settings,
+      });
+      final encoded = await codec.encode(await codec.prepare(document));
+      final parsed = await codec.decode(encoded.bytes);
+
+      // Reset to defaults / clean storage, then restore from parsed backup.
+      await settings.setPageLayout(ReaderPageLayout.single);
+      await settings.setFirstPageSingle(true);
+      await settings.resetSharpness();
+      await settings.setRestoreMode(ReaderRestoreMode.off);
+      await settings.setRestoreLevel(ReaderRestoreLevel.s);
+      await settings.setRestoreSoftLevel(ReaderRestoreLevel.s);
+
+      await service.restore(parsed, {BackupCategory.settings});
+
+      expect(settings.pageLayout, ReaderPageLayout.doublePage);
+      expect(settings.firstPageSingle, isFalse);
+      expect(settings.sharpness, 0.45);
+      expect(settings.sharpnessRestore, 0.45);
+      expect(settings.restoreMode, ReaderRestoreMode.soft);
+      expect(settings.restoreLastMode, ReaderRestoreMode.soft);
+      expect(settings.restoreLevel, ReaderRestoreLevel.vl);
+      expect(settings.restoreSoftLevel, ReaderRestoreLevel.ul);
+      expect(settings.activeRestoreLevel, ReaderRestoreLevel.ul);
+    },
+  );
+}

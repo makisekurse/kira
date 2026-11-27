@@ -1,0 +1,210 @@
+import 'package:flutter/painting.dart';
+
+import '../../models/chapter.dart';
+import '../../models/reader_settings.dart';
+
+/// 翻页模式中的原始页面条目（在连续阅读链中的平坦视图）。
+class ReaderSpreadPageEntry {
+  final int globalIndex;
+  final int chapterIndex;
+  final int localIndex;
+  final String chapterUuid;
+  final String source;
+
+  const ReaderSpreadPageEntry({
+    required this.globalIndex,
+    required this.chapterIndex,
+    required this.localIndex,
+    required this.chapterUuid,
+    required this.source,
+  });
+
+  String get key => '$chapterUuid:$localIndex';
+}
+
+/// 翻页模式的一个展示页组：单页（1 张）或双页拼页（2 张）。
+///
+/// 永远只持久化原始页码，绝不把页组下标写入阅读历史或书签。
+class ReaderSpread {
+  final List<int> globalIndices;
+
+  const ReaderSpread(this.globalIndices);
+
+  bool get isPaired => globalIndices.length == 2;
+  int get firstGlobalIndex => globalIndices.first;
+  int get lastGlobalIndex => globalIndices.last;
+
+  /// 按阅读方向返回视觉从左到右排列的全局页索引列表。
+  List<int> visualGlobalIndices({required bool rtl}) =>
+      rtl && globalIndices.length == 2
+      ? [globalIndices[1], globalIndices[0]]
+      : globalIndices;
+
+  /// 当切换布局或拼页时，尽可能锚定到原先正在看的原始页索引。
+  int anchorGlobalIndex(int preferredGlobalIndex) =>
+      globalIndices.contains(preferredGlobalIndex)
+      ? preferredGlobalIndex
+      : globalIndices.first;
+
+  String stableKey(List<ReaderSpreadPageEntry> entries) =>
+      globalIndices.map((i) => entries[i].key).join('|');
+}
+
+/// 判定当前视口与布局设置下是否启用双页拼页。
+///
+/// - 仅在翻页模式下生效；
+/// - `single`：始终单页；
+/// - `doublePage`：任意横屏（宽 > 高，含手机横屏）即启用双页；
+/// - `auto`：大屏/平板横屏（宽 >= 840dp 且宽 > 高）自动启用双页。
+bool shouldUseSpreadLayout({
+  required ReaderPageLayout layout,
+  required bool isPageMode,
+  required Size viewportSize,
+}) {
+  if (!isPageMode) return false;
+  if (viewportSize.width <= 0 || viewportSize.height <= 0) return false;
+  final isLandscape = viewportSize.width > viewportSize.height;
+  return switch (layout) {
+    ReaderPageLayout.single => false,
+    ReaderPageLayout.doublePage => isLandscape,
+    ReaderPageLayout.auto => isLandscape && viewportSize.width >= 840.0,
+  };
+}
+
+/// 判定图片是否为横图/原生跨页图（自然宽度严格大于自然高度）。
+bool isWideMangaImage(Size? naturalSize) {
+  if (naturalSize == null) return false;
+  if (!naturalSize.width.isFinite || !naturalSize.height.isFinite) return false;
+  return naturalSize.height > 0 && naturalSize.width > naturalSize.height;
+}
+
+/// 双页展示时两张竖图分别贴合中缝书脊；单页居中。
+Alignment readerSpreadImageAlignment({
+  required int leafCount,
+  required int visualIndex,
+}) {
+  if (leafCount != 2) return Alignment.center;
+  return visualIndex == 0 ? Alignment.centerRight : Alignment.centerLeft;
+}
+
+/// 将连续阅读链展平为原始页面列表。
+List<ReaderSpreadPageEntry> flattenChainPages(List<ChapterDetail> chain) {
+  final result = <ReaderSpreadPageEntry>[];
+  var globalIndex = 0;
+  for (var ci = 0; ci < chain.length; ci++) {
+    final chapter = chain[ci];
+    for (var li = 0; li < chapter.contents.length; li++) {
+      result.add(
+        ReaderSpreadPageEntry(
+          globalIndex: globalIndex++,
+          chapterIndex: ci,
+          localIndex: li,
+          chapterUuid: chapter.uuid,
+          source: chapter.contents[li],
+        ),
+      );
+    }
+  }
+  return result;
+}
+
+/// 按双页规则、横图识别、首张单页开关与章节配页断点，生成展示页组列表。
+///
+/// 断点 `restarts[chapterUuid]` 中的页码 `p`（0-based 章内页索引）：
+/// - 若 `p > 0`：强制在 `p` 之前断开，使 `p` 成为新一组配对的起点；
+/// - 若 `p == 0`：当 `firstPageSingle == true` 时，覆盖首张单页规则，允许第 0 页与第 1 页配对。
+List<ReaderSpread> buildReaderSpreads({
+  required List<ReaderSpreadPageEntry> pages,
+  required bool spreadEnabled,
+  required Map<String, Size> naturalSizes,
+  Map<String, List<int>> pairingRestarts = const {},
+  bool firstPageSingle = true,
+}) {
+  final spreads = <ReaderSpread>[];
+  var index = 0;
+  while (index < pages.length) {
+    final current = pages[index];
+    final next = index + 1 < pages.length ? pages[index + 1] : null;
+    final breaks = pairingRestarts[current.chapterUuid] ?? const <int>[];
+
+    final canPair =
+        spreadEnabled &&
+        next != null &&
+        current.chapterUuid == next.chapterUuid &&
+        next.localIndex == current.localIndex + 1 &&
+        (!firstPageSingle || current.localIndex != 0 || breaks.contains(0)) &&
+        !breaks.contains(next.localIndex) &&
+        !isWideMangaImage(naturalSizes[current.source]) &&
+        !isWideMangaImage(naturalSizes[next.source]);
+
+    if (canPair) {
+      spreads.add(ReaderSpread([index, index + 1]));
+      index += 2;
+    } else {
+      spreads.add(ReaderSpread([index]));
+      index += 1;
+    }
+  }
+  return spreads;
+}
+
+/// 查找包含指定全局原始页索引的页组下标。
+int spreadIndexForGlobalPage(List<ReaderSpread> spreads, int globalIndex) {
+  if (spreads.isEmpty) return 0;
+  for (var i = 0; i < spreads.length; i++) {
+    if (spreads[i].globalIndices.contains(globalIndex)) return i;
+  }
+  return globalIndex <= 0 ? 0 : spreads.length - 1;
+}
+
+/// 计算当前展示页组的「一键快速拼页纠偏」目标页码（0-based 章内页索引）。
+///
+/// 点击一次插入该断点（将错开的跨页重新对齐），再次点击移除该断点（还原），
+/// 行为完全按原图阅读顺序计算，不受 LTR/RTL 视觉反转影响。
+/// 返回 `null` 表示当前页组无法调整（例如横图单页或章末孤页）。
+int? readerQuickPairingTarget({
+  required List<ReaderSpreadPageEntry> pages,
+  required ReaderSpread? spread,
+  required Map<String, List<int>> pairingRestarts,
+  required Map<String, Size> naturalSizes,
+}) {
+  if (spread == null || spread.globalIndices.isEmpty) return null;
+  final firstIdx = spread.globalIndices.first;
+  if (firstIdx < 0 || firstIdx >= pages.length) return null;
+  final first = pages[firstIdx];
+  if (isWideMangaImage(naturalSizes[first.source])) return null;
+
+  final boundaries = pairingRestarts[first.chapterUuid] ?? const <int>[];
+  if (boundaries.contains(first.localIndex)) {
+    return first.localIndex;
+  }
+
+  final nextIdx = firstIdx + 1;
+  if (nextIdx >= pages.length) return null;
+  final next = pages[nextIdx];
+  if (next.chapterUuid != first.chapterUuid ||
+      next.localIndex != first.localIndex + 1 ||
+      isWideMangaImage(naturalSizes[next.source])) {
+    return null;
+  }
+
+  if (spread.isPaired) return next.localIndex;
+  if (boundaries.contains(next.localIndex)) return next.localIndex;
+  if (first.localIndex == 0) return 0;
+  return null;
+}
+
+/// 切换指定章节的配页断点，返回 (更新后的断点列表, 是否为新增调整)。
+({List<int> updated, bool added}) toggleChapterPairingRestart(
+  List<int> existing,
+  int targetLocalIndex,
+) {
+  if (existing.contains(targetLocalIndex)) {
+    return (
+      updated: existing.where((e) => e != targetLocalIndex).toList(),
+      added: false,
+    );
+  }
+  final next = [...existing, targetLocalIndex]..sort();
+  return (updated: next, added: true);
+}

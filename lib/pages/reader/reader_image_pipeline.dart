@@ -95,14 +95,21 @@ extension _ReaderImagePipeline on _ReaderPageState {
     });
   }
 
-  /// 记录单张图片的原始尺寸，供占位符/错误 Widget 估算高度。
+  /// 记录单张图片的原始尺寸，供占位符/错误 Widget 估算高度及双页横图判定。
   void _recordImageNaturalSize(String source, Size size) {
     if (size.isEmpty) return;
+    final hadSize = _imageNaturalSizes.containsKey(source);
+    final wasWide = isWideMangaImage(_imageNaturalSizes[source]);
     // 重新插入可刷新插入序，避免活跃图片被 LRU 误淘汰。
     _imageNaturalSizes.remove(source);
     _imageNaturalSizes[source] = size;
+    _failedImageSources.remove(source);
     while (_imageNaturalSizes.length > _ReaderPageState._maxImageNaturalSizes) {
       _imageNaturalSizes.remove(_imageNaturalSizes.keys.first);
+    }
+    final isWide = isWideMangaImage(size);
+    if (_isPageMode && _lastSpreadActive && (!hadSize || wasWide != isWide)) {
+      _scheduleSpreadRelayout();
     }
   }
 
@@ -123,6 +130,11 @@ extension _ReaderImagePipeline on _ReaderPageState {
       },
       onError: (_, _) {
         stream.removeListener(listener);
+        if (_failedImageSources.add(source) &&
+            _isPageMode &&
+            _lastSpreadActive) {
+          _scheduleSpreadRelayout();
+        }
       },
     );
     stream.addListener(listener);
@@ -260,13 +272,23 @@ extension _ReaderImagePipeline on _ReaderPageState {
     int localIndex, {
     int? retryKey,
     bool zoomActive = true,
+    bool enhanceActive = true,
+    Alignment alignment = Alignment.center,
+    PinchZoomController? zoomController,
   }) {
     final key = retryKey ?? localIndex;
-    Widget image = _buildImage(chapter, localIndex, retryKey: key);
+    Widget image = _buildImage(
+      chapter,
+      localIndex,
+      retryKey: key,
+      alignment: alignment,
+      enhanceActive: enhanceActive,
+    );
     if (_isPageMode) {
       // 翻页模式：捏合缩放当前页单图；滚动模式由 _buildScrollMode 的
       // 整视图缩放负责。双击进查看器的手势在更外层，不受缩放影响。
       image = PinchZoomable(
+        controller: zoomController,
         active: zoomActive,
         onZoomChanged: _handlePageZoomChanged,
         child: image,
@@ -277,7 +299,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
       onSingleTap: _isPageMode
           ? _handlePageModeTapAt
           : (_) => _handleReadingSurfaceTap(),
-      onDoubleTap: () => _openImageViewer(chapter, localIndex),
+      onDoubleTap: (_) => _openImageViewer(chapter, localIndex),
       child: image,
     );
     if (readerLongPressZoomTargetForMode(isPageMode: _isPageMode) !=
@@ -290,7 +312,54 @@ extension _ReaderImagePipeline on _ReaderPageState {
     );
   }
 
-  Widget _buildImage(ChapterDetail chapter, int localIndex, {int? retryKey}) {
+  Widget _buildEnhancedOrPlainImage({
+    required ImageProvider imageProvider,
+    required String sourceKey,
+    required BoxFit fit,
+    required Alignment alignment,
+    required double? width,
+    required double? height,
+    required bool enhanceActive,
+  }) {
+    final reader = _user.reader;
+    final restoreSelection = ReaderRestoreSelection(
+      mode: reader.restoreMode,
+      level: reader.activeRestoreLevel,
+    );
+    if (_qualityCompareOriginal ||
+        (!restoreSelection.isActive && reader.sharpness <= 0)) {
+      return Image(
+        image: imageProvider,
+        fit: fit,
+        alignment: alignment,
+        width: width,
+        height: height,
+      );
+    }
+    return ReaderEnhancedImage(
+      imageProvider: imageProvider,
+      sourceKey: sourceKey,
+      fit: fit,
+      alignment: alignment,
+      width: width,
+      height: height,
+      sharpness: reader.sharpness,
+      restoreSelection: restoreSelection,
+      restoreController: _restoreController,
+      compareOriginal: _qualityCompareOriginal,
+      active: enhanceActive,
+      onRestoreStatus: _handleRestoreStatusChanged,
+      onSharpenApplied: _handleSharpenAppliedChanged,
+    );
+  }
+
+  Widget _buildImage(
+    ChapterDetail chapter,
+    int localIndex, {
+    int? retryKey,
+    Alignment alignment = Alignment.center,
+    bool enhanceActive = true,
+  }) {
     final cs = Theme.of(context).colorScheme;
     final key = retryKey ?? localIndex;
     final imageSource = chapter.contents[localIndex];
@@ -318,14 +387,17 @@ extension _ReaderImagePipeline on _ReaderPageState {
 
     if (chapter.isDownloaded) {
       _clearImageRetryState(key);
-      image = Image.file(
-        File(imageSource),
+      final fileProvider = ResizeImage.resizeIfNeeded(
+        _isHorizontalScrollMode ? null : memCacheWidth,
+        _isHorizontalScrollMode ? memCacheWidth : null,
+        FileImage(File(imageSource)),
+      );
+      image = Image(
+        image: fileProvider,
         fit: imageFit,
+        alignment: alignment,
         width: _isHorizontalScrollMode ? null : double.infinity,
         height: useFullViewport ? double.infinity : null,
-        // 与网络图一致：按屏幕尺寸限制解码，避免原图像素常驻内存。
-        cacheWidth: _isHorizontalScrollMode ? null : memCacheWidth,
-        cacheHeight: _isHorizontalScrollMode ? memCacheWidth : null,
         frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
           // 图片首帧渲染后，异步解析原始尺寸并缓存。
           if (frame == 0 && !_imageNaturalSizes.containsKey(imageSource)) {
@@ -351,34 +423,56 @@ extension _ReaderImagePipeline on _ReaderPageState {
               color: ReaderChrome.surface,
             );
           }
-          return child;
+          if (!_hasAnyImageEnhancement || _qualityCompareOriginal) {
+            return child;
+          }
+          return _buildEnhancedOrPlainImage(
+            imageProvider: fileProvider,
+            sourceKey: '${chapter.uuid}:$localIndex:$imageSource',
+            fit: imageFit,
+            alignment: alignment,
+            width: _isHorizontalScrollMode ? null : double.infinity,
+            height: useFullViewport ? double.infinity : null,
+            enhanceActive: enhanceActive,
+          );
         },
-        errorBuilder: (_, _, _) => Container(
-          width: estimatedPlaceholderW,
-          height: estimatedPlaceholderH ?? 400,
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.broken_image, color: cs.onSurfaceVariant, size: 48),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  AppLocalizations.of(context)!.readerLocalImageMissing,
-                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                FilledButton.tonalIcon(
-                  onPressed: () => _copyImageUrl(chapter, localIndex),
-                  icon: const Icon(Icons.copy_all_outlined, size: 18),
-                  label: Text(
-                    AppLocalizations.of(context)!.readerCopyImagePath,
+        errorBuilder: (_, _, _) {
+          if (_failedImageSources.add(imageSource) &&
+              _isPageMode &&
+              _lastSpreadActive) {
+            _scheduleSpreadRelayout();
+          }
+          return Container(
+            width: estimatedPlaceholderW,
+            height: estimatedPlaceholderH ?? 400,
+            color: cs.surfaceContainerHighest.withValues(alpha: 0.3),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.broken_image,
+                    color: cs.onSurfaceVariant,
+                    size: 48,
                   ),
-                ),
-              ],
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    AppLocalizations.of(context)!.readerLocalImageMissing,
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _copyImageUrl(chapter, localIndex),
+                    icon: const Icon(Icons.copy_all_outlined, size: 18),
+                    label: Text(
+                      AppLocalizations.of(context)!.readerCopyImagePath,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       );
     } else {
       image = CachedNetworkImage(
@@ -388,6 +482,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
         imageUrl: imageSource,
         cacheManager: _readerImageCacheManager,
         fit: imageFit,
+        alignment: alignment,
         memCacheWidth: memCacheWidth,
         width: _isHorizontalScrollMode ? null : double.infinity,
         height: useFullViewport ? double.infinity : null,
@@ -401,11 +496,14 @@ extension _ReaderImagePipeline on _ReaderPageState {
           _clearImageRetryState(key);
           // 图片加载成功后，异步解析其原始尺寸并缓存。
           _resolveAndCacheImageSize(imageProvider, imageSource);
-          final loadedImage = Image(
-            image: imageProvider,
+          final loadedImage = _buildEnhancedOrPlainImage(
+            imageProvider: imageProvider,
+            sourceKey: '${chapter.uuid}:$localIndex:$imageSource',
             fit: imageFit,
+            alignment: alignment,
             width: _isHorizontalScrollMode ? null : double.infinity,
             height: useFullViewport ? double.infinity : null,
+            enhanceActive: enhanceActive,
           );
           // 翻页模式图片占满视口、尺寸恒定，无需过渡撑块。
           if (estimatedPlaceholderW == null && estimatedPlaceholderH == null) {
@@ -428,6 +526,11 @@ extension _ReaderImagePipeline on _ReaderPageState {
           child: const Center(child: ExpressiveLoadingIndicator()),
         ),
         errorWidget: (_, _, error) {
+          if (_failedImageSources.add(imageSource) &&
+              _isPageMode &&
+              _lastSpreadActive) {
+            _scheduleSpreadRelayout();
+          }
           final attempts = _imageRetryCounts[key] ?? 0;
           final retryLimit = _user.imageRetryCount;
           final canAutoRetry = attempts < retryLimit;

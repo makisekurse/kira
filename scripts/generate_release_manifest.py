@@ -16,7 +16,6 @@ INSTALLERS = (
     ("android", "arm64-v8a", "arm64-v8a.apk"),
     ("android", "armeabi-v7a", "armeabi-v7a.apk"),
     ("android", "x86_64", "x86_64.apk"),
-    ("windows", "x64", "windows-x64-setup.exe"),
 )
 RELEASE_TIMEZONE = timezone(timedelta(hours=8))
 

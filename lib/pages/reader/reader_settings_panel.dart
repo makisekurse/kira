@@ -3,9 +3,11 @@ part of '../reader_page.dart';
 class _ReaderSettingsPanel extends StatefulWidget {
   final VoidCallback onChanged;
   final VoidCallback onAutoScrollVisibilityChanged;
+  final VoidCallback onOpenQualityPanel;
   const _ReaderSettingsPanel({
     required this.onChanged,
     required this.onAutoScrollVisibilityChanged,
+    required this.onOpenQualityPanel,
   });
 
   @override
@@ -393,7 +395,97 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
                   ),
                 ),
               ],
-              if (isPageMode)
+              if (isPageMode) ...[
+                SettingsSection(
+                  key: const ValueKey('reader-page-layout-card'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        l10n.readerPageLayout,
+                        style: tt.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      SegmentedButton<ReaderPageLayout>(
+                        key: const ValueKey('reader-page-layout-segment'),
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment(
+                            value: ReaderPageLayout.single,
+                            label: Text(l10n.readerPageLayoutSingle),
+                          ),
+                          ButtonSegment(
+                            value: ReaderPageLayout.doublePage,
+                            label: Text(l10n.readerPageLayoutDouble),
+                          ),
+                          ButtonSegment(
+                            value: ReaderPageLayout.auto,
+                            label: Text(l10n.readerPageLayoutAuto),
+                          ),
+                        ],
+                        selected: {_user.reader.pageLayout},
+                        onSelectionChanged: (v) async {
+                          await _user.reader.setPageLayout(v.first);
+                          if (!mounted) return;
+                          setState(() {});
+                          widget.onChanged();
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Builder(
+                        builder: (context) {
+                          final spreadActive = shouldUseSpreadLayout(
+                            layout: _user.reader.pageLayout,
+                            isPageMode: true,
+                            viewportSize: MediaQuery.sizeOf(context),
+                          );
+                          final hint = switch (_user.reader.pageLayout) {
+                            ReaderPageLayout.single =>
+                              l10n.readerPageLayoutHintSingle,
+                            ReaderPageLayout.doublePage =>
+                              spreadActive
+                                  ? l10n.readerPageLayoutHintDoubleActive
+                                  : l10n.readerPageLayoutHintDoubleWaiting,
+                            ReaderPageLayout.auto =>
+                              spreadActive
+                                  ? l10n.readerPageLayoutHintAutoActive
+                                  : l10n.readerPageLayoutHintAutoWaiting,
+                          };
+                          return Text(
+                            hint,
+                            style: tt.bodySmall?.copyWith(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                          );
+                        },
+                      ),
+                      if (_user.reader.pageLayout !=
+                          ReaderPageLayout.single) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        SwitchListTile(
+                          key: const ValueKey(
+                            'reader-first-page-single-switch',
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(l10n.readerFirstPageSingle),
+                          subtitle: Text(l10n.readerFirstPageSingleDesc),
+                          value: _user.reader.firstPageSingle,
+                          onChanged: (v) async {
+                            await _user.reader.setFirstPageSingle(v);
+                            if (!mounted) return;
+                            setState(() {});
+                            widget.onChanged();
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
                 SettingsSection(
                   key: const ValueKey('reader-page-turn-card'),
                   child: Column(
@@ -423,6 +515,23 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
                     ],
                   ),
                 ),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              SettingsSection(
+                key: const ValueKey('reader-quality-card'),
+                child: ListTile(
+                  key: const ValueKey('reader-quality-entry-tile'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.auto_fix_high_outlined),
+                  title: Text(l10n.readerQualitySection),
+                  subtitle: Text(_qualitySummaryText(l10n)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    widget.onOpenQualityPanel();
+                  },
+                ),
+              ),
               const SizedBox(height: AppSpacing.sm),
               SettingsSection(
                 key: const ValueKey('reader-long-press-zoom-card'),
@@ -489,5 +598,24 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
         ),
       ),
     );
+  }
+
+  String _qualitySummaryText(AppLocalizations l10n) {
+    final reader = _user.reader;
+    if (reader.restoreMode != ReaderRestoreMode.off) {
+      final modeLabel = reader.restoreMode == ReaderRestoreMode.soft
+          ? l10n.readerRestoreModeSoft
+          : l10n.readerRestoreModeRestore;
+      return l10n.readerQualitySummaryRestore(
+        modeLabel,
+        reader.activeRestoreLevel.label,
+      );
+    }
+    if (reader.sharpness > 0) {
+      return l10n.readerQualitySummarySharpness(
+        (reader.sharpness * 100).round(),
+      );
+    }
+    return '${l10n.readerQualitySummaryOff} · ${l10n.readerQualityLiveAdjustHint}';
   }
 }

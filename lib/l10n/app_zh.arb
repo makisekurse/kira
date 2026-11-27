@@ -2600,5 +2600,71 @@
   "accountViewPasswordLabel": "密码",
   "accountViewPasswordUnavailable": "未保存密码（该账号未勾选「记住账号」或使用令牌登录）",
   "accountViewTokenLabel": "令牌 (Token)",
-  "accountViewCopiedToast": "已复制"
+  "accountViewCopiedToast": "已复制",
+  "readerPageLayout": "页面布局",
+  "readerPageLayoutSingle": "单页",
+  "readerPageLayoutDouble": "双页",
+  "readerPageLayoutAuto": "自动",
+  "readerPageLayoutHintSingle": "当前使用单页",
+  "readerPageLayoutHintDoubleActive": "当前使用双页",
+  "readerPageLayoutHintDoubleWaiting": "横屏时自动切换为双页",
+  "readerPageLayoutHintAutoActive": "当前使用双页 · 随屏幕宽度自动切换",
+  "readerPageLayoutHintAutoWaiting": "大屏横屏时自动显示双页",
+  "readerFirstPageSingle": "每章首张单页",
+  "readerFirstPageSingleDesc": "将每章第 1 页（封面/扉页）单独显示，不与第 2 页拼接",
+  "readerQuickPairingTooltip": "错位拼页纠偏",
+  "readerQuickPairingAdjusted": "已调整当前拼页配对",
+  "readerQuickPairingRestored": "已恢复当前默认拼页",
+  "readerQualitySection": "画质增强",
+  "readerQualitySummaryOff": "已关闭",
+  "readerQualitySummarySharpness": "锐化 {percent}%",
+  "@readerQualitySummarySharpness": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "readerQualitySummaryRestore": "{mode} · {level}",
+  "@readerQualitySummaryRestore": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      }
+    }
+  },
+  "readerQualityLiveAdjustHint": "点击进入实时放大预览与调节",
+  "readerQualityBack": "返回",
+  "readerQualityCompareBefore": "查看原图",
+  "readerQualityCompareAfter": "查看增强后",
+  "readerQualityComparingOriginal": "当前显示原图（对比模式）",
+  "readerRestoreTitle": "画质修复（Anime4K）",
+  "readerRestoreModeOff": "关",
+  "readerRestoreModeRestore": "Restore",
+  "readerRestoreModeSoft": "RestoreSoft",
+  "readerRestoreLevelLabel": "模型档位",
+  "readerRestoreStatusOriginal": "原图",
+  "readerRestoreStatusWaiting": "等待原图加载",
+  "readerRestoreStatusProcessing": "修复中，先显示原图",
+  "readerRestoreStatusReadyCached": "已修复 · 使用缓存",
+  "readerRestoreStatusReadyTimed": "已修复 · {ms} ms",
+  "@readerRestoreStatusReadyTimed": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "readerRestoreStatusTooLarge": "图片分辨率超出处理上限，显示原图",
+  "readerRestoreStatusUnavailable": "当前设备不支持 Vulkan 修复，显示原图",
+  "readerRestoreStatusFailed": "修复失败，显示原图",
+  "readerSharpenTitle": "边缘锐化",
+  "readerSharpenStrength": "锐化强度",
+  "readerSharpenReset": "恢复默认",
+  "readerSharpenPausedByRestore": "画质修复开启时自动暂停锐化",
+  "readerSharpenUnavailable": "当前渲染环境不支持锐化，显示原图",
+  "readerSharpenTooLarge": "图片尺寸超出锐化上限，显示原图"
 }

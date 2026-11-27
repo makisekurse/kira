@@ -7564,6 +7564,258 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已复制'**
   String get accountViewCopiedToast;
+
+  /// No description provided for @readerPageLayout.
+  ///
+  /// In zh, this message translates to:
+  /// **'页面布局'**
+  String get readerPageLayout;
+
+  /// No description provided for @readerPageLayoutSingle.
+  ///
+  /// In zh, this message translates to:
+  /// **'单页'**
+  String get readerPageLayoutSingle;
+
+  /// No description provided for @readerPageLayoutDouble.
+  ///
+  /// In zh, this message translates to:
+  /// **'双页'**
+  String get readerPageLayoutDouble;
+
+  /// No description provided for @readerPageLayoutAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get readerPageLayoutAuto;
+
+  /// No description provided for @readerPageLayoutHintSingle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前使用单页'**
+  String get readerPageLayoutHintSingle;
+
+  /// No description provided for @readerPageLayoutHintDoubleActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前使用双页'**
+  String get readerPageLayoutHintDoubleActive;
+
+  /// No description provided for @readerPageLayoutHintDoubleWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'横屏时自动切换为双页'**
+  String get readerPageLayoutHintDoubleWaiting;
+
+  /// No description provided for @readerPageLayoutHintAutoActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前使用双页 · 随屏幕宽度自动切换'**
+  String get readerPageLayoutHintAutoActive;
+
+  /// No description provided for @readerPageLayoutHintAutoWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'大屏横屏时自动显示双页'**
+  String get readerPageLayoutHintAutoWaiting;
+
+  /// No description provided for @readerFirstPageSingle.
+  ///
+  /// In zh, this message translates to:
+  /// **'每章首张单页'**
+  String get readerFirstPageSingle;
+
+  /// No description provided for @readerFirstPageSingleDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'将每章第 1 页（封面/扉页）单独显示，不与第 2 页拼接'**
+  String get readerFirstPageSingleDesc;
+
+  /// No description provided for @readerQuickPairingTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'错位拼页纠偏'**
+  String get readerQuickPairingTooltip;
+
+  /// No description provided for @readerQuickPairingAdjusted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已调整当前拼页配对'**
+  String get readerQuickPairingAdjusted;
+
+  /// No description provided for @readerQuickPairingRestored.
+  ///
+  /// In zh, this message translates to:
+  /// **'已恢复当前默认拼页'**
+  String get readerQuickPairingRestored;
+
+  /// No description provided for @readerQualitySection.
+  ///
+  /// In zh, this message translates to:
+  /// **'画质增强'**
+  String get readerQualitySection;
+
+  /// No description provided for @readerQualitySummaryOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关闭'**
+  String get readerQualitySummaryOff;
+
+  /// No description provided for @readerQualitySummarySharpness.
+  ///
+  /// In zh, this message translates to:
+  /// **'锐化 {percent}%'**
+  String readerQualitySummarySharpness(int percent);
+
+  /// No description provided for @readerQualitySummaryRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'{mode} · {level}'**
+  String readerQualitySummaryRestore(String mode, String level);
+
+  /// No description provided for @readerQualityLiveAdjustHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击进入实时放大预览与调节'**
+  String get readerQualityLiveAdjustHint;
+
+  /// No description provided for @readerQualityBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回'**
+  String get readerQualityBack;
+
+  /// No description provided for @readerQualityCompareBefore.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看原图'**
+  String get readerQualityCompareBefore;
+
+  /// No description provided for @readerQualityCompareAfter.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看增强后'**
+  String get readerQualityCompareAfter;
+
+  /// No description provided for @readerQualityComparingOriginal.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前显示原图（对比模式）'**
+  String get readerQualityComparingOriginal;
+
+  /// No description provided for @readerRestoreTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'画质修复（Anime4K）'**
+  String get readerRestoreTitle;
+
+  /// No description provided for @readerRestoreModeOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关'**
+  String get readerRestoreModeOff;
+
+  /// No description provided for @readerRestoreModeRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'Restore'**
+  String get readerRestoreModeRestore;
+
+  /// No description provided for @readerRestoreModeSoft.
+  ///
+  /// In zh, this message translates to:
+  /// **'RestoreSoft'**
+  String get readerRestoreModeSoft;
+
+  /// No description provided for @readerRestoreLevelLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型档位'**
+  String get readerRestoreLevelLabel;
+
+  /// No description provided for @readerRestoreStatusOriginal.
+  ///
+  /// In zh, this message translates to:
+  /// **'原图'**
+  String get readerRestoreStatusOriginal;
+
+  /// No description provided for @readerRestoreStatusWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待原图加载'**
+  String get readerRestoreStatusWaiting;
+
+  /// No description provided for @readerRestoreStatusProcessing.
+  ///
+  /// In zh, this message translates to:
+  /// **'修复中，先显示原图'**
+  String get readerRestoreStatusProcessing;
+
+  /// No description provided for @readerRestoreStatusReadyCached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已修复 · 使用缓存'**
+  String get readerRestoreStatusReadyCached;
+
+  /// No description provided for @readerRestoreStatusReadyTimed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已修复 · {ms} ms'**
+  String readerRestoreStatusReadyTimed(int ms);
+
+  /// No description provided for @readerRestoreStatusTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片分辨率超出处理上限，显示原图'**
+  String get readerRestoreStatusTooLarge;
+
+  /// No description provided for @readerRestoreStatusUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前设备不支持 Vulkan 修复，显示原图'**
+  String get readerRestoreStatusUnavailable;
+
+  /// No description provided for @readerRestoreStatusFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'修复失败，显示原图'**
+  String get readerRestoreStatusFailed;
+
+  /// No description provided for @readerSharpenTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'边缘锐化'**
+  String get readerSharpenTitle;
+
+  /// No description provided for @readerSharpenStrength.
+  ///
+  /// In zh, this message translates to:
+  /// **'锐化强度'**
+  String get readerSharpenStrength;
+
+  /// No description provided for @readerSharpenReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认'**
+  String get readerSharpenReset;
+
+  /// No description provided for @readerSharpenPausedByRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'画质修复开启时自动暂停锐化'**
+  String get readerSharpenPausedByRestore;
+
+  /// No description provided for @readerSharpenUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前渲染环境不支持锐化，显示原图'**
+  String get readerSharpenUnavailable;
+
+  /// No description provided for @readerSharpenTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片尺寸超出锐化上限，显示原图'**
+  String get readerSharpenTooLarge;
 }
 
 class _AppLocalizationsDelegate

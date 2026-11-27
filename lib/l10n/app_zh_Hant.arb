@@ -2569,5 +2569,71 @@
   "accountViewPasswordLabel": "密碼",
   "accountViewPasswordUnavailable": "未儲存密碼（該帳號未勾選「記住帳號」或使用權杖登入）",
   "accountViewTokenLabel": "權杖 (Token)",
-  "accountViewCopiedToast": "已複製"
+  "accountViewCopiedToast": "已複製",
+  "readerPageLayout": "頁面佈局",
+  "readerPageLayoutSingle": "單頁",
+  "readerPageLayoutDouble": "雙頁",
+  "readerPageLayoutAuto": "自動",
+  "readerPageLayoutHintSingle": "目前使用單頁",
+  "readerPageLayoutHintDoubleActive": "目前使用雙頁",
+  "readerPageLayoutHintDoubleWaiting": "橫螢幕時自動切換為雙頁",
+  "readerPageLayoutHintAutoActive": "目前使用雙頁 · 隨螢幕寬度自動切換",
+  "readerPageLayoutHintAutoWaiting": "大螢幕橫向時自動顯示雙頁",
+  "readerFirstPageSingle": "每章首張單頁",
+  "readerFirstPageSingleDesc": "將每章第 1 頁（封面／扉頁）單獨顯示，不與第 2 頁拼接",
+  "readerQuickPairingTooltip": "錯位拼頁糾偏",
+  "readerQuickPairingAdjusted": "已調整目前拼頁配對",
+  "readerQuickPairingRestored": "已恢復目前預設拼頁",
+  "readerQualitySection": "畫質增強",
+  "readerQualitySummaryOff": "已關閉",
+  "readerQualitySummarySharpness": "銳化 {percent}%",
+  "@readerQualitySummarySharpness": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "readerQualitySummaryRestore": "{mode} · {level}",
+  "@readerQualitySummaryRestore": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      }
+    }
+  },
+  "readerQualityLiveAdjustHint": "點擊進入即時放大預覽與調節",
+  "readerQualityBack": "返回",
+  "readerQualityCompareBefore": "檢視原圖",
+  "readerQualityCompareAfter": "檢視增強後",
+  "readerQualityComparingOriginal": "目前顯示原圖（對比模式）",
+  "readerRestoreTitle": "畫質修復（Anime4K）",
+  "readerRestoreModeOff": "關",
+  "readerRestoreModeRestore": "Restore",
+  "readerRestoreModeSoft": "RestoreSoft",
+  "readerRestoreLevelLabel": "模型檔位",
+  "readerRestoreStatusOriginal": "原圖",
+  "readerRestoreStatusWaiting": "等待原圖載入",
+  "readerRestoreStatusProcessing": "修復中，先顯示原圖",
+  "readerRestoreStatusReadyCached": "已修復 · 使用快取",
+  "readerRestoreStatusReadyTimed": "已修復 · {ms} ms",
+  "@readerRestoreStatusReadyTimed": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "readerRestoreStatusTooLarge": "圖片解析度超出處理上限，顯示原圖",
+  "readerRestoreStatusUnavailable": "目前裝置不支援 Vulkan 修復，顯示原圖",
+  "readerRestoreStatusFailed": "修復失敗，顯示原圖",
+  "readerSharpenTitle": "邊緣銳化",
+  "readerSharpenStrength": "銳化強度",
+  "readerSharpenReset": "恢復預設",
+  "readerSharpenPausedByRestore": "畫質修復開啟時自動暫停銳化",
+  "readerSharpenUnavailable": "目前算繪環境不支援銳化，顯示原圖",
+  "readerSharpenTooLarge": "圖片尺寸超出銳化上限，顯示原圖"
 }

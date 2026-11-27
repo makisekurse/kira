@@ -10,6 +10,8 @@ class _ReaderTopBar extends StatelessWidget {
   final VoidCallback? onToggleBookmark;
   final bool isRefreshing;
   final VoidCallback? onRefresh;
+  final bool quickPairingActive;
+  final VoidCallback? onToggleQuickPairing;
 
   const _ReaderTopBar({
     required this.showToolbar,
@@ -20,6 +22,8 @@ class _ReaderTopBar extends StatelessWidget {
     this.onToggleBookmark,
     this.isRefreshing = false,
     this.onRefresh,
+    this.quickPairingActive = false,
+    this.onToggleQuickPairing,
   });
 
   @override
@@ -66,6 +70,20 @@ class _ReaderTopBar extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (onToggleQuickPairing != null)
+                      IconButton(
+                        key: const ValueKey('reader-quick-pairing-btn'),
+                        icon: Icon(
+                          Icons.view_week_outlined,
+                          color: quickPairingActive
+                              ? Theme.of(context).colorScheme.primary
+                              : ReaderChrome.onSurface,
+                        ),
+                        tooltip: AppLocalizations.of(
+                          context,
+                        )!.readerQuickPairingTooltip,
+                        onPressed: onToggleQuickPairing,
+                      ),
                     if (onRefresh != null)
                       IconButton(
                         icon: isRefreshing

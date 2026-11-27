@@ -378,9 +378,11 @@ extension _ReaderScrollMode on _ReaderPageState {
               scrollDirection: scrollDirection,
               reverse: _isReversedScrollMode,
               padding: EdgeInsets.zero,
-              physics: _isHorizontalScrollMode
-                  ? null
-                  : const AlwaysScrollableScrollPhysics(),
+              physics: _qualityPanelOpen
+                  ? const NeverScrollableScrollPhysics()
+                  : (_isHorizontalScrollMode
+                        ? null
+                        : const AlwaysScrollableScrollPhysics()),
               minCacheExtent: _isHorizontalScrollMode
                   ? viewportSize.width
                   : viewportSize.height,
@@ -422,6 +424,9 @@ extension _ReaderScrollMode on _ReaderPageState {
                       item.chapter!,
                       item.localIndex!,
                       retryKey: item.globalIndex,
+                      enhanceActive:
+                          item.chapter!.uuid == _currentUuid &&
+                          item.localIndex == _currentPage - 1,
                     );
                     if (_isHorizontalScrollMode) {
                       // 横向列表会把 item 高度紧约束为视口高度，无法靠外层

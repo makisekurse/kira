@@ -1,0 +1,777 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:ffi' as ffi;
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+
+import '../../models/reader_settings.dart';
+
+/// 单张静态图画质修复像素预算：最大 4 MP、单边不超过 16384，不静默降采样。
+const int kReaderRestoreMaxPixels = 4 * 1024 * 1024;
+const int kReaderRestoreMaxDimension = 16384;
+
+/// GPU 锐化表面像素预算：单边不超过 4096、总像素不超过 8 MP（约 32 MiB RGBA8）。
+const int kReaderSharpenMaxPixels = 8 * 1024 * 1024;
+const int kReaderSharpenMaxDimension = 4096;
+
+/// 已修复图像结果缓存上限：最多保留 2 份输出，总计不超过 32 MiB RGBA8。
+const int kReaderRestoreMaxCachedOutputs = 2;
+const int kReaderRestoreMaxCacheBytes = 32 * 1024 * 1024;
+
+bool isRestoreImageSizeAllowed(int width, int height) =>
+    width >= 1 &&
+    height >= 1 &&
+    width <= kReaderRestoreMaxDimension &&
+    height <= kReaderRestoreMaxDimension &&
+    width * height <= kReaderRestoreMaxPixels;
+
+bool isSharpenImageSizeAllowed(int width, int height) =>
+    width >= 1 &&
+    height >= 1 &&
+    width <= kReaderSharpenMaxDimension &&
+    height <= kReaderSharpenMaxDimension &&
+    width * height <= kReaderSharpenMaxPixels;
+
+class ReaderRestoreSelection {
+  final ReaderRestoreMode mode;
+  final ReaderRestoreLevel level;
+
+  const ReaderRestoreSelection({required this.mode, required this.level});
+
+  bool get isActive => mode != ReaderRestoreMode.off;
+
+  int get modelId {
+    if (!isActive) return -1;
+    final offset = mode == ReaderRestoreMode.soft ? 5 : 0;
+    return offset + level.index;
+  }
+
+  String get assetPath {
+    final prefix = mode == ReaderRestoreMode.soft ? 'soft' : 'restore';
+    return 'assets/reader_restore/${prefix}_${level.name}.akv';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReaderRestoreSelection &&
+      other.mode == mode &&
+      other.level == level;
+
+  @override
+  int get hashCode => Object.hash(mode, level);
+}
+
+enum ReaderRestoreStage {
+  original,
+  waiting,
+  processing,
+  ready,
+  tooLarge,
+  unavailable,
+  failed,
+}
+
+class ReaderRestoreStatus {
+  final ReaderRestoreStage stage;
+  final int elapsedMs;
+  final bool cacheHit;
+  final String? detail;
+
+  const ReaderRestoreStatus(
+    this.stage, {
+    this.elapsedMs = 0,
+    this.cacheHit = false,
+    this.detail,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReaderRestoreStatus &&
+      other.stage == stage &&
+      other.elapsedMs == elapsedMs &&
+      other.cacheHit == cacheHit &&
+      other.detail == detail;
+
+  @override
+  int get hashCode => Object.hash(stage, elapsedMs, cacheHit, detail);
+}
+
+class ReaderRestoreOutput {
+  final ui.Image image;
+  final int elapsedMs;
+  final bool cacheHit;
+
+  const ReaderRestoreOutput({
+    required this.image,
+    required this.elapsedMs,
+    required this.cacheHit,
+  });
+}
+
+class ReaderRestoreUnavailableException implements Exception {
+  final String message;
+  const ReaderRestoreUnavailableException(this.message);
+
+  @override
+  String toString() => 'ReaderRestoreUnavailableException: $message';
+}
+
+class ReaderRestoreCancelledException implements Exception {
+  const ReaderRestoreCancelledException();
+}
+
+/// 底层 RGBA8 -> RGBA8 同尺寸修复计算后端（生产走 Android Vulkan FFI，测试可注入替身）。
+abstract interface class ReaderRestoreBackend {
+  String? get unavailableReason;
+
+  Future<Uint8List> processRgba({
+    required int modelId,
+    required Uint8List packBytes,
+    required Uint8List srcRgba,
+    required int width,
+    required int height,
+    required int requestGeneration,
+  });
+
+  void notifyGenerationChanged(int generation);
+
+  Future<void> releaseGpuResources();
+
+  Future<void> dispose();
+}
+
+// ── Native C ABI FFI 签名 ──────────────────────────────────────────────
+
+typedef _AllocNative = ffi.Pointer<ffi.Void> Function(ffi.Size);
+typedef _AllocDart = ffi.Pointer<ffi.Void> Function(int);
+typedef _FreeNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
+typedef _FreeDart = void Function(ffi.Pointer<ffi.Void>);
+typedef _CreateNative =
+    ffi.Pointer<ffi.Void> Function(ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Size);
+typedef _CreateDart =
+    ffi.Pointer<ffi.Void> Function(int, ffi.Pointer<ffi.Uint8>, int);
+typedef _DestroyNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
+typedef _DestroyDart = void Function(ffi.Pointer<ffi.Void>);
+typedef _LoadModelNative =
+    ffi.Int32 Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _LoadModelDart =
+    int Function(
+      ffi.Pointer<ffi.Void>,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
+typedef _RunTileNative =
+    ffi.Int32 Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _RunTileDart =
+    int Function(
+      ffi.Pointer<ffi.Void>,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
+
+String _readCString(ffi.Pointer<ffi.Uint8> ptr, int maxLen) {
+  final bytes = <int>[];
+  for (var i = 0; i < maxLen; i++) {
+    final b = ptr[i];
+    if (b == 0) break;
+    bytes.add(b);
+  }
+  return String.fromCharCodes(bytes);
+}
+
+/// 专职串行后台 Isolate：持有单个 Vulkan 设备/管线与 2 组模型缓存，块间实时检查取消。
+class VulkanRestoreBackend implements ReaderRestoreBackend {
+  final String? libraryPath;
+  final bool allowSoftware;
+
+  VulkanRestoreBackend({this.libraryPath, this.allowSoftware = false});
+
+  String? _unavailableReason;
+  Isolate? _workerIsolate;
+  SendPort? _workerPort;
+  ReceivePort? _mainPort;
+  StreamSubscription<dynamic>? _portSub;
+  Future<void>? _initFuture;
+  int _generationAddr = 0;
+  int _currentGeneration = 0;
+  bool _disposed = false;
+
+  int _nextJobId = 1;
+  final Map<int, Completer<Uint8List>> _pending = {};
+
+  @override
+  String? get unavailableReason {
+    if (_unavailableReason != null) return _unavailableReason;
+    if (libraryPath == null && !Platform.isAndroid) {
+      return '当前平台不支持 Android Vulkan 画质修复';
+    }
+    return null;
+  }
+
+  @override
+  void notifyGenerationChanged(int generation) {
+    _currentGeneration = generation;
+    if (_generationAddr != 0) {
+      ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value = generation;
+    }
+  }
+
+  Future<void> _ensureWorker() async {
+    if (_disposed) {
+      throw const ReaderRestoreUnavailableException('修复引擎已释放');
+    }
+    if (unavailableReason != null) {
+      throw ReaderRestoreUnavailableException(unavailableReason!);
+    }
+    if (_workerPort != null) return;
+    if (_initFuture != null) {
+      await _initFuture;
+      return;
+    }
+    final completer = Completer<void>();
+    _initFuture = completer.future;
+    try {
+      final mainPort = ReceivePort();
+      _mainPort = mainPort;
+      final readyCompleter = Completer<Map<String, Object?>>();
+
+      _portSub = mainPort.listen((dynamic message) {
+        if (message is! Map) return;
+        final type = message['type'] as String?;
+        if (type == 'ready') {
+          if (!readyCompleter.isCompleted) {
+            readyCompleter.complete(message.cast<String, Object?>());
+          }
+          return;
+        }
+        if (type == 'result') {
+          final jobId = message['jobId'] as int;
+          final job = _pending.remove(jobId);
+          if (job == null || job.isCompleted) return;
+          final status = message['status'] as String;
+          if (status == 'ok') {
+            final ttd = message['rgba'] as TransferableTypedData;
+            job.complete(ttd.materialize().asUint8List());
+          } else if (status == 'cancelled') {
+            job.completeError(const ReaderRestoreCancelledException());
+          } else if (status == 'unavailable') {
+            final reason = message['error'] as String? ?? 'Vulkan 不可用';
+            _unavailableReason = reason;
+            job.completeError(ReaderRestoreUnavailableException(reason));
+          } else {
+            job.completeError(
+              StateError(message['error'] as String? ?? 'Vulkan 计算失败'),
+            );
+          }
+        }
+      });
+
+      final libPath = libraryPath ?? 'libkira_restore.so';
+      _workerIsolate =
+          await Isolate.spawn(_vulkanWorkerEntry, <String, Object?>{
+            'replyPort': mainPort.sendPort,
+            'libraryPath': libPath,
+            'allowSoftware': allowSoftware,
+          }, debugName: 'kira-vulkan-restore');
+
+      final ready = await readyCompleter.future;
+      final ok = ready['ok'] as bool? ?? false;
+      if (!ok) {
+        final reason = ready['error'] as String? ?? '设备不支持 Vulkan 修复';
+        _unavailableReason = reason;
+        await releaseGpuResources();
+        throw ReaderRestoreUnavailableException(reason);
+      }
+
+      _workerPort = ready['port'] as SendPort;
+      _generationAddr = ready['generationAddr'] as int;
+      ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value =
+          _currentGeneration;
+      completer.complete();
+    } catch (e) {
+      if (!completer.isCompleted) completer.completeError(e);
+      rethrow;
+    } finally {
+      _initFuture = null;
+    }
+  }
+
+  @override
+  Future<Uint8List> processRgba({
+    required int modelId,
+    required Uint8List packBytes,
+    required Uint8List srcRgba,
+    required int width,
+    required int height,
+    required int requestGeneration,
+  }) async {
+    await _ensureWorker();
+    if (_generationAddr != 0 &&
+        ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value !=
+            requestGeneration) {
+      throw const ReaderRestoreCancelledException();
+    }
+    final port = _workerPort;
+    if (port == null) {
+      throw ReaderRestoreUnavailableException(
+        _unavailableReason ?? 'Vulkan 修复不可用',
+      );
+    }
+
+    final jobId = _nextJobId++;
+    final completer = Completer<Uint8List>();
+    _pending[jobId] = completer;
+
+    port.send(<String, Object?>{
+      'type': 'run',
+      'jobId': jobId,
+      'modelId': modelId,
+      'pack': TransferableTypedData.fromList([packBytes]),
+      'rgba': TransferableTypedData.fromList([srcRgba]),
+      'width': width,
+      'height': height,
+      'generation': requestGeneration,
+    });
+
+    return completer.future;
+  }
+
+  @override
+  Future<void> releaseGpuResources() async {
+    _generationAddr = 0;
+    final port = _workerPort;
+    _workerPort = null;
+    if (port != null) {
+      final ack = ReceivePort();
+      port.send(<String, Object?>{'type': 'shutdown', 'ack': ack.sendPort});
+      await ack.first.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => null,
+      );
+      ack.close();
+    }
+    await _portSub?.cancel();
+    _portSub = null;
+    _mainPort?.close();
+    _mainPort = null;
+    _workerIsolate?.kill(priority: Isolate.immediate);
+    _workerIsolate = null;
+
+    for (final job in _pending.values) {
+      if (!job.isCompleted) {
+        job.completeError(const ReaderRestoreCancelledException());
+      }
+    }
+    _pending.clear();
+  }
+
+  @override
+  Future<void> dispose() async {
+    _disposed = true;
+    await releaseGpuResources();
+  }
+}
+
+void _vulkanWorkerEntry(Map<String, Object?> args) {
+  final replyPort = args['replyPort'] as SendPort;
+  final libPath = args['libraryPath'] as String;
+  final allowSoftware = args['allowSoftware'] as bool;
+
+  ffi.DynamicLibrary lib;
+  try {
+    lib = ffi.DynamicLibrary.open(libPath);
+  } catch (e) {
+    replyPort.send(<String, Object?>{
+      'type': 'ready',
+      'ok': false,
+      'error': '无法加载原生修复库 ($libPath): $e',
+    });
+    return;
+  }
+
+  final alloc = lib.lookupFunction<_AllocNative, _AllocDart>(
+    'kira_restore_alloc',
+  );
+  final free = lib.lookupFunction<_FreeNative, _FreeDart>('kira_restore_free');
+  final create = lib.lookupFunction<_CreateNative, _CreateDart>(
+    'kira_restore_create',
+  );
+  final destroy = lib.lookupFunction<_DestroyNative, _DestroyDart>(
+    'kira_restore_destroy',
+  );
+  final loadModel = lib.lookupFunction<_LoadModelNative, _LoadModelDart>(
+    'kira_restore_load_model',
+  );
+  final runTile = lib.lookupFunction<_RunTileNative, _RunTileDart>(
+    'kira_restore_run_tile',
+  );
+
+  const errCap = 512;
+  final errPtr = alloc(errCap).cast<ffi.Uint8>();
+  final engine = create(allowSoftware ? 1 : 0, errPtr, errCap);
+  if (engine == ffi.nullptr) {
+    final msg = _readCString(errPtr, errCap);
+    free(errPtr.cast());
+    replyPort.send(<String, Object?>{
+      'type': 'ready',
+      'ok': false,
+      'error': msg.isEmpty ? '设备不支持 Vulkan 修复' : msg,
+    });
+    return;
+  }
+
+  final genPtr = alloc(4).cast<ffi.Int32>();
+  genPtr.value = 0;
+
+  final loadedModels = <int>{};
+  final cmdPort = ReceivePort();
+
+  replyPort.send(<String, Object?>{
+    'type': 'ready',
+    'ok': true,
+    'port': cmdPort.sendPort,
+    'generationAddr': genPtr.address,
+  });
+
+  cmdPort.listen((dynamic raw) {
+    if (raw is! Map) return;
+    final type = raw['type'] as String?;
+    if (type == 'shutdown') {
+      final ack = raw['ack'] as SendPort?;
+      destroy(engine);
+      free(genPtr.cast());
+      free(errPtr.cast());
+      cmdPort.close();
+      ack?.send(true);
+      return;
+    }
+    if (type != 'run') return;
+
+    final jobId = raw['jobId'] as int;
+    final modelId = raw['modelId'] as int;
+    final width = raw['width'] as int;
+    final height = raw['height'] as int;
+    final expectedGen = raw['generation'] as int;
+    final packTtd = raw['pack'] as TransferableTypedData;
+    final rgbaTtd = raw['rgba'] as TransferableTypedData;
+
+    if (genPtr.value != expectedGen) {
+      replyPort.send(<String, Object?>{
+        'type': 'result',
+        'jobId': jobId,
+        'status': 'cancelled',
+      });
+      return;
+    }
+
+    if (!loadedModels.contains(modelId)) {
+      final packBytes = packTtd.materialize().asUint8List();
+      final packPtr = alloc(packBytes.length).cast<ffi.Uint8>();
+      packPtr.asTypedList(packBytes.length).setAll(0, packBytes);
+      final rc = loadModel(
+        engine,
+        modelId,
+        packPtr,
+        packBytes.length,
+        errPtr,
+        errCap,
+      );
+      free(packPtr.cast());
+      if (rc != 0) {
+        replyPort.send(<String, Object?>{
+          'type': 'result',
+          'jobId': jobId,
+          'status': 'error',
+          'error': _readCString(errPtr, errCap),
+        });
+        return;
+      }
+      // 底层原生引擎最多缓存 2 组模型，同步维护集合大小以防淘汰后未重载。
+      if (loadedModels.length >= 2) loadedModels.clear();
+      loadedModels.add(modelId);
+    }
+
+    final srcBytes = rgbaTtd.materialize().asUint8List();
+    final byteLen = width * height * 4;
+    final srcPtr = alloc(byteLen).cast<ffi.Uint8>();
+    final dstPtr = alloc(byteLen).cast<ffi.Uint8>();
+    try {
+      srcPtr.asTypedList(byteLen).setAll(0, srcBytes);
+      const tileSize = 256;
+      for (var y = 0; y < height; y += tileSize) {
+        for (var x = 0; x < width; x += tileSize) {
+          if (genPtr.value != expectedGen) {
+            replyPort.send(<String, Object?>{
+              'type': 'result',
+              'jobId': jobId,
+              'status': 'cancelled',
+            });
+            return;
+          }
+          final rc = runTile(
+            engine,
+            modelId,
+            srcPtr,
+            width,
+            height,
+            dstPtr,
+            x,
+            y,
+            errPtr,
+            errCap,
+          );
+          if (rc != 0) {
+            replyPort.send(<String, Object?>{
+              'type': 'result',
+              'jobId': jobId,
+              'status': 'error',
+              'error': _readCString(errPtr, errCap),
+            });
+            return;
+          }
+        }
+      }
+
+      if (genPtr.value != expectedGen) {
+        replyPort.send(<String, Object?>{
+          'type': 'result',
+          'jobId': jobId,
+          'status': 'cancelled',
+        });
+        return;
+      }
+
+      final outCopy = Uint8List.fromList(dstPtr.asTypedList(byteLen));
+      replyPort.send(<String, Object?>{
+        'type': 'result',
+        'jobId': jobId,
+        'status': 'ok',
+        'rgba': TransferableTypedData.fromList([outCopy]),
+      });
+    } finally {
+      free(srcPtr.cast());
+      free(dstPtr.cast());
+    }
+  });
+}
+
+class _CachedRestoreEntry {
+  final ui.Image image;
+  final int byteSize;
+  const _CachedRestoreEntry(this.image, this.byteSize);
+}
+
+/// 协调模型资源加载、32 MiB/2 张 LRU 结果缓存、会话代次取消与 GPU 资源回收。
+class ReaderRestoreController {
+  final ReaderRestoreBackend _backend;
+  final Future<Uint8List> Function(String assetPath) _packLoader;
+
+  ReaderRestoreController({
+    ReaderRestoreBackend? backend,
+    Future<Uint8List> Function(String assetPath)? packLoader,
+  }) : _backend = backend ?? VulkanRestoreBackend(),
+       _packLoader = packLoader ?? _defaultAssetPackLoader;
+
+  final LinkedHashMap<String, _CachedRestoreEntry> _cache = LinkedHashMap();
+  final Map<String, Uint8List> _packCache = {};
+  int _cachedBytes = 0;
+  int _generation = 0;
+
+  static Future<Uint8List> _defaultAssetPackLoader(String assetPath) async {
+    final data = await rootBundle.load(assetPath);
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
+  String? get unavailableReason => _backend.unavailableReason;
+
+  String _cacheKey(
+    String sourceKey,
+    int width,
+    int height,
+    ReaderRestoreSelection selection,
+  ) =>
+      '$sourceKey|$width|$height|${selection.mode.name}|${selection.level.name}';
+
+  /// 命中结果缓存时直接返回一个独立 `ui.Image.clone()` 句柄（调用方负责 dispose）。
+  ReaderRestoreOutput? peekCached({
+    required String sourceKey,
+    required int width,
+    required int height,
+    required ReaderRestoreSelection selection,
+  }) {
+    final key = _cacheKey(sourceKey, width, height, selection);
+    final entry = _cache.remove(key);
+    if (entry == null) return null;
+    _cache[key] = entry;
+    return ReaderRestoreOutput(
+      image: entry.image.clone(),
+      elapsedMs: 0,
+      cacheHit: true,
+    );
+  }
+
+  /// 递增会话代次，立即中断在途的旧分块任务。
+  int bumpGeneration() {
+    _generation++;
+    _backend.notifyGenerationChanged(_generation);
+    return _generation;
+  }
+
+  Future<ReaderRestoreOutput> restoreImage({
+    required String sourceKey,
+    required ui.Image sourceImage,
+    required ReaderRestoreSelection selection,
+  }) async {
+    if (!selection.isActive) {
+      throw const ReaderRestoreCancelledException();
+    }
+    final width = sourceImage.width;
+    final height = sourceImage.height;
+    if (!isRestoreImageSizeAllowed(width, height)) {
+      throw const ReaderRestoreUnavailableException('too_large');
+    }
+
+    final cached = peekCached(
+      sourceKey: sourceKey,
+      width: width,
+      height: height,
+      selection: selection,
+    );
+    if (cached != null) return cached;
+
+    if (unavailableReason != null) {
+      throw ReaderRestoreUnavailableException(unavailableReason!);
+    }
+
+    final reqGen = bumpGeneration();
+    final sw = Stopwatch()..start();
+
+    final byteData = await sourceImage.toByteData();
+    if (reqGen != _generation) throw const ReaderRestoreCancelledException();
+    if (byteData == null) {
+      throw StateError('无法读取源图像素数据');
+    }
+    final srcRgba = byteData.buffer.asUint8List(
+      byteData.offsetInBytes,
+      byteData.lengthInBytes,
+    );
+
+    final packBytes = _packCache[selection.assetPath] ??= await _packLoader(
+      selection.assetPath,
+    );
+    if (reqGen != _generation) throw const ReaderRestoreCancelledException();
+
+    final restoredRgba = await _backend.processRgba(
+      modelId: selection.modelId,
+      packBytes: packBytes,
+      srcRgba: srcRgba,
+      width: width,
+      height: height,
+      requestGeneration: reqGen,
+    );
+    if (reqGen != _generation) throw const ReaderRestoreCancelledException();
+
+    final decoded = await _decodeRgbaImage(restoredRgba, width, height);
+    if (reqGen != _generation) {
+      decoded.dispose();
+      throw const ReaderRestoreCancelledException();
+    }
+
+    sw.stop();
+    final byteSize = width * height * 4;
+    _putCache(
+      _cacheKey(sourceKey, width, height, selection),
+      decoded,
+      byteSize,
+    );
+
+    return ReaderRestoreOutput(
+      image: decoded.clone(),
+      elapsedMs: sw.elapsedMilliseconds,
+      cacheHit: false,
+    );
+  }
+
+  void _putCache(String key, ui.Image image, int byteSize) {
+    final old = _cache.remove(key);
+    if (old != null) {
+      _cachedBytes -= old.byteSize;
+      old.image.dispose();
+    }
+    _cache[key] = _CachedRestoreEntry(image, byteSize);
+    _cachedBytes += byteSize;
+
+    while (_cache.length > kReaderRestoreMaxCachedOutputs ||
+        (_cachedBytes > kReaderRestoreMaxCacheBytes && _cache.length > 1)) {
+      final evictKey = _cache.keys.first;
+      final evicted = _cache.remove(evictKey)!;
+      _cachedBytes -= evicted.byteSize;
+      evicted.image.dispose();
+    }
+  }
+
+  Future<ui.Image> _decodeRgbaImage(Uint8List rgba, int width, int height) {
+    final completer = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      rgba,
+      width,
+      height,
+      ui.PixelFormat.rgba8888,
+      completer.complete,
+    );
+    return completer.future;
+  }
+
+  /// 清空修复结果缓存并释放 Vulkan GPU 资源与后台线程（不销毁控制器本身，可随时恢复）。
+  Future<void> releaseResources() async {
+    bumpGeneration();
+    clearCache();
+    await _backend.releaseGpuResources();
+  }
+
+  void clearCache() {
+    for (final entry in _cache.values) {
+      entry.image.dispose();
+    }
+    _cache.clear();
+    _cachedBytes = 0;
+  }
+
+  Future<void> dispose() async {
+    bumpGeneration();
+    clearCache();
+    _packCache.clear();
+    await _backend.dispose();
+  }
+}
