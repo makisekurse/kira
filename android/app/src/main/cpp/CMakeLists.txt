@@ -58,6 +58,9 @@ if(EXISTS "${KIRA_NCNN_DIR}/ncnnConfig.cmake")
         target_link_options(kira_ncnn_sr PRIVATE
             "-Wl,-z,max-page-size=16384"
             "-Wl,--gc-sections"
+            "-Wl,--exclude-libs,ALL"
+            "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/kira_ncnn_sr.map"
+            "-Wl,--icf=safe"
         )
     endif()
 else()

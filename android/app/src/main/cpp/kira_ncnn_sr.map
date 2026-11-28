@@ -1,0 +1,6 @@
+{
+  global:
+    kira_ncnn_*;
+  local:
+    *;
+};

@@ -36,6 +36,24 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        val targetPlatforms = (project.findProperty("target-platform") as String?)
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+        if (targetPlatforms.isNotEmpty()) {
+            val platformToAbi = mapOf(
+                "android-arm" to "armeabi-v7a",
+                "android-arm64" to "arm64-v8a",
+                "android-x64" to "x86_64",
+            )
+            val resolvedAbis = targetPlatforms.mapNotNull { platformToAbi[it] }
+            if (resolvedAbis.isNotEmpty()) {
+                ndk {
+                    abiFilters.addAll(resolvedAbis)
+                }
+            }
+        }
         externalNativeBuild {
             cmake {
                 cppFlags("-std=c++17")

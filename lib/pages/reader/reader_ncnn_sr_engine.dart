@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'reader_restore_engine.dart';
+import 'reader_sr_disk_cache.dart';
 import 'reader_sr_model_manager.dart';
 
 /// 2× 超分安全预算：输入不超过 3.5 MP，输出不超过 12 MP、单边不超过 16384。
@@ -21,9 +22,9 @@ const int kReaderUpscaleMaxOutputPixels = 12 * 1024 * 1024;
 /// 「仅对低清图启用 2×」短边阈值：短边 >= 1200px 视为已高清并跳过超分。
 const int kReaderSrLowResShortEdgeThreshold = 1200;
 
-/// 已超分图像 LRU 缓存上限：最多保留 3 张输出，总计不超过 64 MiB RGBA8。
-const int kReaderSrMaxCachedOutputs = 3;
-const int kReaderSrMaxCacheBytes = 64 * 1024 * 1024;
+/// 已超分图像内存 LRU 缓存上限：最多保留 6 张输出（适配多页预热），总计不超过 128 MiB RGBA8。
+const int kReaderSrMaxCachedOutputs = 6;
+const int kReaderSrMaxCacheBytes = 128 * 1024 * 1024;
 
 bool isUpscaleImageSizeAllowed(int width, int height, {int scale = 2}) {
   if (width < 1 || height < 1 || scale < 1 || scale > 4) return false;
@@ -196,7 +197,6 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
 
   String? _unavailableReason;
   String? _activeBackendName;
-  Isolate? _workerIsolate;
   SendPort? _workerPort;
   ReceivePort? _mainPort;
   StreamSubscription<dynamic>? _portSub;
@@ -303,7 +303,7 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
       });
 
       final libPath = libraryPath ?? 'libkira_ncnn_sr.so';
-      _workerIsolate = await Isolate.spawn(_ncnnWorkerEntry, <String, Object?>{
+      await Isolate.spawn(_ncnnWorkerEntry, <String, Object?>{
         'replyPort': mainPort.sendPort,
         'libraryPath': libPath,
         'useGpuMode': useGpuMode,
@@ -380,6 +380,12 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
 
   @override
   Future<void> releaseResources() async {
+    final pendingInit = _initFuture;
+    if (pendingInit != null) {
+      try {
+        await pendingInit;
+      } catch (_) {}
+    }
     _generationAddr = 0;
     final port = _workerPort;
     _workerPort = null;
@@ -387,7 +393,7 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
       final ack = ReceivePort();
       port.send(<String, Object?>{'type': 'shutdown', 'ack': ack.sendPort});
       await ack.first.timeout(
-        const Duration(seconds: 2),
+        const Duration(seconds: 10),
         onTimeout: () => null,
       );
       ack.close();
@@ -396,8 +402,8 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
     _portSub = null;
     _mainPort?.close();
     _mainPort = null;
-    _workerIsolate?.kill(priority: Isolate.immediate);
-    _workerIsolate = null;
+    // 不调用 Isolate.kill(immediate)：若原生 Vulkan/ncnn 仍在收尾，强杀 Isolate 会导致进程段错误；
+    // 后台收到 shutdown 后会自行释放 native 上下文并退出。
 
     for (final job in _pending.values) {
       if (!job.isCompleted) {
@@ -565,6 +571,17 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
     final dstByteLen = outW * outH * 4;
     final srcPtr = alloc(srcByteLen).cast<ffi.Uint8>();
     final dstPtr = alloc(dstByteLen).cast<ffi.Uint8>();
+    if (srcPtr == ffi.nullptr || dstPtr == ffi.nullptr) {
+      if (srcPtr != ffi.nullptr) free(srcPtr.cast());
+      if (dstPtr != ffi.nullptr) free(dstPtr.cast());
+      replyPort.send(<String, Object?>{
+        'type': 'result',
+        'jobId': jobId,
+        'status': 'error',
+        'error': '内存不足，无法分配超分缓冲区',
+      });
+      return;
+    }
 
     try {
       srcPtr.asTypedList(srcByteLen).setAll(0, srcBytes);
@@ -637,7 +654,7 @@ class _CachedSrEntry {
   });
 }
 
-/// 协调 ncnn AI 2× 超分推理、64 MiB / 3 张 LRU 缓存、低清过滤、下一页预热与后台释放。
+/// 协调 ncnn AI 2× 超分推理、128 MiB / 6 张内存 LRU、持久化磁盘缓存、低清过滤与多页预热。
 class ReaderSuperResController {
   final ReaderSuperResBackend _backend;
 
@@ -714,16 +731,37 @@ class ReaderSuperResController {
     );
     if (cached != null) return cached;
 
-    if (unavailableReason != null) {
-      throw ReaderRestoreUnavailableException(unavailableReason!);
-    }
-
+    final key = _cacheKey(sourceKey, width, height, model.spec.id);
     final reqGen = bumpGeneration();
     _activeBusy = true;
     final sw = Stopwatch()..start();
+    final ownedSrc = sourceImage.clone();
 
     try {
-      final byteData = await sourceImage.toByteData();
+      // 先查持久化磁盘缓存（预热本话或历史已算结果可直接秒出）
+      final diskImg = await ReaderSrDiskCache.instance.readImage(key);
+      if (diskImg != null) {
+        if (reqGen != _generation) {
+          diskImg.dispose();
+          throw const ReaderRestoreCancelledException();
+        }
+        sw.stop();
+        final byteSize = diskImg.width * diskImg.height * 4;
+        final backend = _backend.activeBackendName ?? 'AI 2×';
+        _putCache(key, sourceKey, diskImg, byteSize, backend);
+        return ReaderSuperResOutput(
+          image: diskImg.clone(),
+          elapsedMs: sw.elapsedMilliseconds,
+          cacheHit: true,
+          backendName: backend,
+        );
+      }
+
+      if (unavailableReason != null) {
+        throw ReaderRestoreUnavailableException(unavailableReason!);
+      }
+
+      final byteData = await ownedSrc.toByteData();
       if (reqGen != _generation) throw const ReaderRestoreCancelledException();
       if (byteData == null) {
         throw StateError('无法读取源图像素数据');
@@ -750,13 +788,8 @@ class ReaderSuperResController {
 
       sw.stop();
       final byteSize = raw.width * raw.height * 4;
-      _putCache(
-        _cacheKey(sourceKey, width, height, model.spec.id),
-        sourceKey,
-        decoded,
-        byteSize,
-        raw.backendName,
-      );
+      _putCache(key, sourceKey, decoded, byteSize, raw.backendName);
+      unawaited(ReaderSrDiskCache.instance.writeImage(key, decoded));
 
       return ReaderSuperResOutput(
         image: decoded.clone(),
@@ -765,20 +798,22 @@ class ReaderSuperResController {
         backendName: raw.backendName,
       );
     } finally {
+      ownedSrc.dispose();
       if (reqGen == _generation) {
         _activeBusy = false;
       }
     }
   }
 
-  /// 后台预热下一页（`ahead = 1`）：仅在当前无前台任务且未命中缓存时运行，不抢占前台。
+  /// 后台预热（支持多页与「预热本话」）：仅在空闲且未命中内存/磁盘缓存时运行。
   Future<void> prefetchImage({
     required String sourceKey,
     required ui.Image sourceImage,
     required InstalledSrModel model,
     required bool onlyLowRes,
+    bool forceDiskWarmup = false,
   }) async {
-    if (_activeBusy || unavailableReason != null) return;
+    if ((!forceDiskWarmup && _activeBusy) || unavailableReason != null) return;
     final width = sourceImage.width;
     final height = sourceImage.height;
     final scale = model.spec.scale;
@@ -787,11 +822,27 @@ class ReaderSuperResController {
 
     final key = _cacheKey(sourceKey, width, height, model.spec.id);
     if (_cache.containsKey(key)) return;
+    if (await ReaderSrDiskCache.instance.contains(key)) {
+      if (!forceDiskWarmup) {
+        final diskImg = await ReaderSrDiskCache.instance.readImage(key);
+        if (diskImg != null) {
+          _putCache(
+            key,
+            sourceKey,
+            diskImg,
+            diskImg.width * diskImg.height * 4,
+            _backend.activeBackendName ?? 'AI 2×',
+          );
+        }
+      }
+      return;
+    }
 
     final reqGen = _generation;
     _backend.notifyGenerationChanged(reqGen);
+    final ownedSrc = sourceImage.clone();
     try {
-      final byteData = await sourceImage.toByteData();
+      final byteData = await ownedSrc.toByteData();
       if (reqGen != _generation || byteData == null) return;
       final srcRgba = byteData.buffer.asUint8List(
         byteData.offsetInBytes,
@@ -810,17 +861,24 @@ class ReaderSuperResController {
         decoded.dispose();
         return;
       }
-      _putCache(
-        key,
-        sourceKey,
-        decoded,
-        raw.width * raw.height * 4,
-        raw.backendName,
-      );
+      await ReaderSrDiskCache.instance.writeImage(key, decoded);
+      if (forceDiskWarmup) {
+        decoded.dispose();
+      } else {
+        _putCache(
+          key,
+          sourceKey,
+          decoded,
+          raw.width * raw.height * 4,
+          raw.backendName,
+        );
+      }
     } on ReaderRestoreCancelledException {
       // 用户翻页或切模型导致预热中止，静默忽略。
     } catch (_) {
       // 预热失败不影响前台阅读。
+    } finally {
+      ownedSrc.dispose();
     }
   }
 

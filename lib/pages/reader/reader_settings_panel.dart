@@ -619,6 +619,21 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
 
   String _qualitySummaryText(AppLocalizations l10n) {
     final reader = _user.reader;
+    if (reader.aiSrEnabled && reader.aiSrModelId.isNotEmpty) {
+      final modelName =
+          findBuiltInSrModel(reader.aiSrModelId)?.name ?? reader.aiSrModelId;
+      return '${l10n.readerAiSrTitle} · $modelName';
+    }
+    if (reader.fastUpscaleMode != ReaderFastUpscaleMode.off) {
+      final modelLabel = switch (reader.fastUpscaleMode) {
+        ReaderFastUpscaleMode.artcnnDn => l10n.readerFastUpscaleArtcnnDn,
+        ReaderFastUpscaleMode.artcnn => l10n.readerFastUpscaleArtcnn,
+        ReaderFastUpscaleMode.anime4kM => l10n.readerFastUpscaleAnime4kM,
+        ReaderFastUpscaleMode.anime4kL => l10n.readerFastUpscaleAnime4kL,
+        ReaderFastUpscaleMode.off => '',
+      };
+      return '${l10n.readerOfflineScale2x} · $modelLabel';
+    }
     if (reader.restoreMode != ReaderRestoreMode.off) {
       final modeLabel = reader.restoreMode == ReaderRestoreMode.soft
           ? l10n.readerRestoreModeSoft

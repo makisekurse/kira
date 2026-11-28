@@ -257,13 +257,20 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     }
   }
 
+  void _disposeImageSafely(ui.Image? image) {
+    if (image == null) return;
+    // 延迟到本帧光栅化结束后再释放 ui.Image，避免 RawImage / Impeller 绘制已释放纹理导致闪退。
+    WidgetsBinding.instance.addPostFrameCallback((_) => image.dispose());
+  }
+
   void _cancelEnhanceWork({required bool clearOutput}) {
     _requestToken++;
     _debounceTimer?.cancel();
     _debounceTimer = null;
     if (clearOutput && _enhancedImage != null) {
-      _enhancedImage!.dispose();
+      final old = _enhancedImage;
       _enhancedImage = null;
+      _disposeImageSafely(old);
     }
   }
 
@@ -302,11 +309,13 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     final model = widget.aiSrModel;
     final info = _sourceInfo;
     if (!_aiSrWanted || !widget.active || controller == null || model == null) {
+      if (mounted) setState(() {});
       return;
     }
 
     if (info == null) {
       _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.waiting));
+      if (mounted) setState(() {});
       return;
     }
 
@@ -366,10 +375,11 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       if (!mounted || token != _requestToken) return;
       final currentInfo = _sourceInfo;
       if (currentInfo == null) return;
+      final ownedSrc = currentInfo.image.clone();
       try {
         final output = await controller.upscaleImage(
           sourceKey: widget.sourceKey,
-          sourceImage: currentInfo.image,
+          sourceImage: ownedSrc,
           model: model,
           onlyLowRes: widget.onlyLowRes,
         );
@@ -377,8 +387,9 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
           output.image.dispose();
           return;
         }
-        _enhancedImage?.dispose();
+        final prev = _enhancedImage;
         _enhancedImage = output.image;
+        _disposeImageSafely(prev);
         _reportAiSr(
           ReaderRestoreStatus(
             ReaderRestoreStage.ready,
@@ -409,6 +420,8 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
         );
         if (!mounted || token != _requestToken) return;
         _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.failed));
+      } finally {
+        ownedSrc.dispose();
       }
     }
 
@@ -423,10 +436,14 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     _cancelEnhanceWork(clearOutput: true);
     final controller = widget.restoreController;
     final info = _sourceInfo;
-    if (!_restoreWanted || !widget.active || controller == null) return;
+    if (!_restoreWanted || !widget.active || controller == null) {
+      if (mounted) setState(() {});
+      return;
+    }
 
     if (info == null) {
       _reportRestore(const ReaderRestoreStatus(ReaderRestoreStage.waiting));
+      if (mounted) setState(() {});
       return;
     }
 
@@ -486,10 +503,11 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       if (!mounted || token != _requestToken) return;
       final currentInfo = _sourceInfo;
       if (currentInfo == null) return;
+      final ownedSrc = currentInfo.image.clone();
       try {
         final output = await controller.restoreImage(
           sourceKey: widget.sourceKey,
-          sourceImage: currentInfo.image,
+          sourceImage: ownedSrc,
           selection: selection,
           onlyLowRes: widget.onlyLowRes,
         );
@@ -497,8 +515,9 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
           output.image.dispose();
           return;
         }
-        _enhancedImage?.dispose();
+        final prev = _enhancedImage;
         _enhancedImage = output.image;
+        _disposeImageSafely(prev);
         _reportRestore(
           ReaderRestoreStatus(
             ReaderRestoreStage.ready,
@@ -528,6 +547,8 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
         );
         if (!mounted || token != _requestToken) return;
         _reportRestore(const ReaderRestoreStatus(ReaderRestoreStage.failed));
+      } finally {
+        ownedSrc.dispose();
       }
     }
 

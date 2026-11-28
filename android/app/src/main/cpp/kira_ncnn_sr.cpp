@@ -54,27 +54,22 @@ inline uint8_t clampToU8(float v) {
 
 #if NCNN_VULKAN
 std::mutex g_vk_instance_mu;
-int g_vk_instance_refs = 0;
+bool g_vk_instance_initialized = false;
+bool g_vk_instance_ok = false;
 
 bool acquireVkInstance() {
   std::lock_guard<std::mutex> lock(g_vk_instance_mu);
-  if (g_vk_instance_refs == 0) {
-    if (ncnn::create_gpu_instance() != 0) {
-      return false;
-    }
+  if (!g_vk_instance_initialized) {
+    g_vk_instance_initialized = true;
+    g_vk_instance_ok = (ncnn::create_gpu_instance() == 0);
   }
-  ++g_vk_instance_refs;
-  return true;
+  return g_vk_instance_ok;
 }
 
 void releaseVkInstance() {
-  std::lock_guard<std::mutex> lock(g_vk_instance_mu);
-  if (g_vk_instance_refs > 0) {
-    --g_vk_instance_refs;
-    if (g_vk_instance_refs == 0) {
-      ncnn::destroy_gpu_instance();
-    }
-  }
+  // Intentionally keep the process-wide ncnn Vulkan/glslang instance alive.
+  // Repeatedly calling ncnn::destroy_gpu_instance() + create_gpu_instance()
+  // across reader sessions triggers glslang/driver SIGSEGV on Android GPUs.
 }
 
 int selectGpuDevice(int32_t use_gpu_mode) {
@@ -430,15 +425,15 @@ class Engine {
       return KIRA_NCNN_CANCELLED;
     }
 
-    int32_t effective_tile = tile_size > 0 ? tile_size : (using_gpu_ ? 200 : 128);
+    int32_t effective_tile = tile_size > 0 ? tile_size : (using_gpu_ ? 128 : 112);
     if (using_gpu_) {
-      if (heap_budget_mb_ > 0 && heap_budget_mb_ < 200) {
-        effective_tile = std::min<int32_t>(effective_tile, 128);
+      if (heap_budget_mb_ > 0 && heap_budget_mb_ < 256) {
+        effective_tile = std::min<int32_t>(effective_tile, 96);
       } else {
-        effective_tile = std::min<int32_t>(effective_tile, 256);
+        effective_tile = std::min<int32_t>(effective_tile, 160);
       }
     } else {
-      effective_tile = std::min<int32_t>(effective_tile, 160);
+      effective_tile = std::min<int32_t>(effective_tile, 128);
     }
     // Keep tile sizes even for Real-CUGAN UNet compatibility.
     effective_tile = std::max<int32_t>(64, (effective_tile + 1) & ~1);
@@ -582,14 +577,18 @@ class Engine {
 
 #if NCNN_VULKAN
     if (try_gpu && vkdev_) {
+      const ncnn::GpuInfo& info = vkdev_->info;
       net_.set_vulkan_device(vkdev_);
       opt.use_vulkan_compute = true;
-      opt.use_fp16_packed = true;
-      opt.use_fp16_storage = true;
-      opt.use_fp16_arithmetic = vkdev_->info.support_fp16_arithmetic();
+      opt.use_fp16_packed = info.support_fp16_packed();
+      opt.use_fp16_storage = info.support_fp16_storage();
+      opt.use_fp16_arithmetic =
+          info.support_fp16_arithmetic() && !info.bug_implicit_fp16_arithmetic();
       if (pipeline_cache_) {
         opt.pipeline_cache = pipeline_cache_.get();
       }
+    } else {
+      net_.set_vulkan_device(static_cast<const ncnn::VulkanDevice*>(nullptr));
     }
 #else
     (void)try_gpu;

@@ -414,28 +414,26 @@ extension _ReaderPageMode on _ReaderPageState {
     final gesture = _ReaderImageGesture(
       key: ValueKey('reader-spread-${spread.stableKey(_spreadPages)}'),
       onSingleTap: _handlePageModeTapAt,
-      onDoubleTap: _doubleTapImageViewerEnabled
-          ? (pos) {
-              if (!_doubleTapImageViewerEnabled) return;
-              final width = MediaQuery.sizeOf(context).width;
-              final double sceneX;
-              if (pos == null) {
-                sceneX = 0;
-              } else if (isActiveSpread && _activePageZoomController.zoomed) {
-                sceneX =
-                    (pos.dx - _activePageZoomController.offset.dx) /
-                    _activePageZoomController.scale;
-              } else {
-                sceneX = pos.dx;
-              }
-              final tappedRight = pos != null && sceneX >= width / 2;
-              final pickedGlobal = tappedRight && visualGlobals.length == 2
-                  ? visualGlobals[1]
-                  : visualGlobals[0];
-              final (ci, li) = _resolveChainImage(pickedGlobal);
-              _openImageViewer(_chain[ci], li);
-            }
-          : null,
+      onDoubleTap: (pos) {
+        if (isActiveSpread && _activePageZoomController.zoomed) {
+          _activePageZoomController.reset();
+          return;
+        }
+        if (_doubleTapImageViewerEnabled) {
+          final width = MediaQuery.sizeOf(context).width;
+          final sceneX = pos?.dx ?? 0;
+          final tappedRight = pos != null && sceneX >= width / 2;
+          final pickedGlobal = tappedRight && visualGlobals.length == 2
+              ? visualGlobals[1]
+              : visualGlobals[0];
+          final (ci, li) = _resolveChainImage(pickedGlobal);
+          _openImageViewer(_chain[ci], li);
+          return;
+        }
+        if (isActiveSpread) {
+          _handleReaderDoubleTapZoom(pos);
+        }
+      },
       child: zoomed,
     );
 

@@ -382,12 +382,20 @@ extension _ReaderImagePipeline on _ReaderPageState {
       onSingleTap: _isPageMode
           ? _handlePageModeTapAt
           : (_) => _handleReadingSurfaceTap(),
-      onDoubleTap: _doubleTapImageViewerEnabled
-          ? (_) {
-              if (!_doubleTapImageViewerEnabled) return;
-              _openImageViewer(chapter, localIndex);
-            }
-          : null,
+      onDoubleTap: (pos) {
+        final zoomCtrl = _isPageMode
+            ? _activePageZoomController
+            : _scrollZoomController;
+        if (zoomCtrl.zoomed) {
+          zoomCtrl.reset();
+          return;
+        }
+        if (_doubleTapImageViewerEnabled) {
+          _openImageViewer(chapter, localIndex);
+          return;
+        }
+        _handleReaderDoubleTapZoom(pos);
+      },
       child: image,
     );
     if (readerLongPressZoomTargetForMode(isPageMode: _isPageMode) !=
@@ -401,6 +409,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
   }
 
   void _cancelSrPrefetchStream() {
+    _srPrefetchToken++;
     if (_srPrefetchStream != null && _srPrefetchListener != null) {
       _srPrefetchStream!.removeListener(_srPrefetchListener!);
     }
@@ -408,10 +417,62 @@ extension _ReaderImagePipeline on _ReaderPageState {
     _srPrefetchListener = null;
   }
 
-  /// `ahead = 1` 后台下一页增强预热：当前页增强完成后静默预计算下一页并写入 64 MiB LRU。
+  ImageProvider _imageProviderForPage(ChapterDetail chapter, int localIndex) {
+    final source = chapter.contents[localIndex];
+    final screenSize = MediaQuery.sizeOf(context);
+    final memCacheWidth = _isHorizontalScrollMode
+        ? (screenSize.height * MediaQuery.devicePixelRatioOf(context)).round()
+        : (screenSize.width * MediaQuery.devicePixelRatioOf(context)).round();
+    return chapter.isDownloaded
+        ? ResizeImage.resizeIfNeeded(
+            _isHorizontalScrollMode ? null : memCacheWidth,
+            _isHorizontalScrollMode ? memCacheWidth : null,
+            FileImage(File(source)),
+          )
+        : ResizeImage.resizeIfNeeded(
+            memCacheWidth,
+            null,
+            CachedNetworkImageProvider(
+              source,
+              cacheManager: _readerImageCacheManager,
+            ),
+          );
+  }
+
+  Future<ImageInfo?> _resolvePageImageInfo(ImageProvider provider) {
+    final completer = Completer<ImageInfo?>();
+    final stream = provider.resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, _) {
+        stream.removeListener(listener);
+        if (!completer.isCompleted) {
+          completer.complete(info);
+        } else {
+          info.dispose();
+        }
+      },
+      onError: (_, _) {
+        stream.removeListener(listener);
+        if (!completer.isCompleted) completer.complete(null);
+      },
+    );
+    stream.addListener(listener);
+    return completer.future.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () {
+        stream.removeListener(listener);
+        return null;
+      },
+    );
+  }
+
+  /// 多页后台预热（默认 1 页，可配置 0/1/2/3/5 页）：顺序预计算后继页并写入内存+磁盘缓存。
   void _scheduleNextPageEnhancementPrefetch() {
+    final prefetchCount = _user.reader.srPrefetchCount;
     if (!mounted ||
-        !_user.reader.srPrefetchNext ||
+        prefetchCount <= 0 ||
+        _chapterWarmupRunning ||
         _qualityCompareOriginal ||
         _chain.isEmpty) {
       return;
@@ -425,60 +486,50 @@ extension _ReaderImagePipeline on _ReaderPageState {
     );
     if (aiModel == null && !restoreSelection.isActive) return;
 
+    final targets = <(ChapterDetail, int, ImageProvider)>[];
     var ci = _chainIndex.clamp(0, _chain.length - 1);
-    var li = _currentPage; // _currentPage is 1-based, so this is localIndex + 1
-    while (ci < _chain.length && li >= _chain[ci].contents.length) {
-      li -= _chain[ci].contents.length;
-      ci++;
+    var li = _currentPage; // _currentPage is 1-based => next page localIndex
+    for (var step = 0; step < prefetchCount; step++) {
+      while (ci < _chain.length && li >= _chain[ci].contents.length) {
+        li -= _chain[ci].contents.length;
+        ci++;
+      }
+      if (ci < 0 ||
+          ci >= _chain.length ||
+          li < 0 ||
+          li >= _chain[ci].contents.length) {
+        break;
+      }
+      final ch = _chain[ci];
+      targets.add((ch, li, _imageProviderForPage(ch, li)));
+      li++;
     }
-    if (ci < 0 ||
-        ci >= _chain.length ||
-        li < 0 ||
-        li >= _chain[ci].contents.length) {
-      return;
-    }
-
-    final nextChapter = _chain[ci];
-    final nextSource = nextChapter.contents[li];
-    final nextSourceKey = '${nextChapter.uuid}:$li:$nextSource';
-    final screenSize = MediaQuery.sizeOf(context);
-    final memCacheWidth = _isHorizontalScrollMode
-        ? (screenSize.height * MediaQuery.devicePixelRatioOf(context)).round()
-        : (screenSize.width * MediaQuery.devicePixelRatioOf(context)).round();
-
-    final ImageProvider provider = nextChapter.isDownloaded
-        ? ResizeImage.resizeIfNeeded(
-            _isHorizontalScrollMode ? null : memCacheWidth,
-            _isHorizontalScrollMode ? memCacheWidth : null,
-            FileImage(File(nextSource)),
-          )
-        : ResizeImage.resizeIfNeeded(
-            memCacheWidth,
-            null,
-            CachedNetworkImageProvider(
-              nextSource,
-              cacheManager: _readerImageCacheManager,
-            ),
-          );
+    if (targets.isEmpty) return;
 
     _cancelSrPrefetchStream();
-    final stream = provider.resolve(ImageConfiguration.empty);
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener((info, _) {
-      _cancelSrPrefetchStream();
-      Future<void>(() async {
+    final token = _srPrefetchToken;
+    unawaited(() async {
+      for (final (ch, idx, provider) in targets) {
+        if (!mounted || token != _srPrefetchToken || _chapterWarmupRunning) {
+          return;
+        }
+        final info = await _resolvePageImageInfo(provider);
+        if (info == null) continue;
         try {
-          if (!mounted) return;
+          if (!mounted || token != _srPrefetchToken || _chapterWarmupRunning) {
+            return;
+          }
+          final sourceKey = '${ch.uuid}:$idx:${ch.contents[idx]}';
           if (aiModel != null) {
             await _superResController.prefetchImage(
-              sourceKey: nextSourceKey,
+              sourceKey: sourceKey,
               sourceImage: info.image,
               model: aiModel,
               onlyLowRes: reader.srOnlyLowRes,
             );
           } else {
             await _restoreController.prefetchImage(
-              sourceKey: nextSourceKey,
+              sourceKey: sourceKey,
               sourceImage: info.image,
               selection: restoreSelection,
               onlyLowRes: reader.srOnlyLowRes,
@@ -487,11 +538,93 @@ extension _ReaderImagePipeline on _ReaderPageState {
         } finally {
           info.dispose();
         }
-      });
-    }, onError: (_, _) => _cancelSrPrefetchStream());
-    _srPrefetchStream = stream;
-    _srPrefetchListener = listener;
-    stream.addListener(listener);
+      }
+    }());
+  }
+
+  /// 一键提前预热当前整话到持久化磁盘缓存（可随时点击停止）。
+  void _toggleChapterWarmup() {
+    if (_chapterWarmupRunning) {
+      _chapterWarmupToken++;
+      _setState(() => _chapterWarmupRunning = false);
+      _restoreController.bumpGeneration();
+      _superResController.bumpGeneration();
+      return;
+    }
+    final chapter = _detail;
+    if (!mounted || chapter == null || chapter.contents.isEmpty) return;
+    final aiModel = _aiSrActive ? _activeAiSrModel : null;
+    final reader = _user.reader;
+    final restoreSelection = ReaderRestoreSelection(
+      mode: reader.restoreMode,
+      level: reader.activeRestoreLevel,
+      fastUpscaleMode: reader.fastUpscaleMode,
+    );
+    if (aiModel == null && !restoreSelection.isActive) return;
+
+    _cancelSrPrefetchStream();
+    final total = chapter.contents.length;
+    final startIdx = (_currentPage - 1).clamp(0, total - 1);
+    final order = <int>[
+      for (var i = startIdx; i < total; i++) i,
+      for (var i = 0; i < startIdx; i++) i,
+    ];
+    final providers = [
+      for (final idx in order) (idx, _imageProviderForPage(chapter, idx)),
+    ];
+
+    final token = ++_chapterWarmupToken;
+    _setState(() {
+      _chapterWarmupRunning = true;
+      _chapterWarmupDone = 0;
+      _chapterWarmupTotal = total;
+    });
+
+    unawaited(() async {
+      var done = 0;
+      try {
+        for (final (idx, provider) in providers) {
+          if (!mounted || token != _chapterWarmupToken) return;
+          final info = await _resolvePageImageInfo(provider);
+          if (info != null) {
+            try {
+              if (!mounted || token != _chapterWarmupToken) return;
+              final sourceKey = '${chapter.uuid}:$idx:${chapter.contents[idx]}';
+              if (aiModel != null) {
+                await _superResController.prefetchImage(
+                  sourceKey: sourceKey,
+                  sourceImage: info.image,
+                  model: aiModel,
+                  onlyLowRes: reader.srOnlyLowRes,
+                  forceDiskWarmup: true,
+                );
+              } else {
+                await _restoreController.prefetchImage(
+                  sourceKey: sourceKey,
+                  sourceImage: info.image,
+                  selection: restoreSelection,
+                  onlyLowRes: reader.srOnlyLowRes,
+                  forceDiskWarmup: true,
+                );
+              }
+            } finally {
+              info.dispose();
+            }
+          }
+          done++;
+          if (mounted && token == _chapterWarmupToken) {
+            _setState(() => _chapterWarmupDone = done);
+          }
+        }
+        if (mounted && token == _chapterWarmupToken) {
+          showToast(context, '本话预热完成（已缓存 $done 页）');
+        }
+      } finally {
+        if (mounted && token == _chapterWarmupToken) {
+          _setState(() => _chapterWarmupRunning = false);
+        }
+      }
+    }());
   }
 
   Widget _buildEnhancedOrPlainImage({

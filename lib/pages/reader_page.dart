@@ -57,6 +57,7 @@ import 'reader/reader_restore_engine.dart';
 import 'reader/reader_spread.dart';
 import 'reader/reader_sr_model_manager.dart';
 import 'reader/reader_sr_model_sheet.dart';
+import 'reader/reader_sr_models.dart';
 
 part 'reader/reader_auto_scroll.dart';
 part 'reader/reader_bottom_bar.dart';
@@ -201,6 +202,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool get _doubleTapImageViewerEnabled =>
       _user.reader.doubleTapImageViewer && !_qualityPanelOpen;
 
+  /// 双击漫画页切换缩放（未放大时以点击处为中心放大至 2.5×，已放大时一键复位 1.0× 并恢复翻页）。
+  void _handleReaderDoubleTapZoom(Offset? globalPosition) {
+    final controller = _isPageMode
+        ? _activePageZoomController
+        : _scrollZoomController;
+    if (controller.zoomed) {
+      controller.reset();
+    } else {
+      controller.zoomTo(2.5, focal: globalPosition);
+    }
+  }
+
   void _recordFlingBrakeScroll(ScrollNotification notification) {
     if (notification case ScrollUpdateNotification(
       :final scrollDelta,
@@ -301,6 +314,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   InstalledSrModel? _activeAiSrModel;
   ImageStream? _srPrefetchStream;
   ImageStreamListener? _srPrefetchListener;
+  int _srPrefetchToken = 0;
+  int _chapterWarmupToken = 0;
+  bool _chapterWarmupRunning = false;
+  int _chapterWarmupDone = 0;
+  int _chapterWarmupTotal = 0;
   final PinchZoomController _activePageZoomController = PinchZoomController();
   bool _qualityPanelOpen = false;
   bool _qualityCompareOriginal = false;
@@ -428,6 +446,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     // 进度保存是防抖的，离开阅读页必须立刻落盘，否则最后几页会丢。
     unawaited(ReadingHistory.flush());
     _cancelSrPrefetchStream();
+    _chapterWarmupToken++;
     unawaited(_restoreController.dispose());
     unawaited(_superResController.dispose());
     _setVolumeIntercept(false);
@@ -504,6 +523,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       _cancelSrPrefetchStream();
+      if (_chapterWarmupRunning) {
+        _chapterWarmupToken++;
+        setState(() => _chapterWarmupRunning = false);
+      }
       unawaited(_restoreController.releaseResources());
       unawaited(_superResController.releaseResources());
     }
@@ -564,7 +587,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     });
     _systemUi.setToolbarVisible(false);
     // 进入实时画质调节面板时仅自动放大一次，方便观察细线、小字与网点；
-    // 后续切档、切换模式或退出面板均保持用户手动调整的位置与缩放。
+    // 退出面板时自动复位为 1.0×，避免用户还要手动双指捏回原比例。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_qualityPanelOpen) return;
       if (_isPageMode) {
@@ -581,9 +604,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   void _closeQualityPanel() {
     if (!mounted || !_qualityPanelOpen) return;
+    _activePageZoomController.reset();
+    _scrollZoomController.reset();
     setState(() {
       _qualityPanelOpen = false;
       _qualityCompareOriginal = false;
+      _pageImageZoomed = false;
     });
     if (!_user.reader.hasOfflineEnhance || _aiSrActive) {
       unawaited(_restoreController.releaseResources());
@@ -944,6 +970,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                   if (!value) _cancelSrPrefetchStream();
                   if (mounted) setState(() {});
                 },
+                onSrPrefetchCountChanged: (count) async {
+                  await _user.reader.setSrPrefetchCount(count);
+                  if (count <= 0) _cancelSrPrefetchStream();
+                  if (mounted) setState(() {});
+                },
+                chapterWarmupRunning: _chapterWarmupRunning,
+                chapterWarmupDone: _chapterWarmupDone,
+                chapterWarmupTotal: _chapterWarmupTotal,
+                onToggleChapterWarmup: _toggleChapterWarmup,
                 onSharpnessChanged: (value) async {
                   await _user.reader.setSharpness(value);
                   if (mounted) setState(() {});

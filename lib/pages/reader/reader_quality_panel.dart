@@ -31,6 +31,11 @@ class ReaderQualityPanel extends StatelessWidget {
   final ValueChanged<ReaderFastUpscaleMode>? onFastUpscaleModeChanged;
   final ValueChanged<bool>? onSrOnlyLowResChanged;
   final ValueChanged<bool>? onSrPrefetchNextChanged;
+  final ValueChanged<int>? onSrPrefetchCountChanged;
+  final bool chapterWarmupRunning;
+  final int chapterWarmupDone;
+  final int chapterWarmupTotal;
+  final VoidCallback? onToggleChapterWarmup;
   final ValueChanged<double> onSharpnessChanged;
   final VoidCallback onResetSharpness;
   final VoidCallback onClose;
@@ -54,6 +59,11 @@ class ReaderQualityPanel extends StatelessWidget {
     this.onFastUpscaleModeChanged,
     this.onSrOnlyLowResChanged,
     this.onSrPrefetchNextChanged,
+    this.onSrPrefetchCountChanged,
+    this.chapterWarmupRunning = false,
+    this.chapterWarmupDone = 0,
+    this.chapterWarmupTotal = 0,
+    this.onToggleChapterWarmup,
     required this.onSharpnessChanged,
     required this.onResetSharpness,
     required this.onClose,
@@ -627,10 +637,13 @@ class ReaderQualityPanel extends StatelessWidget {
                       ),
                     ),
 
-                    // ── Section 4: 2× 智能阈值与后台预热 ──
-                    if (show2xOptions &&
-                        (onSrOnlyLowResChanged != null ||
-                            onSrPrefetchNextChanged != null)) ...[
+                    // ── Section 4: 智能阈值、多页后台预热与提前预热本话 ──
+                    if ((show2xOptions && onSrOnlyLowResChanged != null) ||
+                        ((_aiSrActive ||
+                                offlineScale != _OfflineScaleChoice.off) &&
+                            (onSrPrefetchCountChanged != null ||
+                                onSrPrefetchNextChanged != null ||
+                                onToggleChapterWarmup != null))) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Material(
                         color: cs.surfaceContainer,
@@ -639,11 +652,13 @@ class ReaderQualityPanel extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: AppSpacing.md,
-                            vertical: AppSpacing.xs,
+                            vertical: AppSpacing.sm,
                           ),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (onSrOnlyLowResChanged != null)
+                              if (show2xOptions &&
+                                  onSrOnlyLowResChanged != null)
                                 SwitchListTile(
                                   key: const ValueKey(
                                     'reader-sr-only-low-res-switch',
@@ -655,7 +670,42 @@ class ReaderQualityPanel extends StatelessWidget {
                                   value: settings.srOnlyLowRes,
                                   onChanged: onSrOnlyLowResChanged,
                                 ),
-                              if (onSrPrefetchNextChanged != null)
+                              if ((_aiSrActive ||
+                                      offlineScale !=
+                                          _OfflineScaleChoice.off) &&
+                                  onSrPrefetchCountChanged != null) ...[
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  '后台预热页数（结果写入磁盘缓存，下次秒开）',
+                                  style: tt.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Wrap(
+                                  spacing: AppSpacing.xs,
+                                  runSpacing: AppSpacing.xs,
+                                  children: [
+                                    for (final count in const [0, 1, 2, 3, 5])
+                                      ChoiceChip(
+                                        key: ValueKey(
+                                          'reader-sr-prefetch-count-$count',
+                                        ),
+                                        label: Text(
+                                          count == 0 ? '关闭' : '$count 页',
+                                        ),
+                                        selected:
+                                            settings.srPrefetchCount == count,
+                                        onSelected: (selected) {
+                                          if (selected) {
+                                            onSrPrefetchCountChanged!(count);
+                                          }
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ] else if (show2xOptions &&
+                                  onSrPrefetchNextChanged != null)
                                 SwitchListTile(
                                   key: const ValueKey(
                                     'reader-sr-prefetch-switch',
@@ -667,6 +717,42 @@ class ReaderQualityPanel extends StatelessWidget {
                                   value: settings.srPrefetchNext,
                                   onChanged: onSrPrefetchNextChanged,
                                 ),
+                              if ((_aiSrActive ||
+                                      offlineScale !=
+                                          _OfflineScaleChoice.off) &&
+                                  onToggleChapterWarmup != null) ...[
+                                const SizedBox(height: AppSpacing.sm),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        chapterWarmupRunning
+                                            ? '正在提前预热本话 ($chapterWarmupDone / $chapterWarmupTotal)…'
+                                            : '不看时可一键提前算完本话并缓存',
+                                        style: tt.bodySmall?.copyWith(
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    FilledButton.tonalIcon(
+                                      key: const ValueKey(
+                                        'reader-sr-chapter-warmup-btn',
+                                      ),
+                                      onPressed: onToggleChapterWarmup,
+                                      icon: Icon(
+                                        chapterWarmupRunning
+                                            ? Icons.stop_rounded
+                                            : Icons.bolt_rounded,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        chapterWarmupRunning ? '停止' : '预热本话',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ],
                           ),
                         ),

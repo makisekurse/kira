@@ -109,6 +109,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   static const _keyAiSrModelId = 'reader_ai_sr_model_id';
   static const _keySrOnlyLowRes = 'reader_sr_only_low_res';
   static const _keySrPrefetchNext = 'reader_sr_prefetch_next';
+  static const _keySrPrefetchCount = 'reader_sr_prefetch_count';
   static const _keyImageGap = 'reader_image_gap';
   static const _keyVolumeKey = 'reader_volume_key';
   static const _keyKeepScreenOn = 'reader_keep_screen_on';
@@ -198,6 +199,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   String _aiSrModelId = '';
   bool _srOnlyLowRes = true;
   bool _srPrefetchNext = true;
+  int _srPrefetchCount = 1;
   double _imageGap = 0.0;
   bool _volumeKey = true;
   bool _keepScreenOn = true;
@@ -290,6 +292,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   String get aiSrModelId => _aiSrModelId;
   bool get srOnlyLowRes => _srOnlyLowRes;
   bool get srPrefetchNext => _srPrefetchNext;
+  int get srPrefetchCount => _srPrefetchCount;
 
   /// L2 离线快速增强是否启用（1× 修复或 2× 超分）。
   bool get hasOfflineEnhance =>
@@ -422,6 +425,11 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     _aiSrModelId = (prefs.getString(_keyAiSrModelId) ?? '').trim();
     _srOnlyLowRes = prefs.getBool(_keySrOnlyLowRes) ?? true;
     _srPrefetchNext = prefs.getBool(_keySrPrefetchNext) ?? true;
+    final storedCount = prefs.getInt(_keySrPrefetchCount);
+    _srPrefetchCount = storedCount != null
+        ? storedCount.clamp(0, 5)
+        : (_srPrefetchNext ? 1 : 0);
+    _srPrefetchNext = _srPrefetchCount > 0;
     _imageGap = prefs.getDouble(_keyImageGap) ?? 0.0;
     _volumeKey = prefs.getBool(_keyVolumeKey) ?? true;
     _keepScreenOn = prefs.getBool(_keyKeepScreenOn) ?? true;
@@ -625,9 +633,24 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   }
 
   Future<void> setSrPrefetchNext(bool value) async {
-    if (_srPrefetchNext == value) return;
+    final targetCount = value
+        ? (_srPrefetchCount > 0 ? _srPrefetchCount : 1)
+        : 0;
+    if (_srPrefetchNext == value && _srPrefetchCount == targetCount) return;
     _srPrefetchNext = value;
+    _srPrefetchCount = targetCount;
     await setBool(_keySrPrefetchNext, value);
+    await setInt(_keySrPrefetchCount, targetCount);
+  }
+
+  Future<void> setSrPrefetchCount(int value) async {
+    final clamped = value.clamp(0, 5);
+    final enabled = clamped > 0;
+    if (_srPrefetchCount == clamped && _srPrefetchNext == enabled) return;
+    _srPrefetchCount = clamped;
+    _srPrefetchNext = enabled;
+    await setInt(_keySrPrefetchCount, clamped);
+    await setBool(_keySrPrefetchNext, enabled);
   }
 
   Future<void> setImageGap(double value) async {
