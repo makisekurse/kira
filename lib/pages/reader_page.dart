@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker;
@@ -50,9 +51,12 @@ import 'reader/chain_scroll_layout.dart';
 import 'reader/reader_image_enhancer.dart';
 import 'reader/reader_image_viewer.dart';
 import 'reader/reader_long_press_zoom.dart';
+import 'reader/reader_ncnn_sr_engine.dart';
 import 'reader/reader_quality_panel.dart';
 import 'reader/reader_restore_engine.dart';
 import 'reader/reader_spread.dart';
+import 'reader/reader_sr_model_manager.dart';
+import 'reader/reader_sr_model_sheet.dart';
 
 part 'reader/reader_auto_scroll.dart';
 part 'reader/reader_bottom_bar.dart';
@@ -93,8 +97,14 @@ class ReaderPage extends StatefulWidget {
   /// [_ReaderPageState._exitToCatalog] 据此决定 pop 还是原地替换详情页。
   final bool noCatalogBelow;
 
-  /// 可选注入的画质修复计算后端（生产默认使用 Android Vulkan FFI，测试可注入替身）。
+  /// 可选注入的离线快速增强计算后端（生产默认使用 Android Vulkan FFI，测试可注入替身）。
   final ReaderRestoreBackend? restoreBackend;
+
+  /// 可选注入的 AI 2× 超分计算后端（生产默认使用 Android ncnn FFI，测试可注入替身）。
+  final ReaderSuperResBackend? superResBackend;
+
+  /// 可选注入的 AI 模型管理器（测试可注入临时目录实例）。
+  final ReaderSrModelManager? srModelManager;
 
   const ReaderPage({
     super.key,
@@ -107,6 +117,8 @@ class ReaderPage extends StatefulWidget {
     this.initialPage = 1,
     this.noCatalogBelow = false,
     this.restoreBackend,
+    this.superResBackend,
+    this.srModelManager,
   });
 
   @override
@@ -180,9 +192,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// 阅读区域（图片、图片间空白）的单击入口。
   void _handleReadingSurfaceTap() {
+    if (_qualityPanelOpen) return;
     if (_flingBrakeGuard.consumeTap()) return;
     _toggleToolbar();
   }
+
+  /// 是否允许双击图片打开查看器：需用户在设置中显式开启，且画质预览面板关闭。
+  bool get _doubleTapImageViewerEnabled =>
+      _user.reader.doubleTapImageViewer && !_qualityPanelOpen;
 
   void _recordFlingBrakeScroll(ScrollNotification notification) {
     if (notification case ScrollUpdateNotification(
@@ -265,24 +282,41 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   final Map<String, Size> _imageNaturalSizes = {};
   final Set<String> _failedImageSources = {};
 
-  // 双页拼页状态：按章节 UUID 记录一键错位纠偏断点，不跨章配对。
+  // 双页拼页与翻页条目状态：按章节 UUID 记录一键错位纠偏断点，不跨章配对。
   final Map<String, List<int>> _pairingRestarts = {};
   List<ReaderSpreadPageEntry> _spreadPages = const [];
   List<ReaderSpread> _spreads = const [];
+  List<ReaderPageItem> _pageItems = const [];
+
+  /// 翻页模式当前是否停留在某话的独立章末过渡页（null 表示停在正常图片页）。
+  String? _activeChapterEndUuid;
   bool _lastSpreadActive = false;
   bool _spreadRelayoutScheduled = false;
 
-  // 画质增强（Anime4K Vulkan 修复 + GPU 防光晕锐化）与实时预览面板状态。
+  // 画质增强（L3 AI ncnn 2× + L2 离线 Vulkan 1×/2× + L1 GPU 防光晕锐化）与实时预览面板状态。
   late final ReaderRestoreController _restoreController;
+  late final ReaderSuperResController _superResController;
+  ReaderSrModelManager get _srModelManager =>
+      widget.srModelManager ?? ReaderSrModelManager.instance;
+  InstalledSrModel? _activeAiSrModel;
+  ImageStream? _srPrefetchStream;
+  ImageStreamListener? _srPrefetchListener;
   final PinchZoomController _activePageZoomController = PinchZoomController();
   bool _qualityPanelOpen = false;
   bool _qualityCompareOriginal = false;
   ReaderRestoreStatus _restoreStatus = const ReaderRestoreStatus(
     ReaderRestoreStage.original,
   );
+  ReaderRestoreStatus _aiSrStatus = const ReaderRestoreStatus(
+    ReaderRestoreStage.original,
+  );
   bool _sharpenApplied = true;
 
+  bool get _aiSrActive => _user.reader.aiSrEnabled && _activeAiSrModel != null;
+
   bool get _hasAnyImageEnhancement =>
+      _aiSrActive ||
+      _user.reader.fastUpscaleMode != ReaderFastUpscaleMode.off ||
       _user.reader.restoreMode != ReaderRestoreMode.off ||
       _user.reader.sharpness > 0;
 
@@ -358,6 +392,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _restoreController = ReaderRestoreController(
       backend: widget.restoreBackend,
     );
+    _superResController = ReaderSuperResController(
+      backend: widget.superResBackend,
+    );
+    unawaited(_refreshActiveAiSrModel());
     WidgetsBinding.instance.addObserver(this);
     _user.reader.addListener(_onScreenOnSettingsChanged);
     _setScreenOn(_user.reader.keepScreenOn);
@@ -389,7 +427,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _setScreenOn(false);
     // 进度保存是防抖的，离开阅读页必须立刻落盘，否则最后几页会丢。
     unawaited(ReadingHistory.flush());
+    _cancelSrPrefetchStream();
     unawaited(_restoreController.dispose());
+    unawaited(_superResController.dispose());
     _setVolumeIntercept(false);
     _systemUi.restore();
     _volumeChannel.setMethodCallHandler(null);
@@ -405,6 +445,23 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _activePageZoomController.dispose();
     _scrollZoomController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshActiveAiSrModel() async {
+    final modelId = _user.reader.aiSrModelId;
+    InstalledSrModel? resolved;
+    if (modelId.isNotEmpty) {
+      try {
+        resolved = await _srModelManager.resolveInstalled(modelId);
+      } catch (_) {
+        resolved = null;
+      }
+    }
+    if (!mounted) return;
+    if (_activeAiSrModel?.spec.id != resolved?.spec.id ||
+        _activeAiSrModel?.paramPath != resolved?.paramPath) {
+      setState(() => _activeAiSrModel = resolved);
+    }
   }
 
   void _onScreenOnSettingsChanged() {
@@ -446,7 +503,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _cancelSrPrefetchStream();
       unawaited(_restoreController.releaseResources());
+      unawaited(_superResController.releaseResources());
     }
   }
 
@@ -455,14 +514,49 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     setState(() => _restoreStatus = status);
   }
 
+  void _handleAiSrStatusChanged(ReaderRestoreStatus status) {
+    if (!mounted || status == _aiSrStatus) return;
+    setState(() => _aiSrStatus = status);
+  }
+
   void _handleSharpenAppliedChanged(bool applied) {
     if (!mounted || applied == _sharpenApplied) return;
     setState(() => _sharpenApplied = applied);
   }
 
+  Future<void> _openSrModelSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => ReaderSrModelSheet(
+        activeModelId: _user.reader.aiSrModelId,
+        manager: _srModelManager,
+        onModelSelected: (modelId) async {
+          await _user.reader.setAiSrModelId(modelId);
+          await _user.reader.setAiSrEnabled(true);
+          _superResController.bumpGeneration();
+          await _refreshActiveAiSrModel();
+          if (mounted) setState(() {});
+        },
+        onModelDeleted: (deletedId) async {
+          if (_user.reader.aiSrModelId == deletedId) {
+            await _user.reader.setAiSrEnabled(false);
+            await _user.reader.setAiSrModelId('');
+            await _superResController.releaseResources();
+          }
+          await _refreshActiveAiSrModel();
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+    await _refreshActiveAiSrModel();
+  }
+
   void _openQualityPanel() {
     if (!mounted || _qualityPanelOpen) return;
     _pauseAutoScrollForOverlay();
+    unawaited(_refreshActiveAiSrModel());
     setState(() {
       _qualityPanelOpen = true;
       _qualityCompareOriginal = false;
@@ -491,8 +585,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       _qualityPanelOpen = false;
       _qualityCompareOriginal = false;
     });
-    if (_user.reader.restoreMode == ReaderRestoreMode.off) {
+    if (!_user.reader.hasOfflineEnhance || _aiSrActive) {
       unawaited(_restoreController.releaseResources());
+    }
+    if (!_aiSrActive) {
+      unawaited(_superResController.releaseResources());
     }
     _resumeAutoScrollAfterOverlay();
   }
@@ -551,14 +648,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _rebuildChainStructure();
     if (_isPageMode) {
       final oldController = _pageController;
-      final rawGlobal = _chainChapterStart(_chainIndex) + (page - 1);
-      final initialSpread = spreadIndexForGlobalPage(_spreads, rawGlobal);
-      _pageController = PageController(initialPage: initialSpread);
+      final initialItem = _currentPageItemIndex;
+      _pageController = PageController(initialPage: initialItem);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         oldController.dispose();
       });
     } else {
       // 滚动模式:让 ScrollablePositionedList 带新 initialScrollIndex 重建,保持当前页
+      _activeChapterEndUuid = null;
       _scrollModeInitialIndex = _scrollItemIndexFor(
         chainIndex: _chainIndex,
         page: page,
@@ -621,13 +718,22 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (spreadActive != _lastSpreadActive) {
       _lastSpreadActive = spreadActive;
       if (_chain.isNotEmpty) {
+        final anchorEndUuid = _activeChapterEndUuid;
         final anchorGlobal = _currentGlobalPageIndex;
         _rebuildSpreads(spreadActive: spreadActive);
-        final targetSpread = spreadIndexForGlobalPage(_spreads, anchorGlobal);
+        final int targetItem;
+        if (anchorEndUuid != null) {
+          final endIdx = pageItemIndexForChapterEnd(_pageItems, anchorEndUuid);
+          targetItem = endIdx >= 0
+              ? endIdx
+              : pageItemIndexForGlobalPage(_pageItems, anchorGlobal);
+        } else {
+          targetItem = pageItemIndexForGlobalPage(_pageItems, anchorGlobal);
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_isPageMode || !_pageController.hasClients) return;
-          if (_pageController.page?.round() != targetSpread) {
-            _pageController.jumpToPage(targetSpread);
+          if (_pageController.page?.round() != targetItem) {
+            _pageController.jumpToPage(targetItem);
           }
         });
       }
@@ -724,6 +830,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               onToggleQuickPairing: quickPairingTarget != null
                   ? _toggleQuickPairing
                   : null,
+              onOpenImageViewer:
+                  _detail != null &&
+                      _detail!.contents.isNotEmpty &&
+                      (!_isPageMode || _activeChapterEndUuid == null)
+                  ? _openCurrentImageViewer
+                  : null,
             ),
             if (_detail != null)
               _ReaderBottomBar(
@@ -741,16 +853,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 slideOffset: _hiddenToolbarSlideOffset,
                 colorScheme: cs,
                 onPageChanged: (page) {
-                  setState(() => _currentPage = page);
+                  setState(() {
+                    _activeChapterEndUuid = null;
+                    _currentPage = page;
+                  });
                   if (_isPageMode) {
                     final rawGlobal = _continuousReading
                         ? _chainChapterStart(_chainIndex) + (page - 1)
                         : (page - 1);
-                    final targetSpread = spreadIndexForGlobalPage(
-                      _spreads,
+                    final targetItem = pageItemIndexForGlobalPage(
+                      _pageItems,
                       rawGlobal,
                     );
-                    _pageController.jumpToPage(targetSpread);
+                    _pageController.jumpToPage(targetItem);
                   } else {
                     _jumpToScrollPage(
                       page,
@@ -780,21 +895,53 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 settings: _user.reader,
                 restoreStatus: _restoreStatus,
                 restoreUnavailableReason: _restoreController.unavailableReason,
+                aiSrStatus: _aiSrStatus,
+                aiSrUnavailableReason: _superResController.unavailableReason,
+                activeAiSrModel: _activeAiSrModel,
                 sharpenSupported: !ReaderSharpenProgram.failed,
                 sharpenApplied: _sharpenApplied,
                 compareOriginal: _qualityCompareOriginal,
                 onToggleCompare: () => setState(
                   () => _qualityCompareOriginal = !_qualityCompareOriginal,
                 ),
+                onAiSrEnabledChanged: (enabled) async {
+                  await _user.reader.setAiSrEnabled(enabled);
+                  if (!enabled) {
+                    _superResController.bumpGeneration();
+                  } else {
+                    _restoreController.bumpGeneration();
+                  }
+                  if (mounted) setState(() {});
+                },
+                onManageAiSrModels: _openSrModelSheet,
                 onRestoreModeChanged: (mode) async {
                   await _user.reader.setRestoreMode(mode);
-                  if (mode == ReaderRestoreMode.off) {
+                  if (mode == ReaderRestoreMode.off &&
+                      _user.reader.fastUpscaleMode ==
+                          ReaderFastUpscaleMode.off) {
                     _restoreController.bumpGeneration();
                   }
                   if (mounted) setState(() {});
                 },
                 onRestoreLevelChanged: (level) async {
                   await _user.reader.setActiveRestoreLevel(level);
+                  if (mounted) setState(() {});
+                },
+                onFastUpscaleModeChanged: (mode) async {
+                  await _user.reader.setFastUpscaleMode(mode);
+                  if (mode == ReaderFastUpscaleMode.off &&
+                      _user.reader.restoreMode == ReaderRestoreMode.off) {
+                    _restoreController.bumpGeneration();
+                  }
+                  if (mounted) setState(() {});
+                },
+                onSrOnlyLowResChanged: (value) async {
+                  await _user.reader.setSrOnlyLowRes(value);
+                  if (mounted) setState(() {});
+                },
+                onSrPrefetchNextChanged: (value) async {
+                  await _user.reader.setSrPrefetchNext(value);
+                  if (!value) _cancelSrPrefetchStream();
                   if (mounted) setState(() {});
                 },
                 onSharpnessChanged: (value) async {

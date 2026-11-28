@@ -44,8 +44,11 @@ Engine::~Engine() {
     models_.clear();
     model_lru_.clear();
     destroySlotPool();
-    if (sampler_ != VK_NULL_HANDLE) {
-      vk_.DestroySampler(device_, sampler_, nullptr);
+    if (sampler_nearest_ != VK_NULL_HANDLE) {
+      vk_.DestroySampler(device_, sampler_nearest_, nullptr);
+    }
+    if (sampler_linear_ != VK_NULL_HANDLE) {
+      vk_.DestroySampler(device_, sampler_linear_, nullptr);
     }
     if (fence_ != VK_NULL_HANDLE) {
       vk_.DestroyFence(device_, fence_, nullptr);
@@ -67,9 +70,9 @@ bool Engine::init(bool allow_software, std::string& err) {
   VkApplicationInfo app_info{};
   app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
   app_info.pApplicationName = "kira_restore";
-  app_info.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
+  app_info.applicationVersion = VK_MAKE_VERSION(2, 0, 0);
   app_info.pEngineName = "kira_restore";
-  app_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
+  app_info.engineVersion = VK_MAKE_VERSION(2, 0, 0);
   app_info.apiVersion = VK_API_VERSION_1_0;
 
   VkInstanceCreateInfo inst_ci{};
@@ -140,9 +143,17 @@ bool Engine::init(bool allow_software, std::string& err) {
   sampler_ci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   sampler_ci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   sampler_ci.maxLod = 0.0f;
-  if (vk_.CreateSampler(device_, &sampler_ci, nullptr, &sampler_) !=
+  if (vk_.CreateSampler(device_, &sampler_ci, nullptr, &sampler_nearest_) !=
       VK_SUCCESS) {
-    err = "vkCreateSampler failed";
+    err = "vkCreateSampler(nearest) failed";
+    return false;
+  }
+
+  sampler_ci.magFilter = VK_FILTER_LINEAR;
+  sampler_ci.minFilter = VK_FILTER_LINEAR;
+  if (vk_.CreateSampler(device_, &sampler_ci, nullptr, &sampler_linear_) !=
+      VK_SUCCESS) {
+    err = "vkCreateSampler(linear) failed";
     return false;
   }
 
@@ -393,33 +404,48 @@ void Engine::destroyGpuImage(GpuImage& img) {
 }
 
 bool Engine::ensureSlotPool(uint32_t required_dim,
-                            uint32_t required_intermediates,
+                            uint32_t required_out_scale,
+                            uint32_t required_inter_1x,
+                            uint32_t required_inter_2x,
                             std::string& err) {
+  const uint32_t clamped_scale = required_out_scale >= 2u ? 2u : 1u;
   const bool need_dim_rebuild = required_dim > pool_dim_;
-  const bool need_more_slots =
-      required_intermediates > intermediate_images_.size();
-  if (!need_dim_rebuild && !need_more_slots) return true;
+  const bool need_out_rebuild = !need_dim_rebuild &&
+                                (clamped_scale > out_scale_cap_);
+  const bool need_more_1x = required_inter_1x > inter_images_1x_.size();
+  const bool need_more_2x = required_inter_2x > inter_images_2x_.size();
+  if (!need_dim_rebuild && !need_out_rebuild && !need_more_1x &&
+      !need_more_2x) {
+    return true;
+  }
 
   vk_.DeviceWaitIdle(device_);
 
   const uint32_t next_dim = std::max(pool_dim_, required_dim);
-  const uint32_t next_inter =
-      std::max<uint32_t>(static_cast<uint32_t>(intermediate_images_.size()),
-                         required_intermediates);
+  const uint32_t next_out_scale = std::max(out_scale_cap_, clamped_scale);
+  const uint32_t next_inter_1x =
+      std::max<uint32_t>(static_cast<uint32_t>(inter_images_1x_.size()),
+                         required_inter_1x);
+  const uint32_t next_inter_2x =
+      std::max<uint32_t>(static_cast<uint32_t>(inter_images_2x_.size()),
+                         required_inter_2x);
 
   if (need_dim_rebuild) {
     destroySlotPool();
-    const VkDeviceSize buf_bytes =
+    const VkDeviceSize in_bytes =
         static_cast<VkDeviceSize>(next_dim) * next_dim * 4u;
-    if (!createStagingBuffer(buf_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+    const uint32_t out_dim = next_dim * next_out_scale;
+    const VkDeviceSize out_bytes =
+        static_cast<VkDeviceSize>(out_dim) * out_dim * 4u;
+    if (!createStagingBuffer(in_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                              upload_buf_, err) ||
-        !createStagingBuffer(buf_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        !createStagingBuffer(out_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                              download_buf_, err) ||
         !createGpuImage(next_dim, VK_FORMAT_R8G8B8A8_UNORM,
                         VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                             VK_IMAGE_USAGE_SAMPLED_BIT,
                         input_image_, err) ||
-        !createGpuImage(next_dim, VK_FORMAT_R8G8B8A8_UNORM,
+        !createGpuImage(out_dim, VK_FORMAT_R8G8B8A8_UNORM,
                         VK_IMAGE_USAGE_STORAGE_BIT |
                             VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                         output_image_, err)) {
@@ -427,9 +453,26 @@ bool Engine::ensureSlotPool(uint32_t required_dim,
       return false;
     }
     pool_dim_ = next_dim;
+    out_scale_cap_ = next_out_scale;
+  } else if (need_out_rebuild) {
+    destroyStagingBuffer(download_buf_);
+    destroyGpuImage(output_image_);
+    const uint32_t out_dim = pool_dim_ * next_out_scale;
+    const VkDeviceSize out_bytes =
+        static_cast<VkDeviceSize>(out_dim) * out_dim * 4u;
+    if (!createStagingBuffer(out_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                             download_buf_, err) ||
+        !createGpuImage(out_dim, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_USAGE_STORAGE_BIT |
+                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                        output_image_, err)) {
+      destroySlotPool();
+      return false;
+    }
+    out_scale_cap_ = next_out_scale;
   }
 
-  while (intermediate_images_.size() < next_inter) {
+  while (inter_images_1x_.size() < next_inter_1x) {
     GpuImage slot{};
     if (!createGpuImage(pool_dim_, VK_FORMAT_R16G16B16A16_SFLOAT,
                         VK_IMAGE_USAGE_STORAGE_BIT |
@@ -437,7 +480,19 @@ bool Engine::ensureSlotPool(uint32_t required_dim,
                         slot, err)) {
       return false;
     }
-    intermediate_images_.push_back(slot);
+    inter_images_1x_.push_back(slot);
+  }
+
+  const uint32_t dim_2x = pool_dim_ * 2u;
+  while (inter_images_2x_.size() < next_inter_2x) {
+    GpuImage slot{};
+    if (!createGpuImage(dim_2x, VK_FORMAT_R16G16B16A16_SFLOAT,
+                        VK_IMAGE_USAGE_STORAGE_BIT |
+                            VK_IMAGE_USAGE_SAMPLED_BIT,
+                        slot, err)) {
+      return false;
+    }
+    inter_images_2x_.push_back(slot);
   }
 
   refreshAllModelDescriptors();
@@ -449,11 +504,16 @@ void Engine::destroySlotPool() {
   destroyStagingBuffer(download_buf_);
   destroyGpuImage(input_image_);
   destroyGpuImage(output_image_);
-  for (auto& img : intermediate_images_) {
+  for (auto& img : inter_images_1x_) {
     destroyGpuImage(img);
   }
-  intermediate_images_.clear();
+  inter_images_1x_.clear();
+  for (auto& img : inter_images_2x_) {
+    destroyGpuImage(img);
+  }
+  inter_images_2x_.clear();
   pool_dim_ = 0;
+  out_scale_cap_ = 1;
 }
 
 }  // namespace kira_restore

@@ -2848,8 +2848,14 @@ abstract class AppLocalizations {
   /// No description provided for @profileLoginIpBlockedHint.
   ///
   /// In zh, this message translates to:
-  /// **'当前 IP 被封禁，请更换网络环境或代理节点后重试'**
+  /// **'当前出口 IP 触发服务端临时风控（非账号封禁），请更换网络环境或代理节点后重试'**
   String get profileLoginIpBlockedHint;
+
+  /// No description provided for @profileLoginIpBlockedServerDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'服务端返回：{detail}'**
+  String profileLoginIpBlockedServerDetail(String detail);
 
   /// No description provided for @profileTokenRequired.
   ///
@@ -7816,6 +7822,360 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'图片尺寸超出锐化上限，显示原图'**
   String get readerSharpenTooLarge;
+
+  /// No description provided for @readerOpenImageViewer.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片查看器'**
+  String get readerOpenImageViewer;
+
+  /// No description provided for @readerDoubleTapImageViewer.
+  ///
+  /// In zh, this message translates to:
+  /// **'双击打开图片查看器'**
+  String get readerDoubleTapImageViewer;
+
+  /// No description provided for @readerDoubleTapImageViewerDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭后可避免翻页或预览画质时误触，仍可从顶部工具栏打开'**
+  String get readerDoubleTapImageViewerDesc;
+
+  /// No description provided for @readerPickSpreadPageForViewer.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择要查看的页面'**
+  String get readerPickSpreadPageForViewer;
+
+  /// No description provided for @readerSpreadLeftPage.
+  ///
+  /// In zh, this message translates to:
+  /// **'左页 · 第 {page} 页'**
+  String readerSpreadLeftPage(int page);
+
+  /// No description provided for @readerSpreadRightPage.
+  ///
+  /// In zh, this message translates to:
+  /// **'右页 · 第 {page} 页'**
+  String readerSpreadRightPage(int page);
+
+  /// No description provided for @readerChapterEndCompleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'本话已读完'**
+  String get readerChapterEndCompleted;
+
+  /// No description provided for @readerContinuePageBackToCatalog.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续翻页返回目录'**
+  String get readerContinuePageBackToCatalog;
+
+  /// No description provided for @readerAiSrTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 精修 2×（ncnn）'**
+  String get readerAiSrTitle;
+
+  /// No description provided for @readerAiSrSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'按需下载轻量超分模型，显著提升低清扫图与线条细节'**
+  String get readerAiSrSubtitle;
+
+  /// No description provided for @readerAiSrManageModels.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型管理'**
+  String get readerAiSrManageModels;
+
+  /// No description provided for @readerAiSrNoModelSelected.
+  ///
+  /// In zh, this message translates to:
+  /// **'未选择模型'**
+  String get readerAiSrNoModelSelected;
+
+  /// No description provided for @readerAiSrSelectOrDownloadHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先点击「模型管理」下载或导入 ncnn 超分模型'**
+  String get readerAiSrSelectOrDownloadHint;
+
+  /// No description provided for @readerAiSrPausedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'已由 AI 精修 2× 接管，当前层已暂停'**
+  String get readerAiSrPausedHint;
+
+  /// No description provided for @readerAiSrStatusProcessing.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 精修处理中…'**
+  String get readerAiSrStatusProcessing;
+
+  /// No description provided for @readerAiSrStatusReadyCached.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 精修 · 使用缓存（{backend}）'**
+  String readerAiSrStatusReadyCached(String backend);
+
+  /// No description provided for @readerAiSrStatusReadyTimed.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 精修完成 · {ms} ms（{backend}）'**
+  String readerAiSrStatusReadyTimed(int ms, String backend);
+
+  /// No description provided for @readerAiSrStatusUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前设备不支持 AI 精修，显示原图'**
+  String get readerAiSrStatusUnavailable;
+
+  /// No description provided for @readerAiSrStatusFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 精修失败，显示原图'**
+  String get readerAiSrStatusFailed;
+
+  /// No description provided for @readerOfflineEnhanceTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线快速增强（Vulkan）'**
+  String get readerOfflineEnhanceTitle;
+
+  /// No description provided for @readerOfflineScaleOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get readerOfflineScaleOff;
+
+  /// No description provided for @readerOfflineScale1x.
+  ///
+  /// In zh, this message translates to:
+  /// **'1× 修复'**
+  String get readerOfflineScale1x;
+
+  /// No description provided for @readerOfflineScale2x.
+  ///
+  /// In zh, this message translates to:
+  /// **'2× 超分'**
+  String get readerOfflineScale2x;
+
+  /// No description provided for @readerFastUpscaleModelLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'2× 模型'**
+  String get readerFastUpscaleModelLabel;
+
+  /// No description provided for @readerFastUpscaleArtcnnDn.
+  ///
+  /// In zh, this message translates to:
+  /// **'ArtCNN 降噪'**
+  String get readerFastUpscaleArtcnnDn;
+
+  /// No description provided for @readerFastUpscaleArtcnn.
+  ///
+  /// In zh, this message translates to:
+  /// **'ArtCNN 原味'**
+  String get readerFastUpscaleArtcnn;
+
+  /// No description provided for @readerFastUpscaleAnime4kM.
+  ///
+  /// In zh, this message translates to:
+  /// **'Anime4K M'**
+  String get readerFastUpscaleAnime4kM;
+
+  /// No description provided for @readerFastUpscaleAnime4kL.
+  ///
+  /// In zh, this message translates to:
+  /// **'Anime4K L'**
+  String get readerFastUpscaleAnime4kL;
+
+  /// No description provided for @readerRestoreStatusSkippedHighRes.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前图已高清（短边 ≥ 1200px），已跳过 2× 超分'**
+  String get readerRestoreStatusSkippedHighRes;
+
+  /// No description provided for @readerSrOnlyLowResTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅对低清图启用 2×'**
+  String get readerSrOnlyLowResTitle;
+
+  /// No description provided for @readerSrOnlyLowResDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'短边小于 1200px 时才执行 2× 超分，高清原图自动跳过省电'**
+  String get readerSrOnlyLowResDesc;
+
+  /// No description provided for @readerSrPrefetchNextTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'后台预热下一页'**
+  String get readerSrPrefetchNextTitle;
+
+  /// No description provided for @readerSrPrefetchNextDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前页增强完成后自动预计算下一页，翻页更顺滑'**
+  String get readerSrPrefetchNextDesc;
+
+  /// No description provided for @readerSrModelsSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 超分模型管理'**
+  String get readerSrModelsSheetTitle;
+
+  /// No description provided for @readerSrModelsSheetDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'按需下载并校验 SHA-256，自动遵循更新镜像源设置'**
+  String get readerSrModelsSheetDesc;
+
+  /// No description provided for @readerSrModelDownload.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载'**
+  String get readerSrModelDownload;
+
+  /// No description provided for @readerSrModelDownloading.
+  ///
+  /// In zh, this message translates to:
+  /// **'下载中 {percent}%'**
+  String readerSrModelDownloading(int percent);
+
+  /// No description provided for @readerSrModelCancel.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消'**
+  String get readerSrModelCancel;
+
+  /// No description provided for @readerSrModelUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用'**
+  String get readerSrModelUse;
+
+  /// No description provided for @readerSrModelInUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'已启用'**
+  String get readerSrModelInUse;
+
+  /// No description provided for @readerSrModelDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get readerSrModelDelete;
+
+  /// No description provided for @readerSrModelDeleteConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定删除已下载的模型「{name}」吗？'**
+  String readerSrModelDeleteConfirm(String name);
+
+  /// No description provided for @readerSrModelDownloadedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已下载并启用 {name}'**
+  String readerSrModelDownloadedToast(String name);
+
+  /// No description provided for @readerSrModelDownloadFailedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型下载失败：{error}'**
+  String readerSrModelDownloadFailedToast(String error);
+
+  /// No description provided for @readerSrModelImportCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入本地 ncnn 模型（.param + .bin）'**
+  String get readerSrModelImportCustom;
+
+  /// No description provided for @readerSrModelImportPickParam.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择 ncnn .param 文件'**
+  String get readerSrModelImportPickParam;
+
+  /// No description provided for @readerSrModelImportPickBin.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择对应的 .bin 权重文件'**
+  String get readerSrModelImportPickBin;
+
+  /// No description provided for @readerSrModelImportedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导入并启用自定义模型 {name}'**
+  String readerSrModelImportedToast(String name);
+
+  /// No description provided for @readerSrModelImportFailedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入模型失败：{error}'**
+  String readerSrModelImportFailedToast(String error);
+
+  /// No description provided for @readerViewerOriginalBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'原图'**
+  String get readerViewerOriginalBadge;
+
+  /// No description provided for @readerViewerEnhancedBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强'**
+  String get readerViewerEnhancedBadge;
+
+  /// No description provided for @readerViewerSavedEnhancedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存增强后的高清图片到相册'**
+  String get readerViewerSavedEnhancedToast;
+
+  /// No description provided for @cacheSrModelSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'AI 超分模型'**
+  String get cacheSrModelSection;
+
+  /// No description provided for @cacheSrModelLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'已下载的 AI 超分模型'**
+  String get cacheSrModelLabel;
+
+  /// No description provided for @cacheSrModelDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地保存的 ncnn 超分辨率模型文件，删除后可随时重新下载'**
+  String get cacheSrModelDesc;
+
+  /// No description provided for @cacheSrModelDataTarget.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个 AI 模型 ({size})'**
+  String cacheSrModelDataTarget(int count, String size);
+
+  /// No description provided for @cacheClearSrModelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除 AI 超分模型'**
+  String get cacheClearSrModelTitle;
+
+  /// No description provided for @cacheClearSrModelContent.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定删除全部 {count} 个本地 AI 超分模型（共 {size}）吗？删除后将自动关闭 AI 精修。'**
+  String cacheClearSrModelContent(int count, String size);
+
+  /// No description provided for @cacheSrModelClearedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除全部 AI 超分模型'**
+  String get cacheSrModelClearedToast;
 }
 
 class _AppLocalizationsDelegate

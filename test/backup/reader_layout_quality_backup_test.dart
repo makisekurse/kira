@@ -52,15 +52,21 @@ void main() {
   });
 
   test(
-    'page layout, firstPageSingle, sharpness, and Anime4K restore settings survive backup round-trip',
+    'page layout, viewer trigger, sharpness, and Route C quality settings survive backup round-trip',
     () async {
       await settings.setPageLayout(ReaderPageLayout.doublePage);
       await settings.setFirstPageSingle(false);
+      await settings.setDoubleTapImageViewer(true);
       await settings.setSharpness(0.45);
       await settings.setRestoreMode(ReaderRestoreMode.restore);
       await settings.setActiveRestoreLevel(ReaderRestoreLevel.vl);
       await settings.setRestoreMode(ReaderRestoreMode.soft);
       await settings.setActiveRestoreLevel(ReaderRestoreLevel.ul);
+      await settings.setFastUpscaleMode(ReaderFastUpscaleMode.artcnnDn);
+      await settings.setAiSrEnabled(true);
+      await settings.setAiSrModelId('cugan_se_denoise2x_2x');
+      await settings.setSrOnlyLowRes(false);
+      await settings.setSrPrefetchNext(false);
 
       final document = (await service.capture()).select({
         BackupCategory.settings,
@@ -71,15 +77,22 @@ void main() {
       // Reset to defaults / clean storage, then restore from parsed backup.
       await settings.setPageLayout(ReaderPageLayout.single);
       await settings.setFirstPageSingle(true);
+      await settings.setDoubleTapImageViewer(false);
       await settings.resetSharpness();
       await settings.setRestoreMode(ReaderRestoreMode.off);
       await settings.setRestoreLevel(ReaderRestoreLevel.s);
       await settings.setRestoreSoftLevel(ReaderRestoreLevel.s);
+      await settings.setFastUpscaleMode(ReaderFastUpscaleMode.off);
+      await settings.setAiSrEnabled(false);
+      await settings.setAiSrModelId('');
+      await settings.setSrOnlyLowRes(true);
+      await settings.setSrPrefetchNext(true);
 
       await service.restore(parsed, {BackupCategory.settings});
 
       expect(settings.pageLayout, ReaderPageLayout.doublePage);
       expect(settings.firstPageSingle, isFalse);
+      expect(settings.doubleTapImageViewer, isTrue);
       expect(settings.sharpness, 0.45);
       expect(settings.sharpnessRestore, 0.45);
       expect(settings.restoreMode, ReaderRestoreMode.soft);
@@ -87,6 +100,11 @@ void main() {
       expect(settings.restoreLevel, ReaderRestoreLevel.vl);
       expect(settings.restoreSoftLevel, ReaderRestoreLevel.ul);
       expect(settings.activeRestoreLevel, ReaderRestoreLevel.ul);
+      expect(settings.fastUpscaleMode, ReaderFastUpscaleMode.artcnnDn);
+      expect(settings.aiSrEnabled, isTrue);
+      expect(settings.aiSrModelId, 'cugan_se_denoise2x_2x');
+      expect(settings.srOnlyLowRes, isFalse);
+      expect(settings.srPrefetchNext, isFalse);
     },
   );
 }

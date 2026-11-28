@@ -133,3 +133,77 @@ class _FontCacheSectionCard extends StatelessWidget {
     return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
   }
 }
+
+class _SrModelCacheSectionCard extends StatelessWidget {
+  const _SrModelCacheSectionCard({
+    required this.section,
+    required this.selectionMode,
+    required this.selected,
+    required this.sizeLabel,
+    required this.onToggleSelected,
+    required this.onClear,
+  });
+
+  final _SrModelCacheSection section;
+  final bool selectionMode;
+  final bool selected;
+  final String sizeLabel;
+  final VoidCallback onToggleSelected;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final subtitle = l10n.cacheFileCountSize(section.models.length, sizeLabel);
+
+    return Card(
+      color: cs.surfaceBright,
+      child: selectionMode
+          ? ListTile(
+              enabled: !section.isEmpty,
+              onTap: section.isEmpty ? null : onToggleSelected,
+              leading: Checkbox(
+                value: selected,
+                onChanged: section.isEmpty ? null : (_) => onToggleSelected(),
+              ),
+              title: Text(section.label),
+              subtitle: Text(subtitle, style: tt.bodySmall),
+              trailing: const Icon(Icons.auto_awesome_outlined),
+            )
+          : ExpansionTile(
+              shape: const Border(),
+              collapsedShape: const Border(),
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: Text(section.label),
+              subtitle: Text(subtitle, style: tt.bodySmall),
+              children: [
+                const Divider(height: 1),
+                for (final model in section.models)
+                  ListTile(
+                    leading: const Icon(Icons.memory_outlined),
+                    title: Text(model.name),
+                    trailing: Text(
+                      _FontCacheSectionCard._formatFileSize(model.sizeBytes),
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Row(
+                    children: [
+                      const Spacer(),
+                      FilledButton.icon(
+                        onPressed: section.isEmpty ? null : onClear,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: Text(l10n.deleteButton),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}

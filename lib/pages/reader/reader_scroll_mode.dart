@@ -492,7 +492,10 @@ extension _ReaderScrollMode on _ReaderPageState {
         ),
       ),
     );
-    return _buildLongPressZoomSurface(scrollViewport);
+    return _buildLongPressZoomSurface(
+      scrollViewport,
+      active: !_qualityPanelOpen,
+    );
   }
 
   /// 连续阅读滚动模式：当链尾章节最后两张图片之一进入视口且有下一话时，

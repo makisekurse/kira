@@ -90,3 +90,7 @@ ref/
 .ccgui
 
 skills-lock.json
+
+# Downloaded native SDKs (fetched via scripts/fetch_ncnn_sdk.py)
+third_party/ncnn/
+

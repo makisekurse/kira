@@ -12,6 +12,7 @@ class _ReaderTopBar extends StatelessWidget {
   final VoidCallback? onRefresh;
   final bool quickPairingActive;
   final VoidCallback? onToggleQuickPairing;
+  final VoidCallback? onOpenImageViewer;
 
   const _ReaderTopBar({
     required this.showToolbar,
@@ -24,6 +25,7 @@ class _ReaderTopBar extends StatelessWidget {
     this.onRefresh,
     this.quickPairingActive = false,
     this.onToggleQuickPairing,
+    this.onOpenImageViewer,
   });
 
   @override
@@ -70,6 +72,18 @@ class _ReaderTopBar extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (onOpenImageViewer != null)
+                      IconButton(
+                        key: const ValueKey('reader-open-image-viewer-btn'),
+                        icon: const Icon(
+                          Icons.photo_outlined,
+                          color: ReaderChrome.onSurface,
+                        ),
+                        tooltip: AppLocalizations.of(
+                          context,
+                        )!.readerOpenImageViewer,
+                        onPressed: onOpenImageViewer,
+                      ),
                     if (onToggleQuickPairing != null)
                       IconButton(
                         key: const ValueKey('reader-quick-pairing-btn'),

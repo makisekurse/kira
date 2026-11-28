@@ -63,6 +63,35 @@ bool isIpBlockedLoginError(Object error) {
   return false;
 }
 
+/// 提取 IP 风控登录错误中的服务端原始文案，供界面附带说明原因。
+/// 仅读取结构化消息字段并限制长度，不泄露请求头或账号凭据。
+String? extractIpBlockedServerMessage(Object error) {
+  if (error is! DioException) return null;
+  final data = error.response?.data;
+  final candidates = <String?>[
+    if (data is Map) ...[
+      data['message'] is String ? data['message'] as String : null,
+      if (data['results'] is Map) ...[
+        (data['results'] as Map)['detail'] is String
+            ? (data['results'] as Map)['detail'] as String
+            : null,
+        (data['results'] as Map)['message'] is String
+            ? (data['results'] as Map)['message'] as String
+            : null,
+      ],
+      data['detail'] is String ? data['detail'] as String : null,
+    ],
+    error.message,
+  ];
+  for (final raw in candidates) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) continue;
+    final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
+    return compact.length > 160 ? '${compact.substring(0, 160)}…' : compact;
+  }
+  return null;
+}
+
 /// 组合「固定前缀 + HTTP 状态 + 上游结构化文案」，供界面直接展示。
 String _describeResponseFailure(
   String prefix,
@@ -71,9 +100,10 @@ String _describeResponseFailure(
 ) {
   final status = response.statusCode;
   final upstream = data is Map
-      ? (data['message'] ?? (data['results'] is Map
-                ? (data['results'] as Map)['detail']
-                : null))
+      ? (data['message'] ??
+                (data['results'] is Map
+                    ? (data['results'] as Map)['detail']
+                    : null))
             ?.toString()
             .trim()
       : null;
@@ -345,11 +375,7 @@ class UserApi {
         response: response,
         type: DioExceptionType.badResponse,
         // 带上状态码与上游文案：只写一句固定英文，界面和日志都看不出原因。
-        message: _describeResponseFailure(
-          '账号资料请求失败',
-          response,
-          data,
-        ),
+        message: _describeResponseFailure('账号资料请求失败', response, data),
       );
     } finally {
       dio.close();
@@ -406,11 +432,7 @@ class UserApi {
         response: response,
         type: DioExceptionType.badResponse,
         // 只取结构化字段，不把整段响应体带进提示。
-        message: _describeResponseFailure(
-          'COPY 账号资料请求失败',
-          response,
-          data,
-        ),
+        message: _describeResponseFailure('COPY 账号资料请求失败', response, data),
       );
     } finally {
       dio.close();

@@ -918,7 +918,15 @@
       }
     }
   },
-  "profileLoginIpBlockedHint": "当前 IP 被封禁，请更换网络环境或代理节点后重试",
+  "profileLoginIpBlockedHint": "当前出口 IP 触发服务端临时风控（非账号封禁），请更换网络环境或代理节点后重试",
+  "profileLoginIpBlockedServerDetail": "服务端返回：{detail}",
+  "@profileLoginIpBlockedServerDetail": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "profileTokenRequired": "请输入令牌",
   "profileLoginTitle": "登录",
   "profileTokenLoginEntry": "令牌登录",
@@ -2666,5 +2674,158 @@
   "readerSharpenReset": "恢复默认",
   "readerSharpenPausedByRestore": "画质修复开启时自动暂停锐化",
   "readerSharpenUnavailable": "当前渲染环境不支持锐化，显示原图",
-  "readerSharpenTooLarge": "图片尺寸超出锐化上限，显示原图"
+  "readerSharpenTooLarge": "图片尺寸超出锐化上限，显示原图",
+  "readerOpenImageViewer": "图片查看器",
+  "readerDoubleTapImageViewer": "双击打开图片查看器",
+  "readerDoubleTapImageViewerDesc": "关闭后可避免翻页或预览画质时误触，仍可从顶部工具栏打开",
+  "readerPickSpreadPageForViewer": "选择要查看的页面",
+  "readerSpreadLeftPage": "左页 · 第 {page} 页",
+  "@readerSpreadLeftPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "readerSpreadRightPage": "右页 · 第 {page} 页",
+  "@readerSpreadRightPage": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "readerChapterEndCompleted": "本话已读完",
+  "readerContinuePageBackToCatalog": "继续翻页返回目录",
+  "readerAiSrTitle": "AI 精修 2×（ncnn）",
+  "readerAiSrSubtitle": "按需下载轻量超分模型，显著提升低清扫图与线条细节",
+  "readerAiSrManageModels": "模型管理",
+  "readerAiSrNoModelSelected": "未选择模型",
+  "readerAiSrSelectOrDownloadHint": "请先点击「模型管理」下载或导入 ncnn 超分模型",
+  "readerAiSrPausedHint": "已由 AI 精修 2× 接管，当前层已暂停",
+  "readerAiSrStatusProcessing": "AI 精修处理中…",
+  "readerAiSrStatusReadyCached": "AI 精修 · 使用缓存（{backend}）",
+  "@readerAiSrStatusReadyCached": {
+    "placeholders": {
+      "backend": {
+        "type": "String"
+      }
+    }
+  },
+  "readerAiSrStatusReadyTimed": "AI 精修完成 · {ms} ms（{backend}）",
+  "@readerAiSrStatusReadyTimed": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      },
+      "backend": {
+        "type": "String"
+      }
+    }
+  },
+  "readerAiSrStatusUnavailable": "当前设备不支持 AI 精修，显示原图",
+  "readerAiSrStatusFailed": "AI 精修失败，显示原图",
+  "readerOfflineEnhanceTitle": "离线快速增强（Vulkan）",
+  "readerOfflineScaleOff": "关闭",
+  "readerOfflineScale1x": "1× 修复",
+  "readerOfflineScale2x": "2× 超分",
+  "readerFastUpscaleModelLabel": "2× 模型",
+  "readerFastUpscaleArtcnnDn": "ArtCNN 降噪",
+  "readerFastUpscaleArtcnn": "ArtCNN 原味",
+  "readerFastUpscaleAnime4kM": "Anime4K M",
+  "readerFastUpscaleAnime4kL": "Anime4K L",
+  "readerRestoreStatusSkippedHighRes": "当前图已高清（短边 ≥ 1200px），已跳过 2× 超分",
+  "readerSrOnlyLowResTitle": "仅对低清图启用 2×",
+  "readerSrOnlyLowResDesc": "短边小于 1200px 时才执行 2× 超分，高清原图自动跳过省电",
+  "readerSrPrefetchNextTitle": "后台预热下一页",
+  "readerSrPrefetchNextDesc": "当前页增强完成后自动预计算下一页，翻页更顺滑",
+  "readerSrModelsSheetTitle": "AI 超分模型管理",
+  "readerSrModelsSheetDesc": "按需下载并校验 SHA-256，自动遵循更新镜像源设置",
+  "readerSrModelDownload": "下载",
+  "readerSrModelDownloading": "下载中 {percent}%",
+  "@readerSrModelDownloading": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "readerSrModelCancel": "取消",
+  "readerSrModelUse": "启用",
+  "readerSrModelInUse": "已启用",
+  "readerSrModelDelete": "删除",
+  "readerSrModelDeleteConfirm": "确定删除已下载的模型「{name}」吗？",
+  "@readerSrModelDeleteConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "readerSrModelDownloadedToast": "已下载并启用 {name}",
+  "@readerSrModelDownloadedToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "readerSrModelDownloadFailedToast": "模型下载失败：{error}",
+  "@readerSrModelDownloadFailedToast": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "readerSrModelImportCustom": "导入本地 ncnn 模型（.param + .bin）",
+  "readerSrModelImportPickParam": "请选择 ncnn .param 文件",
+  "readerSrModelImportPickBin": "请选择对应的 .bin 权重文件",
+  "readerSrModelImportedToast": "已导入并启用自定义模型 {name}",
+  "@readerSrModelImportedToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "readerSrModelImportFailedToast": "导入模型失败：{error}",
+  "@readerSrModelImportFailedToast": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "readerViewerOriginalBadge": "原图",
+  "readerViewerEnhancedBadge": "增强",
+  "readerViewerSavedEnhancedToast": "已保存增强后的高清图片到相册",
+  "cacheSrModelSection": "AI 超分模型",
+  "cacheSrModelLabel": "已下载的 AI 超分模型",
+  "cacheSrModelDesc": "本地保存的 ncnn 超分辨率模型文件，删除后可随时重新下载",
+  "cacheSrModelDataTarget": "{count} 个 AI 模型 ({size})",
+  "@cacheSrModelDataTarget": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "cacheClearSrModelTitle": "删除 AI 超分模型",
+  "cacheClearSrModelContent": "确定删除全部 {count} 个本地 AI 超分模型（共 {size}）吗？删除后将自动关闭 AI 精修。",
+  "@cacheClearSrModelContent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "cacheSrModelClearedToast": "已删除全部 AI 超分模型"
 }
+

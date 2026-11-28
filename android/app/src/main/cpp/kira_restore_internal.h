@@ -23,6 +23,8 @@ struct TileBoundsPushConstants {
   int32_t origin_y;
   int32_t full_w;
   int32_t full_h;
+  int32_t pool_dim;
+  int32_t out_scale;
 };
 
 struct GpuImage {
@@ -41,7 +43,12 @@ struct GpuStagingBuffer {
 
 struct CompiledStage {
   uint32_t target_slot = 0;
+  uint32_t wg_x = 8;
+  uint32_t wg_y = 8;
+  uint32_t dispatch_scale_x = 1;
+  uint32_t dispatch_scale_y = 1;
   std::vector<uint32_t> input_slots;
+  std::vector<uint32_t> input_filters;  // 0 = nearest, 1 = linear
   VkDescriptorSetLayout ds_layout = VK_NULL_HANDLE;
   VkPipelineLayout pipe_layout = VK_NULL_HANDLE;
   VkPipeline pipeline = VK_NULL_HANDLE;
@@ -50,8 +57,11 @@ struct CompiledStage {
 
 struct LoadedModel {
   int32_t model_id = -1;
+  uint32_t output_scale = 1;
   uint32_t halo = 0;
   uint32_t slot_count = 0;
+  std::vector<uint32_t> slot_scales;        // 1 or 2 for each slot
+  std::vector<uint32_t> slot_pool_indices;  // pool index for intermediate slots
   VkDescriptorPool ds_pool = VK_NULL_HANDLE;
   std::vector<CompiledStage> stages;
 };
@@ -69,6 +79,7 @@ class Engine {
                  const uint8_t* pack_bytes,
                  size_t pack_len,
                  std::string& err);
+  int32_t modelScale(int32_t model_id) const;
   bool runTile(int32_t model_id,
                const uint8_t* src_rgba,
                int32_t width,
@@ -97,7 +108,9 @@ class Engine {
                       std::string& err);
   void destroyGpuImage(GpuImage& img);
   bool ensureSlotPool(uint32_t required_dim,
-                      uint32_t required_intermediates,
+                      uint32_t required_out_scale,
+                      uint32_t required_inter_1x,
+                      uint32_t required_inter_2x,
                       std::string& err);
   void destroySlotPool();
   void destroyModel(LoadedModel& model);
@@ -118,11 +131,14 @@ class Engine {
   VkCommandPool cmd_pool_ = VK_NULL_HANDLE;
   VkCommandBuffer cmd_buf_ = VK_NULL_HANDLE;
   VkFence fence_ = VK_NULL_HANDLE;
-  VkSampler sampler_ = VK_NULL_HANDLE;
+  VkSampler sampler_nearest_ = VK_NULL_HANDLE;
+  VkSampler sampler_linear_ = VK_NULL_HANDLE;
 
   uint32_t pool_dim_ = 0;
+  uint32_t out_scale_cap_ = 1;
   GpuImage input_image_;
-  std::vector<GpuImage> intermediate_images_;
+  std::vector<GpuImage> inter_images_1x_;
+  std::vector<GpuImage> inter_images_2x_;
   GpuImage output_image_;
   GpuStagingBuffer upload_buf_;
   GpuStagingBuffer download_buf_;

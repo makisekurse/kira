@@ -1530,7 +1530,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get profileLoginIpBlockedHint => '当前 IP 被封禁，请更换网络环境或代理节点后重试';
+  String get profileLoginIpBlockedHint =>
+      '当前出口 IP 触发服务端临时风控（非账号封禁），请更换网络环境或代理节点后重试';
+
+  @override
+  String profileLoginIpBlockedServerDetail(String detail) {
+    return '服务端返回：$detail';
+  }
 
   @override
   String get profileTokenRequired => '请输入令牌';
@@ -4265,6 +4271,208 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerSharpenTooLarge => '图片尺寸超出锐化上限，显示原图';
+
+  @override
+  String get readerOpenImageViewer => '图片查看器';
+
+  @override
+  String get readerDoubleTapImageViewer => '双击打开图片查看器';
+
+  @override
+  String get readerDoubleTapImageViewerDesc => '关闭后可避免翻页或预览画质时误触，仍可从顶部工具栏打开';
+
+  @override
+  String get readerPickSpreadPageForViewer => '选择要查看的页面';
+
+  @override
+  String readerSpreadLeftPage(int page) {
+    return '左页 · 第 $page 页';
+  }
+
+  @override
+  String readerSpreadRightPage(int page) {
+    return '右页 · 第 $page 页';
+  }
+
+  @override
+  String get readerChapterEndCompleted => '本话已读完';
+
+  @override
+  String get readerContinuePageBackToCatalog => '继续翻页返回目录';
+
+  @override
+  String get readerAiSrTitle => 'AI 精修 2×（ncnn）';
+
+  @override
+  String get readerAiSrSubtitle => '按需下载轻量超分模型，显著提升低清扫图与线条细节';
+
+  @override
+  String get readerAiSrManageModels => '模型管理';
+
+  @override
+  String get readerAiSrNoModelSelected => '未选择模型';
+
+  @override
+  String get readerAiSrSelectOrDownloadHint => '请先点击「模型管理」下载或导入 ncnn 超分模型';
+
+  @override
+  String get readerAiSrPausedHint => '已由 AI 精修 2× 接管，当前层已暂停';
+
+  @override
+  String get readerAiSrStatusProcessing => 'AI 精修处理中…';
+
+  @override
+  String readerAiSrStatusReadyCached(String backend) {
+    return 'AI 精修 · 使用缓存（$backend）';
+  }
+
+  @override
+  String readerAiSrStatusReadyTimed(int ms, String backend) {
+    return 'AI 精修完成 · $ms ms（$backend）';
+  }
+
+  @override
+  String get readerAiSrStatusUnavailable => '当前设备不支持 AI 精修，显示原图';
+
+  @override
+  String get readerAiSrStatusFailed => 'AI 精修失败，显示原图';
+
+  @override
+  String get readerOfflineEnhanceTitle => '离线快速增强（Vulkan）';
+
+  @override
+  String get readerOfflineScaleOff => '关闭';
+
+  @override
+  String get readerOfflineScale1x => '1× 修复';
+
+  @override
+  String get readerOfflineScale2x => '2× 超分';
+
+  @override
+  String get readerFastUpscaleModelLabel => '2× 模型';
+
+  @override
+  String get readerFastUpscaleArtcnnDn => 'ArtCNN 降噪';
+
+  @override
+  String get readerFastUpscaleArtcnn => 'ArtCNN 原味';
+
+  @override
+  String get readerFastUpscaleAnime4kM => 'Anime4K M';
+
+  @override
+  String get readerFastUpscaleAnime4kL => 'Anime4K L';
+
+  @override
+  String get readerRestoreStatusSkippedHighRes =>
+      '当前图已高清（短边 ≥ 1200px），已跳过 2× 超分';
+
+  @override
+  String get readerSrOnlyLowResTitle => '仅对低清图启用 2×';
+
+  @override
+  String get readerSrOnlyLowResDesc => '短边小于 1200px 时才执行 2× 超分，高清原图自动跳过省电';
+
+  @override
+  String get readerSrPrefetchNextTitle => '后台预热下一页';
+
+  @override
+  String get readerSrPrefetchNextDesc => '当前页增强完成后自动预计算下一页，翻页更顺滑';
+
+  @override
+  String get readerSrModelsSheetTitle => 'AI 超分模型管理';
+
+  @override
+  String get readerSrModelsSheetDesc => '按需下载并校验 SHA-256，自动遵循更新镜像源设置';
+
+  @override
+  String get readerSrModelDownload => '下载';
+
+  @override
+  String readerSrModelDownloading(int percent) {
+    return '下载中 $percent%';
+  }
+
+  @override
+  String get readerSrModelCancel => '取消';
+
+  @override
+  String get readerSrModelUse => '启用';
+
+  @override
+  String get readerSrModelInUse => '已启用';
+
+  @override
+  String get readerSrModelDelete => '删除';
+
+  @override
+  String readerSrModelDeleteConfirm(String name) {
+    return '确定删除已下载的模型「$name」吗？';
+  }
+
+  @override
+  String readerSrModelDownloadedToast(String name) {
+    return '已下载并启用 $name';
+  }
+
+  @override
+  String readerSrModelDownloadFailedToast(String error) {
+    return '模型下载失败：$error';
+  }
+
+  @override
+  String get readerSrModelImportCustom => '导入本地 ncnn 模型（.param + .bin）';
+
+  @override
+  String get readerSrModelImportPickParam => '请选择 ncnn .param 文件';
+
+  @override
+  String get readerSrModelImportPickBin => '请选择对应的 .bin 权重文件';
+
+  @override
+  String readerSrModelImportedToast(String name) {
+    return '已导入并启用自定义模型 $name';
+  }
+
+  @override
+  String readerSrModelImportFailedToast(String error) {
+    return '导入模型失败：$error';
+  }
+
+  @override
+  String get readerViewerOriginalBadge => '原图';
+
+  @override
+  String get readerViewerEnhancedBadge => '增强';
+
+  @override
+  String get readerViewerSavedEnhancedToast => '已保存增强后的高清图片到相册';
+
+  @override
+  String get cacheSrModelSection => 'AI 超分模型';
+
+  @override
+  String get cacheSrModelLabel => '已下载的 AI 超分模型';
+
+  @override
+  String get cacheSrModelDesc => '本地保存的 ncnn 超分辨率模型文件，删除后可随时重新下载';
+
+  @override
+  String cacheSrModelDataTarget(int count, String size) {
+    return '$count 个 AI 模型 ($size)';
+  }
+
+  @override
+  String get cacheClearSrModelTitle => '删除 AI 超分模型';
+
+  @override
+  String cacheClearSrModelContent(int count, String size) {
+    return '确定删除全部 $count 个本地 AI 超分模型（共 $size）吗？删除后将自动关闭 AI 精修。';
+  }
+
+  @override
+  String get cacheSrModelClearedToast => '已删除全部 AI 超分模型';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -5793,7 +6001,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get profileLoginIpBlockedHint => '目前 IP 已被封鎖，請更換網路環境或代理節點後重試';
+  String get profileLoginIpBlockedHint =>
+      '目前出口 IP 觸發伺服器臨時風控（非帳號封鎖），請更換網路環境或代理節點後重試';
+
+  @override
+  String profileLoginIpBlockedServerDetail(String detail) {
+    return '伺服器回傳：$detail';
+  }
 
   @override
   String get profileTokenRequired => '請輸入權杖';
@@ -8528,4 +8742,206 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerSharpenTooLarge => '圖片尺寸超出銳化上限，顯示原圖';
+
+  @override
+  String get readerOpenImageViewer => '圖片檢視器';
+
+  @override
+  String get readerDoubleTapImageViewer => '雙擊開啟圖片檢視器';
+
+  @override
+  String get readerDoubleTapImageViewerDesc => '關閉後可避免翻頁或預覽畫質時誤觸，仍可從頂部工具列開啟';
+
+  @override
+  String get readerPickSpreadPageForViewer => '選擇要檢視的頁面';
+
+  @override
+  String readerSpreadLeftPage(int page) {
+    return '左頁 · 第 $page 頁';
+  }
+
+  @override
+  String readerSpreadRightPage(int page) {
+    return '右頁 · 第 $page 頁';
+  }
+
+  @override
+  String get readerChapterEndCompleted => '本話已讀完';
+
+  @override
+  String get readerContinuePageBackToCatalog => '繼續翻頁返回目錄';
+
+  @override
+  String get readerAiSrTitle => 'AI 精修 2×（ncnn）';
+
+  @override
+  String get readerAiSrSubtitle => '按需下載輕量超分模型，顯著提升低清掃圖與線條細節';
+
+  @override
+  String get readerAiSrManageModels => '模型管理';
+
+  @override
+  String get readerAiSrNoModelSelected => '未選擇模型';
+
+  @override
+  String get readerAiSrSelectOrDownloadHint => '請先點擊「模型管理」下載或匯入 ncnn 超分模型';
+
+  @override
+  String get readerAiSrPausedHint => '已由 AI 精修 2× 接管，目前層已暫停';
+
+  @override
+  String get readerAiSrStatusProcessing => 'AI 精修處理中…';
+
+  @override
+  String readerAiSrStatusReadyCached(String backend) {
+    return 'AI 精修 · 使用快取（$backend）';
+  }
+
+  @override
+  String readerAiSrStatusReadyTimed(int ms, String backend) {
+    return 'AI 精修完成 · $ms ms（$backend）';
+  }
+
+  @override
+  String get readerAiSrStatusUnavailable => '目前裝置不支援 AI 精修，顯示原圖';
+
+  @override
+  String get readerAiSrStatusFailed => 'AI 精修失敗，顯示原圖';
+
+  @override
+  String get readerOfflineEnhanceTitle => '離線快速增強（Vulkan）';
+
+  @override
+  String get readerOfflineScaleOff => '關閉';
+
+  @override
+  String get readerOfflineScale1x => '1× 修復';
+
+  @override
+  String get readerOfflineScale2x => '2× 超分';
+
+  @override
+  String get readerFastUpscaleModelLabel => '2× 模型';
+
+  @override
+  String get readerFastUpscaleArtcnnDn => 'ArtCNN 降噪';
+
+  @override
+  String get readerFastUpscaleArtcnn => 'ArtCNN 原味';
+
+  @override
+  String get readerFastUpscaleAnime4kM => 'Anime4K M';
+
+  @override
+  String get readerFastUpscaleAnime4kL => 'Anime4K L';
+
+  @override
+  String get readerRestoreStatusSkippedHighRes =>
+      '目前圖已高清（短邊 ≥ 1200px），已略過 2× 超分';
+
+  @override
+  String get readerSrOnlyLowResTitle => '僅對低清圖啟用 2×';
+
+  @override
+  String get readerSrOnlyLowResDesc => '短邊小於 1200px 時才執行 2× 超分，高清原圖自動略過省電';
+
+  @override
+  String get readerSrPrefetchNextTitle => '背景預熱下一頁';
+
+  @override
+  String get readerSrPrefetchNextDesc => '目前頁增強完成後自動預先計算下一頁，翻頁更順暢';
+
+  @override
+  String get readerSrModelsSheetTitle => 'AI 超分模型管理';
+
+  @override
+  String get readerSrModelsSheetDesc => '按需下載並校驗 SHA-256，自動遵循更新鏡像源設定';
+
+  @override
+  String get readerSrModelDownload => '下載';
+
+  @override
+  String readerSrModelDownloading(int percent) {
+    return '下載中 $percent%';
+  }
+
+  @override
+  String get readerSrModelCancel => '取消';
+
+  @override
+  String get readerSrModelUse => '啟用';
+
+  @override
+  String get readerSrModelInUse => '已啟用';
+
+  @override
+  String get readerSrModelDelete => '刪除';
+
+  @override
+  String readerSrModelDeleteConfirm(String name) {
+    return '確定刪除已下載的模型「$name」嗎？';
+  }
+
+  @override
+  String readerSrModelDownloadedToast(String name) {
+    return '已下載並啟用 $name';
+  }
+
+  @override
+  String readerSrModelDownloadFailedToast(String error) {
+    return '模型下載失敗：$error';
+  }
+
+  @override
+  String get readerSrModelImportCustom => '匯入本機 ncnn 模型（.param + .bin）';
+
+  @override
+  String get readerSrModelImportPickParam => '請選擇 ncnn .param 檔案';
+
+  @override
+  String get readerSrModelImportPickBin => '請選擇對應的 .bin 權重檔案';
+
+  @override
+  String readerSrModelImportedToast(String name) {
+    return '已匯入並啟用自訂模型 $name';
+  }
+
+  @override
+  String readerSrModelImportFailedToast(String error) {
+    return '匯入模型失敗：$error';
+  }
+
+  @override
+  String get readerViewerOriginalBadge => '原圖';
+
+  @override
+  String get readerViewerEnhancedBadge => '增強';
+
+  @override
+  String get readerViewerSavedEnhancedToast => '已儲存增強後的高清圖片到相簿';
+
+  @override
+  String get cacheSrModelSection => 'AI 超分模型';
+
+  @override
+  String get cacheSrModelLabel => '已下載的 AI 超分模型';
+
+  @override
+  String get cacheSrModelDesc => '本機儲存的 ncnn 超解析度模型檔案，刪除後可隨時重新下載';
+
+  @override
+  String cacheSrModelDataTarget(int count, String size) {
+    return '$count 個 AI 模型 ($size)';
+  }
+
+  @override
+  String get cacheClearSrModelTitle => '刪除 AI 超分模型';
+
+  @override
+  String cacheClearSrModelContent(int count, String size) {
+    return '確定刪除全部 $count 個本機 AI 超分模型（共 $size）嗎？刪除後將自動關閉 AI 精修。';
+  }
+
+  @override
+  String get cacheSrModelClearedToast => '已刪除全部 AI 超分模型';
 }

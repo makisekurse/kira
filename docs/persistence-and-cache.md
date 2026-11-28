@@ -243,6 +243,7 @@ Future<void> deleteAll();
 | 漫画下载 | 默认 `getApplicationDocumentsDirectory()/comic_downloads/`，清单 `manifest.json`；可通过 `download_save_directory` 自定义为公共目录（Android，见下） | `DownloadManager` |
 | 漫画下载队列 | prefs 键 `download_queue_state_v1`：队列任务、暂停状态与批次失败快照，启动时恢复并自动续传（`main.dart` 初始化 `DownloadManager`） | `DownloadManager` |
 | 字体 / 原生库 | 各自目录 | 缓存管理页可清 |
+| AI 超分模型 | `getApplicationSupportDirectory()/sr_models/<id>/`（`model.param` / `model.bin` / `meta.json`，`ReaderSrModelManager`）及临时目录 `kira_ncnn_cache/kira_ncnn_vk_pipeline.cache` | 缓存管理页与画质面板模型管理均可清 |
 
 **自定义下载保存目录**（`DownloadManager.setSaveDirectory`，`download_manager.dart`）：
 - 偏好键 `download_save_directory`（`download_` 前缀族），存绝对路径；缺省/置空 = 应用内部默认目录。

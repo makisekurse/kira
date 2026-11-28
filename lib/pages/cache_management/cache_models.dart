@@ -113,6 +113,36 @@ class _FontCacheSection {
   bool get isEmpty => fonts.isEmpty;
 }
 
+class _SrModelCacheEntry {
+  const _SrModelCacheEntry({
+    required this.id,
+    required this.name,
+    required this.sizeBytes,
+  });
+
+  final String id;
+  final String name;
+  final int sizeBytes;
+}
+
+class _SrModelCacheSection {
+  const _SrModelCacheSection({
+    required this.id,
+    required this.label,
+    required this.description,
+    required this.models,
+    required this.sizeBytes,
+  });
+
+  final String id;
+  final String label;
+  final String description;
+  final List<_SrModelCacheEntry> models;
+  final int sizeBytes;
+
+  bool get isEmpty => models.isEmpty;
+}
+
 enum _CacheCategory {
   persistentCache(0, Icons.storage_rounded),
   account(1, Icons.account_circle_outlined),

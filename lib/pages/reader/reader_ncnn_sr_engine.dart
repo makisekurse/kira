@@ -1,0 +1,887 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:ffi' as ffi;
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'reader_restore_engine.dart';
+import 'reader_sr_model_manager.dart';
+
+/// 2× 超分安全预算：输入不超过 3.5 MP，输出不超过 12 MP、单边不超过 16384。
+const int kReaderUpscaleMaxInputPixels = 3500000;
+const int kReaderUpscaleMaxOutputPixels = 12 * 1024 * 1024;
+
+/// 「仅对低清图启用 2×」短边阈值：短边 >= 1200px 视为已高清并跳过超分。
+const int kReaderSrLowResShortEdgeThreshold = 1200;
+
+/// 已超分图像 LRU 缓存上限：最多保留 3 张输出，总计不超过 64 MiB RGBA8。
+const int kReaderSrMaxCachedOutputs = 3;
+const int kReaderSrMaxCacheBytes = 64 * 1024 * 1024;
+
+bool isUpscaleImageSizeAllowed(int width, int height, {int scale = 2}) {
+  if (width < 1 || height < 1 || scale < 1 || scale > 4) return false;
+  final outW = width * scale;
+  final outH = height * scale;
+  if (outW > kReaderRestoreMaxDimension || outH > kReaderRestoreMaxDimension) {
+    return false;
+  }
+  if (width * height > kReaderUpscaleMaxInputPixels) return false;
+  if (outW * outH > kReaderUpscaleMaxOutputPixels) return false;
+  return true;
+}
+
+bool isLowResForUpscale(int width, int height) =>
+    math.min(width, height) < kReaderSrLowResShortEdgeThreshold;
+
+class ReaderSuperResRawOutput {
+  final Uint8List rgba;
+  final int width;
+  final int height;
+  final String backendName;
+
+  const ReaderSuperResRawOutput({
+    required this.rgba,
+    required this.width,
+    required this.height,
+    required this.backendName,
+  });
+}
+
+class ReaderSuperResOutput {
+  final ui.Image image;
+  final int elapsedMs;
+  final bool cacheHit;
+  final String backendName;
+
+  const ReaderSuperResOutput({
+    required this.image,
+    required this.elapsedMs,
+    required this.cacheHit,
+    required this.backendName,
+  });
+}
+
+/// 底层 ncnn 超分计算后端抽象（生产走 Android `libkira_ncnn_sr.so`，测试可注入替身）。
+abstract interface class ReaderSuperResBackend {
+  String? get unavailableReason;
+  String? get activeBackendName;
+
+  Future<ReaderSuperResRawOutput> upscaleRgba({
+    required InstalledSrModel model,
+    required Uint8List srcRgba,
+    required int width,
+    required int height,
+    required int requestGeneration,
+  });
+
+  void notifyGenerationChanged(int generation);
+
+  Future<void> releaseResources();
+
+  Future<void> dispose();
+}
+
+// ── Native C ABI FFI 签名 ──────────────────────────────────────────────
+
+typedef _NcnnAllocNative = ffi.Pointer<ffi.Void> Function(ffi.Size);
+typedef _NcnnAllocDart = ffi.Pointer<ffi.Void> Function(int);
+typedef _NcnnFreeNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnFreeDart = void Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnCreateNative =
+    ffi.Pointer<ffi.Void> Function(
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _NcnnCreateDart =
+    ffi.Pointer<ffi.Void> Function(
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
+typedef _NcnnDestroyNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnDestroyDart = void Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnBackendNameNative =
+    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnBackendNameDart =
+    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnLoadModelNative =
+    ffi.Int32 Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _NcnnLoadModelDart =
+    int Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
+typedef _NcnnUpscaleNative =
+    ffi.Int32 Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Pointer<ffi.Int32>,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _NcnnUpscaleDart =
+    int Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      ffi.Pointer<ffi.Int32>,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
+
+String _readCString(ffi.Pointer<ffi.Uint8> ptr, int maxLen) {
+  if (ptr == ffi.nullptr) return '';
+  final bytes = <int>[];
+  for (var i = 0; i < maxLen; i++) {
+    final b = ptr[i];
+    if (b == 0) break;
+    bytes.add(b);
+  }
+  return utf8.decode(bytes, allowMalformed: true);
+}
+
+ffi.Pointer<ffi.Uint8> _allocCString(_NcnnAllocDart alloc, String text) {
+  final encoded = utf8.encode(text);
+  final ptr = alloc(encoded.length + 1).cast<ffi.Uint8>();
+  final list = ptr.asTypedList(encoded.length + 1);
+  list.setAll(0, encoded);
+  list[encoded.length] = 0;
+  return ptr;
+}
+
+/// 专职串行后台 Isolate：托管 `libkira_ncnn_sr.so`（Vulkan FP16 + 持久化 PipelineCache + CPU 回退）。
+class NcnnSuperResBackend implements ReaderSuperResBackend {
+  final String? libraryPath;
+  final int useGpuMode;
+
+  NcnnSuperResBackend({this.libraryPath, this.useGpuMode = 1});
+
+  String? _unavailableReason;
+  String? _activeBackendName;
+  Isolate? _workerIsolate;
+  SendPort? _workerPort;
+  ReceivePort? _mainPort;
+  StreamSubscription<dynamic>? _portSub;
+  Future<void>? _initFuture;
+  int _generationAddr = 0;
+  int _currentGeneration = 0;
+  bool _disposed = false;
+
+  int _nextJobId = 1;
+  final Map<int, Completer<ReaderSuperResRawOutput>> _pending = {};
+
+  @override
+  String? get unavailableReason {
+    if (_unavailableReason != null) return _unavailableReason;
+    if (libraryPath == null && !Platform.isAndroid) {
+      return 'AI 超分引擎仅支持 Android 端';
+    }
+    return null;
+  }
+
+  @override
+  String? get activeBackendName => _activeBackendName;
+
+  @override
+  void notifyGenerationChanged(int generation) {
+    _currentGeneration = generation;
+    if (_generationAddr != 0) {
+      ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value = generation;
+    }
+  }
+
+  Future<String> _resolvePipelineCacheDir() async {
+    try {
+      final tmp = await getTemporaryDirectory();
+      final dir = Directory(p.join(tmp.path, 'kira_ncnn_cache'));
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return dir.path;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> _ensureWorker() async {
+    if (_disposed) {
+      throw const ReaderRestoreUnavailableException('AI 超分引擎已释放');
+    }
+    if (unavailableReason != null) {
+      throw ReaderRestoreUnavailableException(unavailableReason!);
+    }
+    if (_workerPort != null) return;
+    if (_initFuture != null) {
+      await _initFuture;
+      return;
+    }
+
+    final completer = Completer<void>();
+    _initFuture = completer.future;
+    try {
+      final cacheDir = await _resolvePipelineCacheDir();
+      final mainPort = ReceivePort();
+      _mainPort = mainPort;
+      final readyCompleter = Completer<Map<String, Object?>>();
+
+      _portSub = mainPort.listen((dynamic message) {
+        if (message is! Map) return;
+        final type = message['type'] as String?;
+        if (type == 'ready') {
+          if (!readyCompleter.isCompleted) {
+            readyCompleter.complete(message.cast<String, Object?>());
+          }
+          return;
+        }
+        if (type == 'result') {
+          final jobId = message['jobId'] as int;
+          final job = _pending.remove(jobId);
+          if (job == null || job.isCompleted) return;
+          final status = message['status'] as String;
+          if (status == 'ok') {
+            final ttd = message['rgba'] as TransferableTypedData;
+            final backend = message['backend'] as String? ?? '';
+            if (backend.isNotEmpty) _activeBackendName = backend;
+            job.complete(
+              ReaderSuperResRawOutput(
+                rgba: ttd.materialize().asUint8List(),
+                width: message['width'] as int,
+                height: message['height'] as int,
+                backendName: backend,
+              ),
+            );
+          } else if (status == 'cancelled') {
+            job.completeError(const ReaderRestoreCancelledException());
+          } else if (status == 'unavailable') {
+            final reason = message['error'] as String? ?? 'ncnn 超分引擎不可用';
+            _unavailableReason = reason;
+            job.completeError(ReaderRestoreUnavailableException(reason));
+          } else {
+            job.completeError(
+              StateError(message['error'] as String? ?? 'ncnn 推理失败'),
+            );
+          }
+        }
+      });
+
+      final libPath = libraryPath ?? 'libkira_ncnn_sr.so';
+      _workerIsolate = await Isolate.spawn(_ncnnWorkerEntry, <String, Object?>{
+        'replyPort': mainPort.sendPort,
+        'libraryPath': libPath,
+        'useGpuMode': useGpuMode,
+        'cacheDir': cacheDir,
+      }, debugName: 'kira-ncnn-sr');
+
+      final ready = await readyCompleter.future;
+      final ok = ready['ok'] as bool? ?? false;
+      if (!ok) {
+        final reason = ready['error'] as String? ?? '无法初始化 ncnn 超分引擎';
+        _unavailableReason = reason;
+        await releaseResources();
+        throw ReaderRestoreUnavailableException(reason);
+      }
+
+      _workerPort = ready['port'] as SendPort;
+      _generationAddr = ready['generationAddr'] as int;
+      _activeBackendName = ready['backend'] as String?;
+      ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value =
+          _currentGeneration;
+      completer.complete();
+    } catch (e) {
+      if (!completer.isCompleted) completer.completeError(e);
+      rethrow;
+    } finally {
+      _initFuture = null;
+    }
+  }
+
+  @override
+  Future<ReaderSuperResRawOutput> upscaleRgba({
+    required InstalledSrModel model,
+    required Uint8List srcRgba,
+    required int width,
+    required int height,
+    required int requestGeneration,
+  }) async {
+    await _ensureWorker();
+    if (_generationAddr != 0 &&
+        ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value !=
+            requestGeneration) {
+      throw const ReaderRestoreCancelledException();
+    }
+    final port = _workerPort;
+    if (port == null) {
+      throw ReaderRestoreUnavailableException(
+        _unavailableReason ?? 'ncnn 超分引擎不可用',
+      );
+    }
+
+    final jobId = _nextJobId++;
+    final completer = Completer<ReaderSuperResRawOutput>();
+    _pending[jobId] = completer;
+
+    port.send(<String, Object?>{
+      'type': 'run',
+      'jobId': jobId,
+      'modelId': model.spec.id,
+      'paramPath': model.paramPath,
+      'binPath': model.binPath,
+      'inputBlob': model.spec.inputBlob,
+      'outputBlob': model.spec.outputBlob,
+      'scale': model.spec.scale,
+      'prepadding': model.spec.prepadding,
+      'syncGap': model.spec.syncGap ? 1 : 0,
+      'rgba': TransferableTypedData.fromList([srcRgba]),
+      'width': width,
+      'height': height,
+      'generation': requestGeneration,
+    });
+
+    return completer.future;
+  }
+
+  @override
+  Future<void> releaseResources() async {
+    _generationAddr = 0;
+    final port = _workerPort;
+    _workerPort = null;
+    if (port != null) {
+      final ack = ReceivePort();
+      port.send(<String, Object?>{'type': 'shutdown', 'ack': ack.sendPort});
+      await ack.first.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => null,
+      );
+      ack.close();
+    }
+    await _portSub?.cancel();
+    _portSub = null;
+    _mainPort?.close();
+    _mainPort = null;
+    _workerIsolate?.kill(priority: Isolate.immediate);
+    _workerIsolate = null;
+
+    for (final job in _pending.values) {
+      if (!job.isCompleted) {
+        job.completeError(const ReaderRestoreCancelledException());
+      }
+    }
+    _pending.clear();
+  }
+
+  @override
+  Future<void> dispose() async {
+    _disposed = true;
+    await releaseResources();
+  }
+}
+
+void _ncnnWorkerEntry(Map<String, Object?> args) {
+  final replyPort = args['replyPort'] as SendPort;
+  final libPath = args['libraryPath'] as String;
+  final useGpuMode = args['useGpuMode'] as int;
+  final cacheDir = args['cacheDir'] as String? ?? '';
+
+  ffi.DynamicLibrary lib;
+  try {
+    lib = ffi.DynamicLibrary.open(libPath);
+  } catch (e) {
+    replyPort.send(<String, Object?>{
+      'type': 'ready',
+      'ok': false,
+      'error': '无法加载 AI 超分库 ($libPath): $e',
+    });
+    return;
+  }
+
+  final alloc = lib.lookupFunction<_NcnnAllocNative, _NcnnAllocDart>(
+    'kira_ncnn_alloc',
+  );
+  final free = lib.lookupFunction<_NcnnFreeNative, _NcnnFreeDart>(
+    'kira_ncnn_free',
+  );
+  final create = lib.lookupFunction<_NcnnCreateNative, _NcnnCreateDart>(
+    'kira_ncnn_create',
+  );
+  final destroy = lib.lookupFunction<_NcnnDestroyNative, _NcnnDestroyDart>(
+    'kira_ncnn_destroy',
+  );
+  final backendNameFn = lib
+      .lookupFunction<_NcnnBackendNameNative, _NcnnBackendNameDart>(
+        'kira_ncnn_backend_name',
+      );
+  final loadModel = lib
+      .lookupFunction<_NcnnLoadModelNative, _NcnnLoadModelDart>(
+        'kira_ncnn_load_model',
+      );
+  final upscaleRgba = lib.lookupFunction<_NcnnUpscaleNative, _NcnnUpscaleDart>(
+    'kira_ncnn_upscale_rgba',
+  );
+
+  const errCap = 512;
+  final errPtr = alloc(errCap).cast<ffi.Uint8>();
+  final cacheDirPtr = _allocCString(alloc, cacheDir);
+  final engine = create(useGpuMode, cacheDirPtr, errPtr, errCap);
+  free(cacheDirPtr.cast());
+
+  if (engine == ffi.nullptr) {
+    final msg = _readCString(errPtr, errCap);
+    free(errPtr.cast());
+    replyPort.send(<String, Object?>{
+      'type': 'ready',
+      'ok': false,
+      'error': msg.isEmpty ? '无法初始化 ncnn 超分引擎' : msg,
+    });
+    return;
+  }
+
+  final genPtr = alloc(4).cast<ffi.Int32>();
+  genPtr.value = 0;
+
+  String? loadedModelKey;
+  final cmdPort = ReceivePort();
+
+  replyPort.send(<String, Object?>{
+    'type': 'ready',
+    'ok': true,
+    'port': cmdPort.sendPort,
+    'generationAddr': genPtr.address,
+    'backend': _readCString(backendNameFn(engine), 128),
+  });
+
+  cmdPort.listen((dynamic raw) {
+    if (raw is! Map) return;
+    final type = raw['type'] as String?;
+    if (type == 'shutdown') {
+      final ack = raw['ack'] as SendPort?;
+      destroy(engine);
+      free(genPtr.cast());
+      free(errPtr.cast());
+      cmdPort.close();
+      ack?.send(true);
+      return;
+    }
+    if (type != 'run') return;
+
+    final jobId = raw['jobId'] as int;
+    final modelId = raw['modelId'] as String;
+    final paramPath = raw['paramPath'] as String;
+    final binPath = raw['binPath'] as String;
+    final inputBlob = raw['inputBlob'] as String;
+    final outputBlob = raw['outputBlob'] as String;
+    final scale = raw['scale'] as int;
+    final prepadding = raw['prepadding'] as int;
+    final syncGap = raw['syncGap'] as int;
+    final width = raw['width'] as int;
+    final height = raw['height'] as int;
+    final expectedGen = raw['generation'] as int;
+    final rgbaTtd = raw['rgba'] as TransferableTypedData;
+
+    if (genPtr.value != expectedGen) {
+      replyPort.send(<String, Object?>{
+        'type': 'result',
+        'jobId': jobId,
+        'status': 'cancelled',
+      });
+      return;
+    }
+
+    final modelKey = '$modelId|$paramPath|$binPath|$scale|$prepadding|$syncGap';
+    if (loadedModelKey != modelKey) {
+      final paramPtr = _allocCString(alloc, paramPath);
+      final binPtr = _allocCString(alloc, binPath);
+      final inPtr = _allocCString(alloc, inputBlob);
+      final outPtr = _allocCString(alloc, outputBlob);
+      final rc = loadModel(
+        engine,
+        paramPtr,
+        binPtr,
+        inPtr,
+        outPtr,
+        scale,
+        prepadding,
+        syncGap,
+        errPtr,
+        errCap,
+      );
+      free(paramPtr.cast());
+      free(binPtr.cast());
+      free(inPtr.cast());
+      free(outPtr.cast());
+      if (rc != 0) {
+        replyPort.send(<String, Object?>{
+          'type': 'result',
+          'jobId': jobId,
+          'status': 'error',
+          'error': _readCString(errPtr, errCap),
+        });
+        return;
+      }
+      loadedModelKey = modelKey;
+    }
+
+    final srcBytes = rgbaTtd.materialize().asUint8List();
+    final srcByteLen = width * height * 4;
+    final outW = width * scale;
+    final outH = height * scale;
+    final dstByteLen = outW * outH * 4;
+    final srcPtr = alloc(srcByteLen).cast<ffi.Uint8>();
+    final dstPtr = alloc(dstByteLen).cast<ffi.Uint8>();
+
+    try {
+      srcPtr.asTypedList(srcByteLen).setAll(0, srcBytes);
+      final rc = upscaleRgba(
+        engine,
+        srcPtr,
+        width,
+        height,
+        dstPtr,
+        0,
+        genPtr,
+        expectedGen,
+        errPtr,
+        errCap,
+      );
+      if (rc == 1) {
+        replyPort.send(<String, Object?>{
+          'type': 'result',
+          'jobId': jobId,
+          'status': 'cancelled',
+        });
+        return;
+      }
+      if (rc != 0) {
+        replyPort.send(<String, Object?>{
+          'type': 'result',
+          'jobId': jobId,
+          'status': 'error',
+          'error': _readCString(errPtr, errCap),
+        });
+        return;
+      }
+      if (genPtr.value != expectedGen) {
+        replyPort.send(<String, Object?>{
+          'type': 'result',
+          'jobId': jobId,
+          'status': 'cancelled',
+        });
+        return;
+      }
+
+      final outCopy = Uint8List.fromList(dstPtr.asTypedList(dstByteLen));
+      replyPort.send(<String, Object?>{
+        'type': 'result',
+        'jobId': jobId,
+        'status': 'ok',
+        'width': outW,
+        'height': outH,
+        'backend': _readCString(backendNameFn(engine), 128),
+        'rgba': TransferableTypedData.fromList([outCopy]),
+      });
+    } finally {
+      free(srcPtr.cast());
+      free(dstPtr.cast());
+    }
+  });
+}
+
+class _CachedSrEntry {
+  final String sourceKey;
+  final ui.Image image;
+  final int byteSize;
+  final String backendName;
+
+  const _CachedSrEntry({
+    required this.sourceKey,
+    required this.image,
+    required this.byteSize,
+    required this.backendName,
+  });
+}
+
+/// 协调 ncnn AI 2× 超分推理、64 MiB / 3 张 LRU 缓存、低清过滤、下一页预热与后台释放。
+class ReaderSuperResController {
+  final ReaderSuperResBackend _backend;
+
+  ReaderSuperResController({ReaderSuperResBackend? backend})
+    : _backend = backend ?? NcnnSuperResBackend();
+
+  final LinkedHashMap<String, _CachedSrEntry> _cache = LinkedHashMap();
+  int _cachedBytes = 0;
+  int _generation = 0;
+  bool _activeBusy = false;
+
+  String? get unavailableReason => _backend.unavailableReason;
+  String? get activeBackendName => _backend.activeBackendName;
+
+  String _cacheKey(String sourceKey, int width, int height, String modelId) =>
+      '$sourceKey|$width|$height|$modelId';
+
+  ReaderSuperResOutput? peekCached({
+    required String sourceKey,
+    required int width,
+    required int height,
+    required String modelId,
+  }) {
+    final key = _cacheKey(sourceKey, width, height, modelId);
+    final entry = _cache.remove(key);
+    if (entry == null) return null;
+    _cache[key] = entry;
+    return ReaderSuperResOutput(
+      image: entry.image.clone(),
+      elapsedMs: 0,
+      cacheHit: true,
+      backendName: entry.backendName,
+    );
+  }
+
+  /// 供图片查看器按 sourceKey 取回已缓存的 AI 超分图（调用方负责 dispose）。
+  ui.Image? peekCachedForViewer(String sourceKey) {
+    _CachedSrEntry? match;
+    for (final entry in _cache.values) {
+      if (entry.sourceKey == sourceKey) {
+        match = entry;
+      }
+    }
+    return match?.image.clone();
+  }
+
+  int bumpGeneration() {
+    _generation++;
+    _backend.notifyGenerationChanged(_generation);
+    return _generation;
+  }
+
+  Future<ReaderSuperResOutput> upscaleImage({
+    required String sourceKey,
+    required ui.Image sourceImage,
+    required InstalledSrModel model,
+    required bool onlyLowRes,
+  }) async {
+    final width = sourceImage.width;
+    final height = sourceImage.height;
+    final scale = model.spec.scale;
+    if (!isUpscaleImageSizeAllowed(width, height, scale: scale)) {
+      throw const ReaderRestoreUnavailableException('too_large');
+    }
+    if (onlyLowRes && !isLowResForUpscale(width, height)) {
+      throw const ReaderRestoreUnavailableException('skipped_high_res');
+    }
+
+    final cached = peekCached(
+      sourceKey: sourceKey,
+      width: width,
+      height: height,
+      modelId: model.spec.id,
+    );
+    if (cached != null) return cached;
+
+    if (unavailableReason != null) {
+      throw ReaderRestoreUnavailableException(unavailableReason!);
+    }
+
+    final reqGen = bumpGeneration();
+    _activeBusy = true;
+    final sw = Stopwatch()..start();
+
+    try {
+      final byteData = await sourceImage.toByteData();
+      if (reqGen != _generation) throw const ReaderRestoreCancelledException();
+      if (byteData == null) {
+        throw StateError('无法读取源图像素数据');
+      }
+      final srcRgba = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+
+      final raw = await _backend.upscaleRgba(
+        model: model,
+        srcRgba: srcRgba,
+        width: width,
+        height: height,
+        requestGeneration: reqGen,
+      );
+      if (reqGen != _generation) throw const ReaderRestoreCancelledException();
+
+      final decoded = await _decodeRgbaImage(raw.rgba, raw.width, raw.height);
+      if (reqGen != _generation) {
+        decoded.dispose();
+        throw const ReaderRestoreCancelledException();
+      }
+
+      sw.stop();
+      final byteSize = raw.width * raw.height * 4;
+      _putCache(
+        _cacheKey(sourceKey, width, height, model.spec.id),
+        sourceKey,
+        decoded,
+        byteSize,
+        raw.backendName,
+      );
+
+      return ReaderSuperResOutput(
+        image: decoded.clone(),
+        elapsedMs: sw.elapsedMilliseconds,
+        cacheHit: false,
+        backendName: raw.backendName,
+      );
+    } finally {
+      if (reqGen == _generation) {
+        _activeBusy = false;
+      }
+    }
+  }
+
+  /// 后台预热下一页（`ahead = 1`）：仅在当前无前台任务且未命中缓存时运行，不抢占前台。
+  Future<void> prefetchImage({
+    required String sourceKey,
+    required ui.Image sourceImage,
+    required InstalledSrModel model,
+    required bool onlyLowRes,
+  }) async {
+    if (_activeBusy || unavailableReason != null) return;
+    final width = sourceImage.width;
+    final height = sourceImage.height;
+    final scale = model.spec.scale;
+    if (!isUpscaleImageSizeAllowed(width, height, scale: scale)) return;
+    if (onlyLowRes && !isLowResForUpscale(width, height)) return;
+
+    final key = _cacheKey(sourceKey, width, height, model.spec.id);
+    if (_cache.containsKey(key)) return;
+
+    final reqGen = _generation;
+    _backend.notifyGenerationChanged(reqGen);
+    try {
+      final byteData = await sourceImage.toByteData();
+      if (reqGen != _generation || byteData == null) return;
+      final srcRgba = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+      final raw = await _backend.upscaleRgba(
+        model: model,
+        srcRgba: srcRgba,
+        width: width,
+        height: height,
+        requestGeneration: reqGen,
+      );
+      if (reqGen != _generation) return;
+      final decoded = await _decodeRgbaImage(raw.rgba, raw.width, raw.height);
+      if (reqGen != _generation) {
+        decoded.dispose();
+        return;
+      }
+      _putCache(
+        key,
+        sourceKey,
+        decoded,
+        raw.width * raw.height * 4,
+        raw.backendName,
+      );
+    } on ReaderRestoreCancelledException {
+      // 用户翻页或切模型导致预热中止，静默忽略。
+    } catch (_) {
+      // 预热失败不影响前台阅读。
+    }
+  }
+
+  void _putCache(
+    String key,
+    String sourceKey,
+    ui.Image image,
+    int byteSize,
+    String backendName,
+  ) {
+    final old = _cache.remove(key);
+    if (old != null) {
+      _cachedBytes -= old.byteSize;
+      old.image.dispose();
+    }
+    _cache[key] = _CachedSrEntry(
+      sourceKey: sourceKey,
+      image: image,
+      byteSize: byteSize,
+      backendName: backendName,
+    );
+    _cachedBytes += byteSize;
+
+    while (_cache.length > kReaderSrMaxCachedOutputs ||
+        (_cachedBytes > kReaderSrMaxCacheBytes && _cache.length > 1)) {
+      final evictKey = _cache.keys.first;
+      final evicted = _cache.remove(evictKey)!;
+      _cachedBytes -= evicted.byteSize;
+      evicted.image.dispose();
+    }
+  }
+
+  Future<ui.Image> _decodeRgbaImage(Uint8List rgba, int width, int height) {
+    final completer = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      rgba,
+      width,
+      height,
+      ui.PixelFormat.rgba8888,
+      completer.complete,
+    );
+    return completer.future;
+  }
+
+  Future<void> releaseResources() async {
+    bumpGeneration();
+    clearCache();
+    await _backend.releaseResources();
+  }
+
+  void clearCache() {
+    for (final entry in _cache.values) {
+      entry.image.dispose();
+    }
+    _cache.clear();
+    _cachedBytes = 0;
+  }
+
+  Future<void> dispose() async {
+    bumpGeneration();
+    clearCache();
+    await _backend.dispose();
+  }
+}

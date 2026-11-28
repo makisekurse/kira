@@ -39,6 +39,13 @@ KIRA_RESTORE_EXPORT int32_t kira_restore_load_model(
     char* err_buf,
     size_t err_cap);
 
+KIRA_RESTORE_EXPORT int32_t kira_restore_get_model_scale(
+    const KiraRestoreEngine* engine,
+    int32_t model_id);
+
+// Runs one input tile (tile_x, tile_y in 1x source coordinates).
+// dst_rgba must have dimensions (width * scale) x (height * scale) x 4 bytes,
+// where scale is returned by kira_restore_get_model_scale (1 or 2).
 KIRA_RESTORE_EXPORT int32_t kira_restore_run_tile(
     KiraRestoreEngine* engine,
     int32_t model_id,

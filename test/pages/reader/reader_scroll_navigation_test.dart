@@ -348,11 +348,19 @@ void main() {
     );
 
     testWidgets(
-      'page mode still exits at the last blank page (direction=$direction)',
+      'page mode shows standalone chapter end page and exits at the last blank page (direction=$direction)',
       (tester) async {
         await _openReader(tester, direction: direction, pageMode: true);
         final pageView = tester.widget<PageView>(find.byType(PageView));
         pageView.controller!.jumpToPage(1);
+        await tester.pumpAndSettle();
+        expect(find.byType(ReaderPage), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reader-page-end-last')),
+          findsOneWidget,
+        );
+
+        pageView.controller!.jumpToPage(2);
         await tester.pumpAndSettle();
         expect(find.byType(ReaderPage), findsNothing);
       },

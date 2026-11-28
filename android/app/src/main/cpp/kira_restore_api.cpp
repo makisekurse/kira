@@ -67,14 +67,18 @@ void cmdImageBarrier(const VkFuncs& vk,
 
 VkImageView Engine::viewForSlot(const LoadedModel& model, uint32_t slot) const {
   if (slot == 0) return input_image_.view;
-  if (slot == model.stages.size()) return output_image_.view;
-  return intermediate_images_[slot - 1].view;
+  if (slot == model.slot_count - 1) return output_image_.view;
+  const uint32_t pool_idx = model.slot_pool_indices[slot];
+  return model.slot_scales[slot] == 2u ? inter_images_2x_[pool_idx].view
+                                       : inter_images_1x_[pool_idx].view;
 }
 
 VkImage Engine::imageForSlot(const LoadedModel& model, uint32_t slot) const {
   if (slot == 0) return input_image_.image;
-  if (slot == model.stages.size()) return output_image_.image;
-  return intermediate_images_[slot - 1].image;
+  if (slot == model.slot_count - 1) return output_image_.image;
+  const uint32_t pool_idx = model.slot_pool_indices[slot];
+  return model.slot_scales[slot] == 2u ? inter_images_2x_[pool_idx].image
+                                       : inter_images_1x_[pool_idx].image;
 }
 
 void Engine::destroyModel(LoadedModel& model) {
@@ -105,7 +109,9 @@ void Engine::updateModelDescriptors(LoadedModel& model) {
 
     for (uint32_t i = 0; i < st.input_slots.size(); ++i) {
       VkDescriptorImageInfo info{};
-      info.sampler = sampler_;
+      const bool use_linear =
+          i < st.input_filters.size() && st.input_filters[i] == 1u;
+      info.sampler = use_linear ? sampler_linear_ : sampler_nearest_;
       info.imageView = viewForSlot(model, st.input_slots[i]);
       info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
       infos.push_back(info);
@@ -145,6 +151,12 @@ void Engine::refreshAllModelDescriptors() {
   }
 }
 
+int32_t Engine::modelScale(int32_t model_id) const {
+  auto it = models_.find(model_id);
+  if (it == models_.end()) return -1;
+  return static_cast<int32_t>(it->second.output_scale);
+}
+
 bool Engine::loadModel(int32_t model_id,
                        const uint8_t* pack_bytes,
                        size_t pack_len,
@@ -164,21 +176,69 @@ bool Engine::loadModel(int32_t model_id,
 
   PackReader reader{pack_bytes, pack_len, 0};
   char magic[4]{};
-  uint32_t version = 0, halo = 0, stage_count = 0, slot_count = 0;
+  uint32_t version = 0, output_scale = 1, halo = 0, stage_count = 0,
+           slot_count = 0;
   if (!reader.readBytes(magic, 4) || std::memcmp(magic, "KAKV", 4) != 0 ||
-      !reader.readU32(version) || version != 1 || !reader.readU32(halo) ||
-      !reader.readU32(stage_count) || !reader.readU32(slot_count)) {
+      !reader.readU32(version) || (version != 1 && version != 2)) {
     err = "Invalid KAKV model header";
     return false;
   }
-  if (halo > kMaxHalo || stage_count == 0 || slot_count != stage_count + 1) {
+  if (version == 2) {
+    if (!reader.readU32(output_scale) ||
+        (output_scale != 1 && output_scale != 2)) {
+      err = "Unsupported KAKV v2 output scale";
+      return false;
+    }
+  }
+  if (!reader.readU32(halo) || !reader.readU32(stage_count) ||
+      !reader.readU32(slot_count)) {
+    err = "Invalid KAKV model geometry header";
+    return false;
+  }
+  if (halo > kMaxHalo || stage_count == 0 || slot_count < 2 ||
+      slot_count > stage_count + 1) {
     err = "Unsupported KAKV model geometry";
     return false;
   }
 
+  LoadedModel model;
+  model.model_id = model_id;
+  model.output_scale = output_scale;
+  model.halo = halo;
+  model.slot_count = slot_count;
+  model.slot_scales.resize(slot_count, 1u);
+  model.slot_pool_indices.resize(slot_count, 0u);
+
+  if (version == 2) {
+    for (uint32_t i = 0; i < slot_count; ++i) {
+      uint32_t s = 1;
+      if (!reader.readU32(s) || (s != 1 && s != 2)) {
+        err = "Invalid KAKV v2 slot scale";
+        return false;
+      }
+      model.slot_scales[i] = s;
+    }
+    if (model.slot_scales[0] != 1u ||
+        model.slot_scales[slot_count - 1] != output_scale) {
+      err = "Mismatched KAKV v2 boundary slot scales";
+      return false;
+    }
+  }
+
+  uint32_t req_inter_1x = 0;
+  uint32_t req_inter_2x = 0;
+  for (uint32_t i = 1; i + 1 < slot_count; ++i) {
+    if (model.slot_scales[i] == 2u) {
+      model.slot_pool_indices[i] = req_inter_2x++;
+    } else {
+      model.slot_pool_indices[i] = req_inter_1x++;
+    }
+  }
+
   const uint32_t req_dim = KIRA_RESTORE_TILE_SIZE + 2u * halo;
-  const uint32_t req_inter = stage_count > 1 ? stage_count - 1 : 0;
-  if (!ensureSlotPool(req_dim, req_inter, err)) return false;
+  if (!ensureSlotPool(req_dim, output_scale, req_inter_1x, req_inter_2x, err)) {
+    return false;
+  }
 
   // Evict least-recently-used cached model if at limit.
   while (model_lru_.size() >= kMaxCachedModels) {
@@ -192,24 +252,35 @@ bool Engine::loadModel(int32_t model_id,
     }
   }
 
-  LoadedModel model;
-  model.model_id = model_id;
-  model.halo = halo;
-  model.slot_count = slot_count;
   model.stages.reserve(stage_count);
 
   uint32_t total_samplers = 0;
   std::vector<std::vector<uint32_t>> stage_spirv(stage_count);
 
   for (uint32_t s = 0; s < stage_count; ++s) {
+    CompiledStage st;
     uint32_t target_slot = 0, input_count = 0;
-    if (!reader.readU32(target_slot) || !reader.readU32(input_count) ||
-        input_count == 0 || input_count > kMaxInputsPerStage ||
-        target_slot == 0 || target_slot >= slot_count) {
+    if (!reader.readU32(target_slot)) {
+      err = "Corrupt stage target in KAKV pack";
+      return false;
+    }
+    if (version == 2) {
+      if (!reader.readU32(st.wg_x) || !reader.readU32(st.wg_y) ||
+          !reader.readU32(st.dispatch_scale_x) ||
+          !reader.readU32(st.dispatch_scale_y) || st.wg_x == 0 ||
+          st.wg_y == 0 ||
+          (st.dispatch_scale_x != 1 && st.dispatch_scale_x != 2) ||
+          (st.dispatch_scale_y != 1 && st.dispatch_scale_y != 2)) {
+        err = "Corrupt v2 stage dispatch metadata";
+        return false;
+      }
+    }
+    if (!reader.readU32(input_count) || input_count == 0 ||
+        input_count > kMaxInputsPerStage || target_slot == 0 ||
+        target_slot >= slot_count) {
       err = "Corrupt stage metadata in KAKV pack";
       return false;
     }
-    CompiledStage st;
     st.target_slot = target_slot;
     st.input_slots.resize(input_count);
     for (uint32_t i = 0; i < input_count; ++i) {
@@ -217,6 +288,15 @@ bool Engine::loadModel(int32_t model_id,
           st.input_slots[i] >= slot_count) {
         err = "Invalid input slot index in KAKV pack";
         return false;
+      }
+    }
+    st.input_filters.resize(input_count, 0u);
+    if (version == 2) {
+      for (uint32_t i = 0; i < input_count; ++i) {
+        if (!reader.readU32(st.input_filters[i]) || st.input_filters[i] > 1u) {
+          err = "Invalid input filter mode in KAKV v2 pack";
+          return false;
+        }
       }
     }
     uint32_t spv_bytes = 0;
@@ -362,9 +442,12 @@ bool Engine::runTile(int32_t model_id,
   }
 
   const LoadedModel& model = it->second;
+  const int32_t scale = static_cast<int32_t>(model.output_scale);
   const int32_t halo = static_cast<int32_t>(model.halo);
-  const int32_t tile_w = std::min<int32_t>(KIRA_RESTORE_TILE_SIZE, width - tile_x);
-  const int32_t tile_h = std::min<int32_t>(KIRA_RESTORE_TILE_SIZE, height - tile_y);
+  const int32_t tile_w =
+      std::min<int32_t>(KIRA_RESTORE_TILE_SIZE, width - tile_x);
+  const int32_t tile_h =
+      std::min<int32_t>(KIRA_RESTORE_TILE_SIZE, height - tile_y);
 
   const int32_t pad_x0 = std::max<int32_t>(0, tile_x - halo);
   const int32_t pad_y0 = std::max<int32_t>(0, tile_y - halo);
@@ -407,14 +490,14 @@ bool Engine::runTile(int32_t model_id,
                   VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                   VK_PIPELINE_STAGE_TRANSFER_BIT);
 
-  VkBufferImageCopy copy_region{};
-  copy_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-  copy_region.imageSubresource.layerCount = 1;
-  copy_region.imageExtent = {static_cast<uint32_t>(ext_w),
-                             static_cast<uint32_t>(ext_h), 1};
+  VkBufferImageCopy upload_region{};
+  upload_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  upload_region.imageSubresource.layerCount = 1;
+  upload_region.imageExtent = {static_cast<uint32_t>(ext_w),
+                               static_cast<uint32_t>(ext_h), 1};
   vk_.CmdCopyBufferToImage(cmd_buf_, upload_buf_.buffer, input_image_.image,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                           &copy_region);
+                           &upload_region);
 
   cmdImageBarrier(vk_, cmd_buf_, input_image_.image,
                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -423,9 +506,14 @@ bool Engine::runTile(int32_t model_id,
                   VK_PIPELINE_STAGE_TRANSFER_BIT,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
-  const TileBoundsPushConstants pc{ext_w, ext_h, pad_x0, pad_y0, width, height};
-  const uint32_t gx = static_cast<uint32_t>((ext_w + 7) / 8);
-  const uint32_t gy = static_cast<uint32_t>((ext_h + 7) / 8);
+  const TileBoundsPushConstants pc{ext_w,
+                                   ext_h,
+                                   pad_x0,
+                                   pad_y0,
+                                   width,
+                                   height,
+                                   static_cast<int32_t>(pool_dim_),
+                                   scale};
 
   const size_t total_stages = model.stages.size();
   for (size_t s = 0; s < total_stages; ++s) {
@@ -437,6 +525,11 @@ bool Engine::runTile(int32_t model_id,
                     VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+
+    const uint32_t span_x = static_cast<uint32_t>(ext_w) * st.dispatch_scale_x;
+    const uint32_t span_y = static_cast<uint32_t>(ext_h) * st.dispatch_scale_y;
+    const uint32_t gx = (span_x + st.wg_x - 1u) / st.wg_x;
+    const uint32_t gy = (span_y + st.wg_y - 1u) / st.wg_y;
 
     vk_.CmdBindPipeline(cmd_buf_, VK_PIPELINE_BIND_POINT_COMPUTE, st.pipeline);
     vk_.CmdBindDescriptorSets(cmd_buf_, VK_PIPELINE_BIND_POINT_COMPUTE,
@@ -461,9 +554,16 @@ bool Engine::runTile(int32_t model_id,
     }
   }
 
+  const int32_t out_ext_w = ext_w * scale;
+  const int32_t out_ext_h = ext_h * scale;
+  VkBufferImageCopy download_region{};
+  download_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  download_region.imageSubresource.layerCount = 1;
+  download_region.imageExtent = {static_cast<uint32_t>(out_ext_w),
+                                 static_cast<uint32_t>(out_ext_h), 1};
   vk_.CmdCopyImageToBuffer(cmd_buf_, output_image_.image,
                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           download_buf_.buffer, 1, &copy_region);
+                           download_buf_.buffer, 1, &download_region);
 
   VkBufferMemoryBarrier buf_barrier{};
   buf_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
@@ -473,7 +573,7 @@ bool Engine::runTile(int32_t model_id,
   buf_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   buf_barrier.buffer = download_buf_.buffer;
   buf_barrier.offset = 0;
-  buf_barrier.size = static_cast<VkDeviceSize>(ext_w) * ext_h * 4u;
+  buf_barrier.size = static_cast<VkDeviceSize>(out_ext_w) * out_ext_h * 4u;
   vk_.CmdPipelineBarrier(cmd_buf_, VK_PIPELINE_STAGE_TRANSFER_BIT,
                          VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
                          &buf_barrier, 0, nullptr);
@@ -498,19 +598,25 @@ bool Engine::runTile(int32_t model_id,
     return false;
   }
 
-  // Copy only the valid interior region (excluding halo) into dst_rgba.
+  // Copy only the valid interior region (excluding halo) into scaled dst_rgba.
   const auto* download_ptr = static_cast<const uint8_t*>(download_buf_.mapped);
-  const int32_t valid_x = tile_x - pad_x0;
-  const int32_t valid_y = tile_y - pad_y0;
-  const size_t valid_row_bytes = static_cast<size_t>(tile_w) * 4u;
-  for (int32_t y = 0; y < tile_h; ++y) {
+  const int32_t valid_x = (tile_x - pad_x0) * scale;
+  const int32_t valid_y = (tile_y - pad_y0) * scale;
+  const int32_t dst_tile_x = tile_x * scale;
+  const int32_t dst_tile_y = tile_y * scale;
+  const int32_t dst_tile_w = tile_w * scale;
+  const int32_t dst_tile_h = tile_h * scale;
+  const size_t out_patch_row_bytes = static_cast<size_t>(out_ext_w) * 4u;
+  const size_t dst_full_row_bytes = static_cast<size_t>(width * scale) * 4u;
+  const size_t valid_row_bytes = static_cast<size_t>(dst_tile_w) * 4u;
+  for (int32_t y = 0; y < dst_tile_h; ++y) {
     const uint8_t* src_row =
         download_ptr +
-        static_cast<size_t>(valid_y + y) * patch_row_bytes +
+        static_cast<size_t>(valid_y + y) * out_patch_row_bytes +
         static_cast<size_t>(valid_x) * 4u;
     uint8_t* dst_row = dst_rgba +
-                       static_cast<size_t>(tile_y + y) * full_row_bytes +
-                       static_cast<size_t>(tile_x) * 4u;
+                       static_cast<size_t>(dst_tile_y + y) * dst_full_row_bytes +
+                       static_cast<size_t>(dst_tile_x) * 4u;
     std::memcpy(dst_row, src_row, valid_row_bytes);
   }
   return true;
@@ -565,6 +671,12 @@ int32_t kira_restore_load_model(KiraRestoreEngine* engine,
     return -1;
   }
   return 0;
+}
+
+int32_t kira_restore_get_model_scale(const KiraRestoreEngine* engine,
+                                     int32_t model_id) {
+  if (!engine) return -1;
+  return engine->impl.modelScale(model_id);
 }
 
 int32_t kira_restore_run_tile(KiraRestoreEngine* engine,

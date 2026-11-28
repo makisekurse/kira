@@ -24,6 +24,7 @@ import '../utils/novel_illustration_cache.dart';
 import '../utils/reading_history.dart';
 import '../utils/settings_reload.dart';
 import '../utils/toast.dart';
+import 'reader/reader_sr_model_manager.dart';
 
 part 'cache_management/cache_models.dart';
 part 'cache_management/entry_format.dart';
@@ -42,6 +43,7 @@ class CacheManagementPage extends StatefulWidget {
 class _CacheManagementPageState extends State<CacheManagementPage> {
   static const _readerImageCacheKey = 'readerImageCache';
   static const _fontSectionId = 'downloaded_fonts';
+  static const _srModelSectionId = 'downloaded_sr_models';
 
   static const _aiConfigKeys = <String>{
     'zhipu_api_key',
@@ -83,6 +85,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   List<_FileCacheSection> _imageCacheSections = const [];
   _FileCacheSection? _novelTextSection;
   _FontCacheSection? _fontSection;
+  _SrModelCacheSection? _srModelSection;
   final Set<String> _revealedSensitiveKeys = {};
   bool _selectionMode = false;
   final Set<String> _selectedSectionIds = {};
@@ -163,6 +166,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
       final imageCacheSections = await _loadImageCacheSections();
       final novelTextSection = await _loadNovelTextSection();
       final fontSection = await _loadFontSection();
+      final srModelSection = await _loadSrModelSection();
 
       if (!mounted) return;
       setState(() {
@@ -170,12 +174,16 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
         _imageCacheSections = imageCacheSections;
         _novelTextSection = novelTextSection;
         _fontSection = fontSection;
+        _srModelSection = srModelSection;
         final sectionIds = <String>{
           ...sections.map((section) => section.id),
           ...imageCacheSections
               .where((section) => !section.isEmpty)
               .map((section) => section.id),
           if (!novelTextSection.isEmpty) novelTextSection.id,
+          if (fontSection != null && !fontSection.isEmpty) fontSection.id,
+          if (srModelSection != null && !srModelSection.isEmpty)
+            srModelSection.id,
         };
         _selectedSectionIds.removeWhere((id) => !sectionIds.contains(id));
         if (sectionIds.isEmpty) {
@@ -248,13 +256,15 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
       (sum, section) => sum + section.sizeBytes,
     );
     final fontBytes = _fontSection?.sizeBytes ?? 0;
+    final srModelBytes = _srModelSection?.sizeBytes ?? 0;
     final novelTextSection = _novelTextSection;
-    final totalBytes = localBytes + imageCacheBytes + fontBytes;
+    final totalBytes = localBytes + imageCacheBytes + fontBytes + srModelBytes;
     final maxSectionCardHeight = MediaQuery.sizeOf(context).height * 0.5;
     final maxSectionEntriesHeight = (maxSectionCardHeight - 73)
         .clamp(96.0, maxSectionCardHeight)
         .toDouble();
     final fontSection = _fontSection;
+    final srModelSection = _srModelSection;
 
     return Scaffold(
       appBar: AppBar(
@@ -379,6 +389,30 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                       onToggleSelected: () =>
                           _toggleFontSectionSelected(fontSection),
                       onClear: () => _deleteFontSection(fontSection),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                if (srModelSection != null) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    child: Text(
+                      l10n.cacheSrModelSection,
+                      style: tt.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _SrModelCacheSectionCard(
+                      section: srModelSection,
+                      selectionMode: _selectionMode,
+                      selected: _selectedSectionIds.contains(srModelSection.id),
+                      sizeLabel: _formatBytes(srModelSection.sizeBytes),
+                      onToggleSelected: () =>
+                          _toggleSrModelSectionSelected(srModelSection),
+                      onClear: () => _deleteSrModelSection(srModelSection),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),

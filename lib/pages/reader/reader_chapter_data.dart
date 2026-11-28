@@ -89,6 +89,7 @@ extension _ReaderChapterData on _ReaderPageState {
         _loadError = null;
         _refreshingChapter = false;
         _currentPage = startPage;
+        _activeChapterEndUuid = null;
         _imageReloadVersions.clear();
         _imageRetryCounts.clear();
         _imageRetryTokens.clear();
@@ -116,8 +117,8 @@ extension _ReaderChapterData on _ReaderPageState {
       if (_isPageMode) {
         final oldController = _pageController;
         final rawGlobal = _chainChapterStart(_chainIndex) + (startPage - 1);
-        final initialSpread = spreadIndexForGlobalPage(_spreads, rawGlobal);
-        _pageController = PageController(initialPage: initialSpread);
+        final initialItem = pageItemIndexForGlobalPage(_pageItems, rawGlobal);
+        _pageController = PageController(initialPage: initialItem);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           oldController.dispose();
         });

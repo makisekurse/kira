@@ -89,6 +89,36 @@ extension _CacheSectionLoad on _CacheManagementPageState {
     );
   }
 
+  Future<_SrModelCacheSection?> _loadSrModelSection() async {
+    try {
+      final installed = await ReaderSrModelManager.instance
+          .listInstalledModels();
+      if (installed.isEmpty || !mounted) return null;
+      final models = <_SrModelCacheEntry>[];
+      var totalBytes = 0;
+      for (final item in installed) {
+        totalBytes += item.sizeBytes;
+        models.add(
+          _SrModelCacheEntry(
+            id: item.spec.id,
+            name: item.spec.name,
+            sizeBytes: item.sizeBytes,
+          ),
+        );
+      }
+      final l10n = AppLocalizations.of(context)!;
+      return _SrModelCacheSection(
+        id: _CacheManagementPageState._srModelSectionId,
+        label: l10n.cacheSrModelLabel,
+        description: l10n.cacheSrModelDesc,
+        models: models,
+        sizeBytes: totalBytes,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<_FileCacheSection> _buildFileCacheSection({
     required Directory tempDir,
     required String id,

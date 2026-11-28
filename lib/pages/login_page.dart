@@ -82,6 +82,7 @@ class _LoginPageState extends State<LoginPage> {
   /// 需要照做的操作指引，比一行红字更该被看见；其余错误（字段没填、密码错）
   /// 是普通失败，保持红字。
   bool _errorWarning = false;
+  String? _errorDetail;
 
   /// App 接口登录是否可用：功能开关开启且签名密钥就绪时才提供该入口。
   /// 密钥缺失时服务端对无效签名返回空数据（不报错），展示出来只会变成
@@ -189,12 +190,14 @@ class _LoginPageState extends State<LoginPage> {
   void _clearError() {
     _error = null;
     _errorWarning = false;
+    _errorDetail = null;
   }
 
   /// 统一设置错误提示。[warning] 为 true 时用警告框呈现（见 [_errorWarning]）。
-  void _showError(String message, {bool warning = false}) {
+  void _showError(String message, {bool warning = false, String? detail}) {
     _error = message;
     _errorWarning = warning;
+    _errorDetail = detail;
   }
 
   Future<void> _openOfficialRegister() async {
@@ -250,6 +253,7 @@ class _LoginPageState extends State<LoginPage> {
                   NetworkError.message(e, l10n: l10n),
                 ),
           warning: blocked,
+          detail: blocked ? extractIpBlockedServerMessage(e) : null,
         );
         _loading = false;
       });
@@ -313,6 +317,7 @@ class _LoginPageState extends State<LoginPage> {
               ? l10n.profileLoginIpBlockedHint
               : l10n.copyAccountInterfaceLoginFailed(NetworkError.message(e)),
           warning: blocked,
+          detail: blocked ? extractIpBlockedServerMessage(e) : null,
         );
         _loading = false;
       });
@@ -571,7 +576,7 @@ class _LoginPageState extends State<LoginPage> {
             if (_error != null) ...[
               const SizedBox(height: AppSpacing.md),
               if (_errorWarning)
-                _LoginWarningBox(message: _error!)
+                _LoginWarningBox(message: _error!, detail: _errorDetail)
               else
                 Text(
                   _error!,
@@ -734,15 +739,18 @@ class _LoginPageState extends State<LoginPage> {
 /// 与设置页的并发警告同款（`download_settings_sheet.dart`），比一行红字更
 /// 难被忽略——这条提示要求用户换网络/换节点，而不是重试一次就好。
 class _LoginWarningBox extends StatelessWidget {
-  const _LoginWarningBox({required this.message});
+  const _LoginWarningBox({required this.message, this.detail});
 
   final String message;
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final l10n = AppLocalizations.of(context)!;
     final warning = AppStatusColors.warning(cs);
+    final trimmedDetail = detail?.trim() ?? '';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -760,7 +768,21 @@ class _LoginWarningBox extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
-            child: Text(message, style: tt.bodySmall?.copyWith(color: warning)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(message, style: tt.bodySmall?.copyWith(color: warning)),
+                if (trimmedDetail.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    l10n.profileLoginIpBlockedServerDetail(trimmedDetail),
+                    key: const ValueKey('login-ip-blocked-server-detail'),
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),

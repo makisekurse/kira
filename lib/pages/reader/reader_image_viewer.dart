@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
@@ -24,6 +25,10 @@ import '../../widgets/settings_section.dart';
 /// Full-screen single-image viewer shared by the manga reader and the novel
 /// illustration gallery. Accepts a network URL, a downloaded file path, or
 /// in-memory bytes (novel illustrations are fetched by the novel API).
+///
+/// When [enhancedImage] is provided (caller transfers a cloned [ui.Image]),
+/// users can toggle between original and enhanced output and save the enhanced
+/// PNG directly to the gallery.
 class ReaderImageViewer extends StatefulWidget {
   final String imageSource;
   final Uint8List? imageBytes;
@@ -31,6 +36,8 @@ class ReaderImageViewer extends StatefulWidget {
   final BaseCacheManager? cacheManager;
   final int pageNumber;
   final int pageCount;
+  final ui.Image? enhancedImage;
+  final String? enhancedLabel;
 
   const ReaderImageViewer({
     super.key,
@@ -40,6 +47,8 @@ class ReaderImageViewer extends StatefulWidget {
     this.cacheManager,
     required this.pageNumber,
     required this.pageCount,
+    this.enhancedImage,
+    this.enhancedLabel,
   }) : assert(
          imageBytes != null || isDownloaded || cacheManager != null,
          'Network images need a cache manager',
@@ -63,10 +72,19 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   int _quarterTurns = 0;
   bool _hasManualRotation = false;
   bool _savingImage = false;
+  late bool _showEnhanced;
 
   @override
   void initState() {
     super.initState();
+    _showEnhanced = widget.enhancedImage != null;
+    if (widget.enhancedImage != null) {
+      _imageSize = Size(
+        widget.enhancedImage!.width.toDouble(),
+        widget.enhancedImage!.height.toDouble(),
+      );
+      _applyAutoRotateForCurrentImage();
+    }
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
@@ -82,6 +100,7 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
     if (listener != null) {
       _imageStream?.removeListener(listener);
     }
+    widget.enhancedImage?.dispose();
     _transformationController.dispose();
     super.dispose();
   }
@@ -237,7 +256,19 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
         return;
       }
       final Uint8List bytes;
-      if (widget.imageBytes != null) {
+      final savedEnhanced = _showEnhanced && widget.enhancedImage != null;
+      if (savedEnhanced) {
+        final pngData = await widget.enhancedImage!.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        if (pngData == null) {
+          throw StateError('无法导出增强图像');
+        }
+        bytes = pngData.buffer.asUint8List(
+          pngData.offsetInBytes,
+          pngData.lengthInBytes,
+        );
+      } else if (widget.imageBytes != null) {
         bytes = widget.imageBytes!;
       } else if (widget.isDownloaded) {
         bytes = await File(widget.imageSource).readAsBytes();
@@ -253,7 +284,14 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
       }
       if (!mounted) return;
       await ReaderImageSaver.save(bytes);
-      if (mounted) showToast(context, l10n.readerImageSaved);
+      if (mounted) {
+        showToast(
+          context,
+          savedEnhanced
+              ? l10n.readerViewerSavedEnhancedToast
+              : l10n.readerImageSaved,
+        );
+      }
     } catch (error, stackTrace) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -310,7 +348,9 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   Widget _buildImage() {
     Widget image;
 
-    if (widget.imageBytes != null) {
+    if (_showEnhanced && widget.enhancedImage != null) {
+      image = RawImage(image: widget.enhancedImage, fit: BoxFit.contain);
+    } else if (widget.imageBytes != null) {
       image = Image.memory(
         widget.imageBytes!,
         fit: BoxFit.contain,
@@ -441,6 +481,54 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
                 ),
               ),
             ),
+            if (widget.enhancedImage != null) ...[
+              const SizedBox(width: AppSpacing.sm),
+              InkWell(
+                key: const ValueKey('reader-viewer-enhanced-toggle'),
+                borderRadius: AppRadius.lgR,
+                onTap: () => setState(() => _showEnhanced = !_showEnhanced),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _showEnhanced
+                        ? Theme.of(
+                            context,
+                          ).colorScheme.primary.withValues(alpha: 0.85)
+                        : ReaderChrome.controlScrim,
+                    borderRadius: AppRadius.lgR,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _showEnhanced
+                              ? Icons.auto_awesome
+                              : Icons.image_outlined,
+                          size: 14,
+                          color: ReaderChrome.onSurface,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _showEnhanced
+                              ? (widget.enhancedLabel ??
+                                    l10n.readerViewerEnhancedBadge)
+                              : l10n.readerViewerOriginalBadge,
+                          style: const TextStyle(
+                            color: ReaderChrome.onSurface,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const Spacer(),
             _buildIconButton(
               icon: Icons.save_alt,

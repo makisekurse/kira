@@ -270,7 +270,7 @@ void main() {
   );
 
   testWidgets(
-    'quality panel supports Restore/RestoreSoft independent levels, sharpening pause, and compare toggle',
+    'quality panel supports 1x Restore/RestoreSoft, 2x offline models, sharpening pause, and compare toggle',
     (tester) async {
       final backend = _MockRestoreBackend();
       await pumpReaderPage(
@@ -297,13 +297,7 @@ void main() {
 
       expect(find.byType(ReaderQualityPanel), findsOneWidget);
 
-      // Level slider disabled while Restore mode is OFF.
-      final levelSlider = find.byKey(
-        const ValueKey('reader-restore-level-slider'),
-      );
-      expect(tester.widget<Slider>(levelSlider).onChanged, isNull);
-
-      // Turn sharpening ON first.
+      // Turn sharpening ON first while offline enhance is OFF.
       final sharpenSwitch = find.byKey(const ValueKey('reader-sharpen-switch'));
       await tester.ensureVisible(sharpenSwitch);
       await tester.tap(sharpenSwitch);
@@ -313,12 +307,19 @@ void main() {
         ReaderSettings.defaultSharpnessRestore,
       );
 
-      // Switch to Restore -> sharpening switch becomes disabled, level slider active.
-      await tester.tap(find.text('Restore'));
+      // Select 1x offline restore -> sharpening switch becomes disabled, level slider active.
+      final scale1x = find.text('1× 修复');
+      await tester.ensureVisible(scale1x);
+      await tester.tap(scale1x);
       await tester.pump(const Duration(milliseconds: 300));
       expect(UserManager().reader.restoreMode, ReaderRestoreMode.restore);
-      expect(tester.widget<Switch>(sharpenSwitch).onChanged, isNull);
+      expect(UserManager().reader.fastUpscaleMode, ReaderFastUpscaleMode.off);
+
+      final levelSlider = find.byKey(
+        const ValueKey('reader-restore-level-slider'),
+      );
       expect(tester.widget<Slider>(levelSlider).onChanged, isNotNull);
+      expect(tester.widget<Switch>(sharpenSwitch).onChanged, isNull);
 
       // Change Restore level to UL, then switch to RestoreSoft and verify independent default M.
       await UserManager().reader.setActiveRestoreLevel(ReaderRestoreLevel.ul);
@@ -329,6 +330,29 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(UserManager().reader.restoreMode, ReaderRestoreMode.soft);
       expect(UserManager().reader.activeRestoreLevel, ReaderRestoreLevel.m);
+
+      // Switch to 2x offline upscale -> ArtCNN DN selected by default, 1x cleared.
+      final scale2x = find.text('2× 超分');
+      await tester.ensureVisible(scale2x);
+      await tester.tap(scale2x);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(UserManager().reader.restoreMode, ReaderRestoreMode.off);
+      expect(
+        UserManager().reader.fastUpscaleMode,
+        ReaderFastUpscaleMode.artcnnDn,
+      );
+
+      // Pick Anime4K M 2x chip.
+      final a4kChip = find.byKey(
+        const ValueKey('reader-fast-upscale-anime4k_x2_m'),
+      );
+      await tester.ensureVisible(a4kChip);
+      await tester.tap(a4kChip);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(
+        UserManager().reader.fastUpscaleMode,
+        ReaderFastUpscaleMode.anime4kM,
+      );
 
       // Toggle before/after comparison button.
       final compareBtn = find.byKey(

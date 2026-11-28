@@ -1,7 +1,16 @@
 {
-  "upstream": "https://github.com/bloc97/Anime4K",
-  "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
-  "license": "MIT",
+  "upstreams": {
+    "bloc97/Anime4K": {
+      "url": "https://github.com/bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "license": "MIT"
+    },
+    "Artoriuz/ArtCNN": {
+      "url": "https://github.com/Artoriuz/ArtCNN",
+      "commit": "0837e5326e710f49e2ab0a8d995da0708047442e",
+      "license": "MIT"
+    }
+  },
   "models": {
     "restore_s": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_S.glsl",
@@ -9,7 +18,11 @@
       "packSha256": "011c9c4ac145d8a3b89e4fcda57c12365336b916d0d4328a33b0b7bbcd9027e4",
       "passes": 4,
       "halo": 4,
-      "packBytes": 46584
+      "packBytes": 46584,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "restore_m": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_M.glsl",
@@ -17,7 +30,11 @@
       "packSha256": "33013921eeb6b9f33490695f3351399923563a8c879f1e9eff8c8380bf9459b0",
       "passes": 8,
       "halo": 7,
-      "packBytes": 102212
+      "packBytes": 102212,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "restore_l": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_L.glsl",
@@ -25,7 +42,11 @@
       "packSha256": "73cf323e537dca7eaaf62b580f81a58eca593833bbed3ab292a537544f66e162",
       "passes": 9,
       "halo": 5,
-      "packBytes": 182748
+      "packBytes": 182748,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "restore_vl": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_VL.glsl",
@@ -33,7 +54,11 @@
       "packSha256": "78f72424a2eee0c6f359a0316b178dd6980c2308a499f124354bd90b505fb600",
       "passes": 17,
       "halo": 8,
-      "packBytes": 382332
+      "packBytes": 382332,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "restore_ul": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_UL.glsl",
@@ -41,7 +66,11 @@
       "packSha256": "78df78d23cbebd680182984a153f26cced2ac5ff729ec037b6ecfd91aaf06d71",
       "passes": 25,
       "halo": 8,
-      "packBytes": 792864
+      "packBytes": 792864,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "soft_s": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_Soft_S.glsl",
@@ -49,7 +78,11 @@
       "packSha256": "d7e610fcf494e3dd57aba6226da7e075439eaef58bb6e45f7e5f8d5a8b245139",
       "passes": 4,
       "halo": 4,
-      "packBytes": 46584
+      "packBytes": 46584,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "soft_m": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_Soft_M.glsl",
@@ -57,7 +90,11 @@
       "packSha256": "3ccfc67ed9e59f8ae0ddc0d0f21bd2c9981d61c7b7cfe830fd15c41b49303a88",
       "passes": 8,
       "halo": 7,
-      "packBytes": 102212
+      "packBytes": 102212,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "soft_l": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_Soft_L.glsl",
@@ -65,7 +102,11 @@
       "packSha256": "ef8b6b43f95fe832b572620de508a6a3c9958892bd1af60565791d1fe7b9d1e4",
       "passes": 9,
       "halo": 5,
-      "packBytes": 182748
+      "packBytes": 182748,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "soft_vl": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_Soft_VL.glsl",
@@ -73,7 +114,11 @@
       "packSha256": "c2895019ee7810061bbf9e9f9b9bb4b93ceb5d0cc3a5e681cd828187636e8ded",
       "passes": 17,
       "halo": 8,
-      "packBytes": 382332
+      "packBytes": 382332,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
     },
     "soft_ul": {
       "sourceFile": "glsl/Restore/Anime4K_Restore_CNN_Soft_UL.glsl",
@@ -81,7 +126,59 @@
       "packSha256": "8a57e6cd4da42fa61cd6ce94c40b2fdf28646f29c8a70ade91d44527c305f655",
       "passes": 25,
       "halo": 8,
-      "packBytes": 792864
+      "packBytes": 792864,
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 1,
+      "packVersion": 1
+    },
+    "upscale_denoise_x2_m": {
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 2,
+      "packVersion": 2,
+      "sourceFile": "glsl/Upscale+Denoise/Anime4K_Upscale_Denoise_CNN_x2_M.glsl",
+      "sourceSha256": "8c72b042e2301fe66a45c3089720459148e2504cd72af16f9c0d5017ff14181e",
+      "packSha256": "7cd692857761b4eff354714ec61212fdd5685b96ab2780bff957bdad9dab5493",
+      "passes": 9,
+      "halo": 8,
+      "packBytes": 108832
+    },
+    "upscale_denoise_x2_l": {
+      "upstream": "bloc97/Anime4K",
+      "commit": "7684e9586f8dcc738af08a1cdceb024cc184f426",
+      "scale": 2,
+      "packVersion": 2,
+      "sourceFile": "glsl/Upscale+Denoise/Anime4K_Upscale_Denoise_CNN_x2_L.glsl",
+      "sourceSha256": "6cc4604c9544fd4fd9e3a75fd797511bf5fe1e626e9e1dbcee03302823a63207",
+      "packSha256": "6e2da0108c829142ac9445d14f95c6ee472f35ed849ec65664d2462c07fee240",
+      "passes": 10,
+      "halo": 5,
+      "packBytes": 193468
+    },
+    "artcnn_c4f16_dn_x2": {
+      "upstream": "Artoriuz/ArtCNN",
+      "commit": "0837e5326e710f49e2ab0a8d995da0708047442e",
+      "scale": 2,
+      "packVersion": 2,
+      "sourceFile": "GLSL/ArtCNN_C4F16_DN.glsl",
+      "sourceSha256": "047f33cd43ca3751b00c7c81206e076ac921c1fbc06d49f23010a0b428271acf",
+      "packSha256": "c538f404a44cb58cb750871486f0a171a4480f72bff645ff568ae3be4a8759f3",
+      "passes": 8,
+      "halo": 8,
+      "packBytes": 465680
+    },
+    "artcnn_c4f16_x2": {
+      "upstream": "Artoriuz/ArtCNN",
+      "commit": "0837e5326e710f49e2ab0a8d995da0708047442e",
+      "scale": 2,
+      "packVersion": 2,
+      "sourceFile": "GLSL/ArtCNN_C4F16.glsl",
+      "sourceSha256": "03d0b3d31cb82c898a94a46663021a3e8f02c5a21d69c5cfdf0208de4bfd453e",
+      "packSha256": "9b657c88d7da2ed26a1459a6dd2dd6c6a9b6986ee48fdc1d05584889aaa4420e",
+      "passes": 8,
+      "halo": 8,
+      "packBytes": 465680
     }
   }
 }

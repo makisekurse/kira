@@ -53,7 +53,17 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  std::vector<uint8_t> dst(src.size(), 0);
+  const int32_t scale = kira_restore_get_model_scale(engine, 0);
+  if (scale <= 0) {
+    std::cerr << "Invalid model scale: " << scale << "\n";
+    kira_restore_destroy(engine);
+    return 1;
+  }
+  std::cout << "Model scale: " << scale << "x (" << (width * scale) << "x"
+            << (height * scale) << ")\n";
+
+  std::vector<uint8_t> dst(
+      static_cast<size_t>(width * scale) * (height * scale) * 4u, 0);
   for (int y = 0; y < height; y += KIRA_RESTORE_TILE_SIZE) {
     for (int x = 0; x < width; x += KIRA_RESTORE_TILE_SIZE) {
       if (kira_restore_run_tile(engine, 0, src.data(), width, height,

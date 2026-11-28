@@ -8,8 +8,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 
 import '../../models/reader_settings.dart';
+import 'reader_ncnn_sr_engine.dart';
 
-/// 单张静态图画质修复像素预算：最大 4 MP、单边不超过 16384，不静默降采样。
+/// 单张静态图 1× 画质修复像素预算：最大 4 MP、单边不超过 16384，不静默降采样。
 const int kReaderRestoreMaxPixels = 4 * 1024 * 1024;
 const int kReaderRestoreMaxDimension = 16384;
 
@@ -17,16 +18,20 @@ const int kReaderRestoreMaxDimension = 16384;
 const int kReaderSharpenMaxPixels = 8 * 1024 * 1024;
 const int kReaderSharpenMaxDimension = 4096;
 
-/// 已修复图像结果缓存上限：最多保留 2 份输出，总计不超过 32 MiB RGBA8。
-const int kReaderRestoreMaxCachedOutputs = 2;
-const int kReaderRestoreMaxCacheBytes = 32 * 1024 * 1024;
+/// 已增强图像结果缓存上限：最多保留 3 份输出，总计不超过 64 MiB RGBA8。
+const int kReaderRestoreMaxCachedOutputs = 3;
+const int kReaderRestoreMaxCacheBytes = 64 * 1024 * 1024;
 
-bool isRestoreImageSizeAllowed(int width, int height) =>
-    width >= 1 &&
-    height >= 1 &&
-    width <= kReaderRestoreMaxDimension &&
-    height <= kReaderRestoreMaxDimension &&
-    width * height <= kReaderRestoreMaxPixels;
+bool isRestoreImageSizeAllowed(int width, int height, {int scale = 1}) {
+  if (scale > 1) {
+    return isUpscaleImageSizeAllowed(width, height, scale: scale);
+  }
+  return width >= 1 &&
+      height >= 1 &&
+      width <= kReaderRestoreMaxDimension &&
+      height <= kReaderRestoreMaxDimension &&
+      width * height <= kReaderRestoreMaxPixels;
+}
 
 bool isSharpenImageSizeAllowed(int width, int height) =>
     width >= 1 &&
@@ -38,30 +43,58 @@ bool isSharpenImageSizeAllowed(int width, int height) =>
 class ReaderRestoreSelection {
   final ReaderRestoreMode mode;
   final ReaderRestoreLevel level;
+  final ReaderFastUpscaleMode fastUpscaleMode;
 
-  const ReaderRestoreSelection({required this.mode, required this.level});
+  const ReaderRestoreSelection({
+    required this.mode,
+    required this.level,
+    this.fastUpscaleMode = ReaderFastUpscaleMode.off,
+  });
 
-  bool get isActive => mode != ReaderRestoreMode.off;
+  bool get isUpscale2x => fastUpscaleMode != ReaderFastUpscaleMode.off;
+
+  bool get isActive => isUpscale2x || mode != ReaderRestoreMode.off;
+
+  int get scale => isUpscale2x ? 2 : 1;
 
   int get modelId {
-    if (!isActive) return -1;
+    if (isUpscale2x) return 100 + fastUpscaleMode.index;
+    if (mode == ReaderRestoreMode.off) return -1;
     final offset = mode == ReaderRestoreMode.soft ? 5 : 0;
     return offset + level.index;
   }
 
   String get assetPath {
+    if (isUpscale2x) {
+      return switch (fastUpscaleMode) {
+        ReaderFastUpscaleMode.artcnnDn =>
+          'assets/reader_restore/artcnn_c4f16_dn_x2.akv',
+        ReaderFastUpscaleMode.artcnn =>
+          'assets/reader_restore/artcnn_c4f16_x2.akv',
+        ReaderFastUpscaleMode.anime4kM =>
+          'assets/reader_restore/upscale_denoise_x2_m.akv',
+        ReaderFastUpscaleMode.anime4kL =>
+          'assets/reader_restore/upscale_denoise_x2_l.akv',
+        ReaderFastUpscaleMode.off => '',
+      };
+    }
     final prefix = mode == ReaderRestoreMode.soft ? 'soft' : 'restore';
     return 'assets/reader_restore/${prefix}_${level.name}.akv';
   }
+
+  String get cacheVariantKey => isUpscale2x
+      ? 'x2_${fastUpscaleMode.storageValue}'
+      : 'x1_${mode.name}_${level.name}';
 
   @override
   bool operator ==(Object other) =>
       other is ReaderRestoreSelection &&
       other.mode == mode &&
-      other.level == level;
+      other.level == level &&
+      other.fastUpscaleMode == fastUpscaleMode;
 
   @override
-  int get hashCode => Object.hash(mode, level);
+  int get hashCode => Object.hash(mode, level, fastUpscaleMode);
 }
 
 enum ReaderRestoreStage {
@@ -69,6 +102,7 @@ enum ReaderRestoreStage {
   waiting,
   processing,
   ready,
+  skippedHighRes,
   tooLarge,
   unavailable,
   failed,
@@ -173,6 +207,9 @@ typedef _LoadModelDart =
       ffi.Pointer<ffi.Uint8>,
       int,
     );
+typedef _GetModelScaleNative =
+    ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Int32);
+typedef _GetModelScaleDart = int Function(ffi.Pointer<ffi.Void>, int);
 typedef _RunTileNative =
     ffi.Int32 Function(
       ffi.Pointer<ffi.Void>,
@@ -433,6 +470,15 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
   final loadModel = lib.lookupFunction<_LoadModelNative, _LoadModelDart>(
     'kira_restore_load_model',
   );
+  _GetModelScaleDart? getModelScale;
+  try {
+    getModelScale = lib
+        .lookupFunction<_GetModelScaleNative, _GetModelScaleDart>(
+          'kira_restore_get_model_scale',
+        );
+  } catch (_) {
+    getModelScale = null;
+  }
   final runTile = lib.lookupFunction<_RunTileNative, _RunTileDart>(
     'kira_restore_run_tile',
   );
@@ -522,12 +568,15 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
       loadedModels.add(modelId);
     }
 
+    final modelScale = getModelScale?.call(engine, modelId) ?? 1;
+    final safeScale = modelScale >= 2 ? 2 : 1;
     final srcBytes = rgbaTtd.materialize().asUint8List();
-    final byteLen = width * height * 4;
-    final srcPtr = alloc(byteLen).cast<ffi.Uint8>();
-    final dstPtr = alloc(byteLen).cast<ffi.Uint8>();
+    final srcByteLen = width * height * 4;
+    final dstByteLen = width * safeScale * height * safeScale * 4;
+    final srcPtr = alloc(srcByteLen).cast<ffi.Uint8>();
+    final dstPtr = alloc(dstByteLen).cast<ffi.Uint8>();
     try {
-      srcPtr.asTypedList(byteLen).setAll(0, srcBytes);
+      srcPtr.asTypedList(srcByteLen).setAll(0, srcBytes);
       const tileSize = 256;
       for (var y = 0; y < height; y += tileSize) {
         for (var x = 0; x < width; x += tileSize) {
@@ -572,7 +621,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
         return;
       }
 
-      final outCopy = Uint8List.fromList(dstPtr.asTypedList(byteLen));
+      final outCopy = Uint8List.fromList(dstPtr.asTypedList(dstByteLen));
       replyPort.send(<String, Object?>{
         'type': 'result',
         'jobId': jobId,
@@ -587,12 +636,13 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
 }
 
 class _CachedRestoreEntry {
+  final String sourceKey;
   final ui.Image image;
   final int byteSize;
-  const _CachedRestoreEntry(this.image, this.byteSize);
+  const _CachedRestoreEntry(this.sourceKey, this.image, this.byteSize);
 }
 
-/// 协调模型资源加载、32 MiB/2 张 LRU 结果缓存、会话代次取消与 GPU 资源回收。
+/// 协调模型资源加载、64 MiB/3 张 LRU 结果缓存、会话代次取消、预热与 GPU 资源回收。
 class ReaderRestoreController {
   final ReaderRestoreBackend _backend;
   final Future<Uint8List> Function(String assetPath) _packLoader;
@@ -607,6 +657,7 @@ class ReaderRestoreController {
   final Map<String, Uint8List> _packCache = {};
   int _cachedBytes = 0;
   int _generation = 0;
+  bool _activeBusy = false;
 
   static Future<Uint8List> _defaultAssetPackLoader(String assetPath) async {
     final data = await rootBundle.load(assetPath);
@@ -620,8 +671,7 @@ class ReaderRestoreController {
     int width,
     int height,
     ReaderRestoreSelection selection,
-  ) =>
-      '$sourceKey|$width|$height|${selection.mode.name}|${selection.level.name}';
+  ) => '$sourceKey|$width|$height|${selection.cacheVariantKey}';
 
   /// 命中结果缓存时直接返回一个独立 `ui.Image.clone()` 句柄（调用方负责 dispose）。
   ReaderRestoreOutput? peekCached({
@@ -641,6 +691,17 @@ class ReaderRestoreController {
     );
   }
 
+  /// 供图片查看器按 sourceKey 取回最近一次命中的离线增强结果（调用方负责 dispose）。
+  ui.Image? peekCachedForViewer(String sourceKey) {
+    _CachedRestoreEntry? match;
+    for (final entry in _cache.values) {
+      if (entry.sourceKey == sourceKey) {
+        match = entry;
+      }
+    }
+    return match?.image.clone();
+  }
+
   /// 递增会话代次，立即中断在途的旧分块任务。
   int bumpGeneration() {
     _generation++;
@@ -652,14 +713,21 @@ class ReaderRestoreController {
     required String sourceKey,
     required ui.Image sourceImage,
     required ReaderRestoreSelection selection,
+    bool onlyLowRes = false,
   }) async {
     if (!selection.isActive) {
       throw const ReaderRestoreCancelledException();
     }
     final width = sourceImage.width;
     final height = sourceImage.height;
-    if (!isRestoreImageSizeAllowed(width, height)) {
+    final scale = selection.scale;
+    if (!isRestoreImageSizeAllowed(width, height, scale: scale)) {
       throw const ReaderRestoreUnavailableException('too_large');
+    }
+    if (onlyLowRes &&
+        selection.isUpscale2x &&
+        !isLowResForUpscale(width, height)) {
+      throw const ReaderRestoreUnavailableException('skipped_high_res');
     }
 
     final cached = peekCached(
@@ -675,61 +743,129 @@ class ReaderRestoreController {
     }
 
     final reqGen = bumpGeneration();
+    _activeBusy = true;
     final sw = Stopwatch()..start();
 
-    final byteData = await sourceImage.toByteData();
-    if (reqGen != _generation) throw const ReaderRestoreCancelledException();
-    if (byteData == null) {
-      throw StateError('无法读取源图像素数据');
+    try {
+      final byteData = await sourceImage.toByteData();
+      if (reqGen != _generation) throw const ReaderRestoreCancelledException();
+      if (byteData == null) {
+        throw StateError('无法读取源图像素数据');
+      }
+      final srcRgba = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+
+      final packBytes = _packCache[selection.assetPath] ??= await _packLoader(
+        selection.assetPath,
+      );
+      if (reqGen != _generation) throw const ReaderRestoreCancelledException();
+
+      final restoredRgba = await _backend.processRgba(
+        modelId: selection.modelId,
+        packBytes: packBytes,
+        srcRgba: srcRgba,
+        width: width,
+        height: height,
+        requestGeneration: reqGen,
+      );
+      if (reqGen != _generation) throw const ReaderRestoreCancelledException();
+
+      final outWidth = width * scale;
+      final outHeight = height * scale;
+      final decoded = await _decodeRgbaImage(restoredRgba, outWidth, outHeight);
+      if (reqGen != _generation) {
+        decoded.dispose();
+        throw const ReaderRestoreCancelledException();
+      }
+
+      sw.stop();
+      final byteSize = outWidth * outHeight * 4;
+      _putCache(
+        _cacheKey(sourceKey, width, height, selection),
+        sourceKey,
+        decoded,
+        byteSize,
+      );
+
+      return ReaderRestoreOutput(
+        image: decoded.clone(),
+        elapsedMs: sw.elapsedMilliseconds,
+        cacheHit: false,
+      );
+    } finally {
+      if (reqGen == _generation) {
+        _activeBusy = false;
+      }
     }
-    final srcRgba = byteData.buffer.asUint8List(
-      byteData.offsetInBytes,
-      byteData.lengthInBytes,
-    );
-
-    final packBytes = _packCache[selection.assetPath] ??= await _packLoader(
-      selection.assetPath,
-    );
-    if (reqGen != _generation) throw const ReaderRestoreCancelledException();
-
-    final restoredRgba = await _backend.processRgba(
-      modelId: selection.modelId,
-      packBytes: packBytes,
-      srcRgba: srcRgba,
-      width: width,
-      height: height,
-      requestGeneration: reqGen,
-    );
-    if (reqGen != _generation) throw const ReaderRestoreCancelledException();
-
-    final decoded = await _decodeRgbaImage(restoredRgba, width, height);
-    if (reqGen != _generation) {
-      decoded.dispose();
-      throw const ReaderRestoreCancelledException();
-    }
-
-    sw.stop();
-    final byteSize = width * height * 4;
-    _putCache(
-      _cacheKey(sourceKey, width, height, selection),
-      decoded,
-      byteSize,
-    );
-
-    return ReaderRestoreOutput(
-      image: decoded.clone(),
-      elapsedMs: sw.elapsedMilliseconds,
-      cacheHit: false,
-    );
   }
 
-  void _putCache(String key, ui.Image image, int byteSize) {
+  /// 后台预热下一页（`ahead = 1`），仅在空闲且未命中缓存时运行。
+  Future<void> prefetchImage({
+    required String sourceKey,
+    required ui.Image sourceImage,
+    required ReaderRestoreSelection selection,
+    bool onlyLowRes = false,
+  }) async {
+    if (_activeBusy || !selection.isActive || unavailableReason != null) return;
+    final width = sourceImage.width;
+    final height = sourceImage.height;
+    final scale = selection.scale;
+    if (!isRestoreImageSizeAllowed(width, height, scale: scale)) return;
+    if (onlyLowRes &&
+        selection.isUpscale2x &&
+        !isLowResForUpscale(width, height)) {
+      return;
+    }
+
+    final key = _cacheKey(sourceKey, width, height, selection);
+    if (_cache.containsKey(key)) return;
+
+    final reqGen = _generation;
+    _backend.notifyGenerationChanged(reqGen);
+    try {
+      final byteData = await sourceImage.toByteData();
+      if (reqGen != _generation || byteData == null) return;
+      final srcRgba = byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+      final packBytes = _packCache[selection.assetPath] ??= await _packLoader(
+        selection.assetPath,
+      );
+      if (reqGen != _generation) return;
+      final restoredRgba = await _backend.processRgba(
+        modelId: selection.modelId,
+        packBytes: packBytes,
+        srcRgba: srcRgba,
+        width: width,
+        height: height,
+        requestGeneration: reqGen,
+      );
+      if (reqGen != _generation) return;
+      final outWidth = width * scale;
+      final outHeight = height * scale;
+      final decoded = await _decodeRgbaImage(restoredRgba, outWidth, outHeight);
+      if (reqGen != _generation) {
+        decoded.dispose();
+        return;
+      }
+      _putCache(key, sourceKey, decoded, outWidth * outHeight * 4);
+    } on ReaderRestoreCancelledException {
+      // 用户翻页或切档导致预热中止，静默忽略。
+    } catch (_) {
+      // 预热失败不影响前台阅读。
+    }
+  }
+
+  void _putCache(String key, String sourceKey, ui.Image image, int byteSize) {
     final old = _cache.remove(key);
     if (old != null) {
       _cachedBytes -= old.byteSize;
       old.image.dispose();
     }
-    _cache[key] = _CachedRestoreEntry(image, byteSize);
+    _cache[key] = _CachedRestoreEntry(sourceKey, image, byteSize);
     _cachedBytes += byteSize;
 
     while (_cache.length > kReaderRestoreMaxCachedOutputs ||

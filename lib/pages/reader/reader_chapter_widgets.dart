@@ -273,15 +273,19 @@ class _ChapterEndActionsRow extends StatelessWidget {
   }
 }
 
-/// End-of-chapter actions for page mode (with SafeArea and hint text).
-class _PageModeEndActions extends StatelessWidget {
+/// 翻页模式独立章末过渡页：全屏居中展示章节完成信息与目录/评论/下一话操作，
+/// 避免将操作栏直接塞进末页图片底部而把图片压扁顶到屏幕上半截。
+class _PageModeChapterEndPage extends StatelessWidget {
+  final String chapterName;
   final bool hasNext;
   final int commentCount;
   final VoidCallback onCatalog;
   final VoidCallback onComments;
   final VoidCallback? onNextChapter;
 
-  const _PageModeEndActions({
+  const _PageModeChapterEndPage({
+    super.key,
+    required this.chapterName,
     required this.hasNext,
     required this.commentCount,
     required this.onCatalog,
@@ -295,13 +299,38 @@ class _PageModeEndActions extends StatelessWidget {
     return ColoredBox(
       color: ReaderChrome.surface,
       child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(32, 12, 32, 16),
-          child: Center(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (chapterName.trim().isNotEmpty) ...[
+                  Text(
+                    chapterName,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: ReaderChrome.onSurfaceMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                ],
+                Text(
+                  hasNext
+                      ? l10n.readerChapterEndCompleted
+                      : l10n.readerAlreadyLastChapter,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: ReaderChrome.onSurface,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xl),
                 _ChapterEndActionsRow(
                   hasNext: hasNext,
                   commentCount: commentCount,
@@ -309,16 +338,15 @@ class _PageModeEndActions extends StatelessWidget {
                   onComments: onComments,
                   onNextChapter: onNextChapter,
                 ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    hasNext
-                        ? l10n.readerContinuePageNextChapter
-                        : l10n.readerAlreadyLastChapter,
-                    style: const TextStyle(
-                      color: ReaderChrome.onSurfaceSubtle,
-                      fontSize: 12,
-                    ),
+                const SizedBox(height: AppSpacing.lg),
+                Text(
+                  hasNext
+                      ? l10n.readerContinuePageNextChapter
+                      : l10n.readerContinuePageBackToCatalog,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: ReaderChrome.onSurfaceSubtle,
+                    fontSize: 12,
                   ),
                 ),
               ],

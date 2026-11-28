@@ -654,7 +654,11 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
 
-    expect(find.text('当前 IP 被封禁，请更换网络环境或代理节点后重试'), findsOneWidget);
+    expect(
+      find.text('当前出口 IP 触发服务端临时风控（非账号封禁），请更换网络环境或代理节点后重试'),
+      findsOneWidget,
+    );
+    expect(find.text('服务端返回：請到官網更新最新APP'), findsOneWidget);
     // 警告框带警示图标，且位置在登录按钮下方。
     expect(find.byIcon(Icons.warning_amber_outlined), findsOneWidget);
     final buttonY = tester

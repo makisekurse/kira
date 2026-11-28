@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../models/reader_settings.dart';
 import '../../utils/app_logger.dart';
+import 'reader_ncnn_sr_engine.dart';
 import 'reader_restore_engine.dart';
+import 'reader_sr_model_manager.dart';
 
 /// 加载并缓存全局 `shaders/reader_sharpen.frag` 着色器程序。
 class ReaderSharpenProgram {
@@ -45,11 +47,11 @@ class ReaderSharpenProgram {
   }
 }
 
-/// 承载漫画阅读器的两层画质增强（Anime4K Vulkan 修复 / GPU 防光晕锐化）。
+/// 承载漫画阅读器的三层画质增强（L3 AI 精修 2× / L2 离线快速 1×·2× / L1 GPU 锐化）。
 ///
-/// - 关闭增强或处于「原图对比」状态时，直接回退为标准 [Image]，零额外开销；
-/// - 修复开启时自动暂停锐化，先显示原图并经 150ms 防抖后异步替换，不闪屏；
-/// - 修复与锐化均在超像素预算或硬件不支持时平滑回退原图并回调状态。
+/// 优先级：L3 AI 超分 > L2 离线快速增强（1× 修复或 2× 超分）> L1 GPU 锐化。
+/// 关闭增强或处于「原图对比」状态时，直接回退为标准 [Image]，零额外开销；
+/// 异步增强均先显示原图并经防抖后无缝替换，不闪屏。
 class ReaderEnhancedImage extends StatefulWidget {
   final ImageProvider imageProvider;
   final String sourceKey;
@@ -60,11 +62,16 @@ class ReaderEnhancedImage extends StatefulWidget {
   final double sharpness;
   final ReaderRestoreSelection restoreSelection;
   final ReaderRestoreController? restoreController;
+  final InstalledSrModel? aiSrModel;
+  final ReaderSuperResController? superResController;
+  final bool onlyLowRes;
   final bool compareOriginal;
   final bool active;
   final Duration restoreDebounce;
   final ValueChanged<ReaderRestoreStatus>? onRestoreStatus;
+  final ValueChanged<ReaderRestoreStatus>? onAiSrStatus;
   final ValueChanged<bool>? onSharpenApplied;
+  final VoidCallback? onEnhancedReady;
 
   const ReaderEnhancedImage({
     super.key,
@@ -77,11 +84,16 @@ class ReaderEnhancedImage extends StatefulWidget {
     required this.sharpness,
     required this.restoreSelection,
     required this.restoreController,
+    this.aiSrModel,
+    this.superResController,
+    this.onlyLowRes = false,
     this.compareOriginal = false,
     this.active = true,
     this.restoreDebounce = const Duration(milliseconds: 150),
     this.onRestoreStatus,
+    this.onAiSrStatus,
     this.onSharpenApplied,
+    this.onEnhancedReady,
   });
 
   @override
@@ -94,21 +106,28 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
   ImageInfo? _sourceInfo;
 
   ui.FragmentProgram? _sharpenProgram;
-  ui.Image? _restoredImage;
+  ui.Image? _enhancedImage;
   Timer? _debounceTimer;
   int _requestToken = 0;
 
+  bool get _aiSrWanted =>
+      !widget.compareOriginal &&
+      widget.aiSrModel != null &&
+      widget.superResController != null;
+
   bool get _restoreWanted =>
       !widget.compareOriginal &&
+      !_aiSrWanted &&
       widget.restoreSelection.isActive &&
       widget.restoreController != null;
 
   bool get _sharpenWanted =>
       !widget.compareOriginal &&
+      !_aiSrWanted &&
       !widget.restoreSelection.isActive &&
       widget.sharpness > 0;
 
-  bool get _needsImageStream => _restoreWanted || _sharpenWanted;
+  bool get _needsImageStream => _aiSrWanted || _restoreWanted || _sharpenWanted;
 
   @override
   void initState() {
@@ -135,33 +154,43 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     final providerChanged =
         widget.imageProvider != oldWidget.imageProvider ||
         widget.sourceKey != oldWidget.sourceKey;
-    final restoreConfigChanged =
+    final configChanged =
         widget.restoreSelection != oldWidget.restoreSelection ||
         widget.restoreController != oldWidget.restoreController ||
+        widget.aiSrModel?.spec.id != oldWidget.aiSrModel?.spec.id ||
+        widget.superResController != oldWidget.superResController ||
+        widget.onlyLowRes != oldWidget.onlyLowRes ||
         widget.active != oldWidget.active ||
         widget.compareOriginal != oldWidget.compareOriginal;
 
     if (!_needsImageStream) {
       _unsubscribeImageStream();
-      _cancelRestoreWork(clearOutput: true);
-      if (widget.restoreSelection.mode == ReaderRestoreMode.off) {
+      _cancelEnhanceWork(clearOutput: true);
+      if (widget.restoreSelection.mode == ReaderRestoreMode.off &&
+          !widget.restoreSelection.isUpscale2x) {
         _reportRestore(const ReaderRestoreStatus(ReaderRestoreStage.original));
+      }
+      if (widget.aiSrModel == null) {
+        _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.original));
       }
       return;
     }
 
     if (_imageStream == null || providerChanged) {
-      _cancelRestoreWork(clearOutput: true);
+      _cancelEnhanceWork(clearOutput: true);
       _subscribeImageStream();
-    } else if (restoreConfigChanged) {
-      if (_restoreWanted && widget.active) {
-        _scheduleRestore();
+    } else if (configChanged) {
+      if ((_aiSrWanted || _restoreWanted) && widget.active) {
+        _scheduleEnhancement();
       } else {
-        _cancelRestoreWork(clearOutput: !_restoreWanted);
+        _cancelEnhanceWork(clearOutput: !(_aiSrWanted || _restoreWanted));
         if (!widget.restoreSelection.isActive) {
           _reportRestore(
             const ReaderRestoreStatus(ReaderRestoreStage.original),
           );
+        }
+        if (widget.aiSrModel == null) {
+          _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.original));
         }
       }
     }
@@ -169,7 +198,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
 
   @override
   void dispose() {
-    _cancelRestoreWork(clearOutput: true);
+    _cancelEnhanceWork(clearOutput: true);
     _unsubscribeImageStream();
     super.dispose();
   }
@@ -192,7 +221,9 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       _onImageResolved,
       onError: (_, _) {
         if (!mounted) return;
-        if (_restoreWanted) {
+        if (_aiSrWanted) {
+          _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.waiting));
+        } else if (_restoreWanted) {
           _reportRestore(const ReaderRestoreStatus(ReaderRestoreStage.waiting));
         }
       },
@@ -219,20 +250,20 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     _sourceInfo = info;
     oldInfo?.dispose();
 
-    if (_restoreWanted && widget.active) {
-      _scheduleRestore();
+    if ((_aiSrWanted || _restoreWanted) && widget.active) {
+      _scheduleEnhancement();
     } else if (mounted) {
       setState(() {});
     }
   }
 
-  void _cancelRestoreWork({required bool clearOutput}) {
+  void _cancelEnhanceWork({required bool clearOutput}) {
     _requestToken++;
     _debounceTimer?.cancel();
     _debounceTimer = null;
-    if (clearOutput && _restoredImage != null) {
-      _restoredImage!.dispose();
-      _restoredImage = null;
+    if (clearOutput && _enhancedImage != null) {
+      _enhancedImage!.dispose();
+      _enhancedImage = null;
     }
   }
 
@@ -243,8 +274,153 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     });
   }
 
+  void _reportAiSr(ReaderRestoreStatus status) {
+    if (!widget.active || widget.onAiSrStatus == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onAiSrStatus?.call(status);
+    });
+  }
+
+  void _notifyEnhancedReady() {
+    if (!widget.active || widget.onEnhancedReady == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onEnhancedReady?.call();
+    });
+  }
+
+  void _scheduleEnhancement() {
+    if (_aiSrWanted) {
+      _scheduleAiSr();
+    } else if (_restoreWanted) {
+      _scheduleRestore();
+    }
+  }
+
+  void _scheduleAiSr() {
+    _cancelEnhanceWork(clearOutput: true);
+    final controller = widget.superResController;
+    final model = widget.aiSrModel;
+    final info = _sourceInfo;
+    if (!_aiSrWanted || !widget.active || controller == null || model == null) {
+      return;
+    }
+
+    if (info == null) {
+      _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.waiting));
+      return;
+    }
+
+    final srcImage = info.image;
+    if (!isUpscaleImageSizeAllowed(
+      srcImage.width,
+      srcImage.height,
+      scale: model.spec.scale,
+    )) {
+      _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.tooLarge));
+      setState(() {});
+      return;
+    }
+    if (widget.onlyLowRes &&
+        !isLowResForUpscale(srcImage.width, srcImage.height)) {
+      _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.skippedHighRes));
+      setState(() {});
+      return;
+    }
+
+    final cached = controller.peekCached(
+      sourceKey: widget.sourceKey,
+      width: srcImage.width,
+      height: srcImage.height,
+      modelId: model.spec.id,
+    );
+    if (cached != null) {
+      _enhancedImage = cached.image;
+      _reportAiSr(
+        ReaderRestoreStatus(
+          ReaderRestoreStage.ready,
+          cacheHit: true,
+          detail: cached.backendName,
+        ),
+      );
+      _notifyEnhancedReady();
+      setState(() {});
+      return;
+    }
+
+    if (controller.unavailableReason != null) {
+      _reportAiSr(
+        ReaderRestoreStatus(
+          ReaderRestoreStage.unavailable,
+          detail: controller.unavailableReason,
+        ),
+      );
+      setState(() {});
+      return;
+    }
+
+    _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.processing));
+    setState(() {});
+
+    final token = _requestToken;
+    Future<void> run() async {
+      if (!mounted || token != _requestToken) return;
+      final currentInfo = _sourceInfo;
+      if (currentInfo == null) return;
+      try {
+        final output = await controller.upscaleImage(
+          sourceKey: widget.sourceKey,
+          sourceImage: currentInfo.image,
+          model: model,
+          onlyLowRes: widget.onlyLowRes,
+        );
+        if (!mounted || token != _requestToken) {
+          output.image.dispose();
+          return;
+        }
+        _enhancedImage?.dispose();
+        _enhancedImage = output.image;
+        _reportAiSr(
+          ReaderRestoreStatus(
+            ReaderRestoreStage.ready,
+            elapsedMs: output.elapsedMs,
+            cacheHit: output.cacheHit,
+            detail: output.backendName,
+          ),
+        );
+        _notifyEnhancedReady();
+        setState(() {});
+      } on ReaderRestoreCancelledException {
+        // 已被更新的请求或翻页取消，不覆盖当前状态。
+      } on ReaderRestoreUnavailableException catch (e) {
+        if (!mounted || token != _requestToken) return;
+        final stage = switch (e.message) {
+          'too_large' => ReaderRestoreStage.tooLarge,
+          'skipped_high_res' => ReaderRestoreStage.skippedHighRes,
+          _ => ReaderRestoreStage.unavailable,
+        };
+        _reportAiSr(ReaderRestoreStatus(stage, detail: e.message));
+      } catch (error, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            error,
+            stackTrace: stack,
+            source: 'reader.ai_sr.run',
+          ),
+        );
+        if (!mounted || token != _requestToken) return;
+        _reportAiSr(const ReaderRestoreStatus(ReaderRestoreStage.failed));
+      }
+    }
+
+    if (widget.restoreDebounce == Duration.zero) {
+      unawaited(run());
+    } else {
+      _debounceTimer = Timer(widget.restoreDebounce, () => unawaited(run()));
+    }
+  }
+
   void _scheduleRestore() {
-    _cancelRestoreWork(clearOutput: true);
+    _cancelEnhanceWork(clearOutput: true);
     final controller = widget.restoreController;
     final info = _sourceInfo;
     if (!_restoreWanted || !widget.active || controller == null) return;
@@ -255,13 +431,26 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     }
 
     final srcImage = info.image;
-    if (!isRestoreImageSizeAllowed(srcImage.width, srcImage.height)) {
+    final selection = widget.restoreSelection;
+    if (!isRestoreImageSizeAllowed(
+      srcImage.width,
+      srcImage.height,
+      scale: selection.scale,
+    )) {
       _reportRestore(const ReaderRestoreStatus(ReaderRestoreStage.tooLarge));
       setState(() {});
       return;
     }
+    if (widget.onlyLowRes &&
+        selection.isUpscale2x &&
+        !isLowResForUpscale(srcImage.width, srcImage.height)) {
+      _reportRestore(
+        const ReaderRestoreStatus(ReaderRestoreStage.skippedHighRes),
+      );
+      setState(() {});
+      return;
+    }
 
-    final selection = widget.restoreSelection;
     final cached = controller.peekCached(
       sourceKey: widget.sourceKey,
       width: srcImage.width,
@@ -269,10 +458,11 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       selection: selection,
     );
     if (cached != null) {
-      _restoredImage = cached.image;
+      _enhancedImage = cached.image;
       _reportRestore(
         const ReaderRestoreStatus(ReaderRestoreStage.ready, cacheHit: true),
       );
+      _notifyEnhancedReady();
       setState(() {});
       return;
     }
@@ -301,13 +491,14 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
           sourceKey: widget.sourceKey,
           sourceImage: currentInfo.image,
           selection: selection,
+          onlyLowRes: widget.onlyLowRes,
         );
         if (!mounted || token != _requestToken) {
           output.image.dispose();
           return;
         }
-        _restoredImage?.dispose();
-        _restoredImage = output.image;
+        _enhancedImage?.dispose();
+        _enhancedImage = output.image;
         _reportRestore(
           ReaderRestoreStatus(
             ReaderRestoreStage.ready,
@@ -315,14 +506,17 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
             cacheHit: output.cacheHit,
           ),
         );
+        _notifyEnhancedReady();
         setState(() {});
       } on ReaderRestoreCancelledException {
         // 已被更新的请求或翻页取消，不覆盖当前状态。
       } on ReaderRestoreUnavailableException catch (e) {
         if (!mounted || token != _requestToken) return;
-        final stage = e.message == 'too_large'
-            ? ReaderRestoreStage.tooLarge
-            : ReaderRestoreStage.unavailable;
+        final stage = switch (e.message) {
+          'too_large' => ReaderRestoreStage.tooLarge,
+          'skipped_high_res' => ReaderRestoreStage.skippedHighRes,
+          _ => ReaderRestoreStage.unavailable,
+        };
         _reportRestore(ReaderRestoreStatus(stage, detail: e.message));
       } catch (error, stack) {
         unawaited(
@@ -415,15 +609,15 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       return _buildPlainImage();
     }
 
-    if (_restoreWanted) {
-      final restored = _restoredImage;
-      if (restored != null) {
-        return _buildFittedImageWidget(restored);
+    if (_aiSrWanted || _restoreWanted) {
+      final enhanced = _enhancedImage;
+      if (enhanced != null) {
+        return _buildFittedImageWidget(enhanced);
       }
       return _buildPlainImage();
     }
 
-    // GPU 边缘锐化路径
+    // L1 GPU 边缘锐化路径
     final srcImage = _sourceInfo?.image;
     final program = _sharpenProgram;
     if (srcImage == null) {

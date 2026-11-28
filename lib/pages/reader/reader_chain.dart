@@ -140,10 +140,9 @@ extension _ReaderChain on _ReaderPageState {
       _detail?.contents.isNotEmpty == true ? _detail!.contents.length : 1,
     );
     if (_isPageMode) {
-      final rawGlobal = _chainChapterStart(_chainIndex) + (page - 1);
-      final initialSpread = spreadIndexForGlobalPage(_spreads, rawGlobal);
+      final initialItem = _currentPageItemIndex;
       final oldController = _pageController;
-      _pageController = PageController(initialPage: initialSpread);
+      _pageController = PageController(initialPage: initialItem);
       _bumpScrollWidgetVersion();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         oldController.dispose();
@@ -336,14 +335,9 @@ extension _ReaderChain on _ReaderPageState {
         _registerChapterStatsUrls(prev);
       });
       if (_isPageMode) {
-        final page = _currentPage.clamp(
-          1,
-          _detail?.contents.isNotEmpty == true ? _detail!.contents.length : 1,
-        );
-        final rawGlobal = _chainChapterStart(_chainIndex) + (page - 1);
-        final initialSpread = spreadIndexForGlobalPage(_spreads, rawGlobal);
+        final initialItem = _currentPageItemIndex;
         final oldController = _pageController;
-        _pageController = PageController(initialPage: initialSpread);
+        _pageController = PageController(initialPage: initialItem);
         _bumpScrollWidgetVersion();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           oldController.dispose();

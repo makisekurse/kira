@@ -58,6 +58,26 @@ enum ReaderRestoreLevel {
   };
 }
 
+/// 离线 2× Vulkan 快速超分模式（ArtCNN / Anime4K 2×）。
+enum ReaderFastUpscaleMode {
+  off('off'),
+  artcnnDn('artcnn_dn'),
+  artcnn('artcnn'),
+  anime4kM('anime4k_x2_m'),
+  anime4kL('anime4k_x2_l');
+
+  final String storageValue;
+  const ReaderFastUpscaleMode(this.storageValue);
+
+  static ReaderFastUpscaleMode fromStorage(String? value) => switch (value) {
+    'artcnn_dn' => ReaderFastUpscaleMode.artcnnDn,
+    'artcnn' => ReaderFastUpscaleMode.artcnn,
+    'anime4k_x2_m' => ReaderFastUpscaleMode.anime4kM,
+    'anime4k_x2_l' => ReaderFastUpscaleMode.anime4kL,
+    _ => ReaderFastUpscaleMode.off,
+  };
+}
+
 /// Reader-specific settings, extracted from UserManager.
 ///
 /// Each field change notifies only the listeners of *this* store,
@@ -84,6 +104,11 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   static const _keyRestoreLastMode = 'reader_restore_last_mode';
   static const _keyRestoreLevel = 'reader_restore_level';
   static const _keyRestoreSoftLevel = 'reader_restore_soft_level';
+  static const _keyFastUpscaleMode = 'reader_fast_upscale_mode';
+  static const _keyAiSrEnabled = 'reader_ai_sr_enabled';
+  static const _keyAiSrModelId = 'reader_ai_sr_model_id';
+  static const _keySrOnlyLowRes = 'reader_sr_only_low_res';
+  static const _keySrPrefetchNext = 'reader_sr_prefetch_next';
   static const _keyImageGap = 'reader_image_gap';
   static const _keyVolumeKey = 'reader_volume_key';
   static const _keyKeepScreenOn = 'reader_keep_screen_on';
@@ -100,6 +125,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   static const _keyAutoScrollResumeDelay = 'reader_auto_scroll_resume_delay';
   static const _keyAutoScrollDistance = 'reader_auto_scroll_distance';
   static const _keyContinuousReading = 'reader_continuous_reading';
+  static const _keyDoubleTapImageViewer = 'reader_double_tap_image_viewer';
   static const _keyViewerAutoRotateLandscape =
       'image_viewer_auto_rotate_landscape';
   static const _keyViewerLandscapeRotation = 'image_viewer_landscape_rotation';
@@ -166,6 +192,12 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   ReaderRestoreMode _restoreLastMode = ReaderRestoreMode.restore;
   ReaderRestoreLevel _restoreLevel = ReaderRestoreLevel.m;
   ReaderRestoreLevel _restoreSoftLevel = ReaderRestoreLevel.m;
+  ReaderFastUpscaleMode _fastUpscaleMode = ReaderFastUpscaleMode.off;
+  ReaderFastUpscaleMode _fastUpscaleLastMode = ReaderFastUpscaleMode.artcnnDn;
+  bool _aiSrEnabled = false;
+  String _aiSrModelId = '';
+  bool _srOnlyLowRes = true;
+  bool _srPrefetchNext = true;
   double _imageGap = 0.0;
   bool _volumeKey = true;
   bool _keepScreenOn = true;
@@ -181,6 +213,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   double _autoScrollResumeDelay = 2.0;
   double _autoScrollDistance = 0.8;
   bool _continuousReading = true;
+  bool _doubleTapImageViewer = false;
   bool _viewerAutoRotateLandscape = false;
   int _viewerLandscapeRotation = 1;
   int _imageLoadTimeout = 15;
@@ -251,6 +284,21 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
         : _restoreLevel;
   }
 
+  ReaderFastUpscaleMode get fastUpscaleMode => _fastUpscaleMode;
+  ReaderFastUpscaleMode get fastUpscaleLastMode => _fastUpscaleLastMode;
+  bool get aiSrEnabled => _aiSrEnabled;
+  String get aiSrModelId => _aiSrModelId;
+  bool get srOnlyLowRes => _srOnlyLowRes;
+  bool get srPrefetchNext => _srPrefetchNext;
+
+  /// L2 离线快速增强是否启用（1× 修复或 2× 超分）。
+  bool get hasOfflineEnhance =>
+      _fastUpscaleMode != ReaderFastUpscaleMode.off ||
+      _restoreMode != ReaderRestoreMode.off;
+
+  /// L3 AI 超分是否处于激活配置（需已勾选且指定了模型 ID）。
+  bool get hasAiSrConfigured => _aiSrEnabled && _aiSrModelId.isNotEmpty;
+
   double get imageGap => _imageGap;
   bool get volumeKey => _volumeKey;
   bool get keepScreenOn => _keepScreenOn;
@@ -266,6 +314,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   double get autoScrollResumeDelay => _autoScrollResumeDelay;
   double get autoScrollDistance => _autoScrollDistance;
   bool get continuousReading => _continuousReading;
+  bool get doubleTapImageViewer => _doubleTapImageViewer;
   bool get viewerAutoRotateLandscape => _viewerAutoRotateLandscape;
   int get viewerLandscapeRotation => _viewerLandscapeRotation;
   int get imageLoadTimeout => _imageLoadTimeout;
@@ -363,6 +412,16 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     _restoreSoftLevel = ReaderRestoreLevel.fromStorage(
       prefs.getString(_keyRestoreSoftLevel),
     );
+    _fastUpscaleMode = ReaderFastUpscaleMode.fromStorage(
+      prefs.getString(_keyFastUpscaleMode),
+    );
+    if (_fastUpscaleMode != ReaderFastUpscaleMode.off) {
+      _fastUpscaleLastMode = _fastUpscaleMode;
+    }
+    _aiSrEnabled = prefs.getBool(_keyAiSrEnabled) ?? false;
+    _aiSrModelId = (prefs.getString(_keyAiSrModelId) ?? '').trim();
+    _srOnlyLowRes = prefs.getBool(_keySrOnlyLowRes) ?? true;
+    _srPrefetchNext = prefs.getBool(_keySrPrefetchNext) ?? true;
     _imageGap = prefs.getDouble(_keyImageGap) ?? 0.0;
     _volumeKey = prefs.getBool(_keyVolumeKey) ?? true;
     _keepScreenOn = prefs.getBool(_keyKeepScreenOn) ?? true;
@@ -387,6 +446,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     _autoScrollDistance = (prefs.getDouble(_keyAutoScrollDistance) ?? 0.8)
         .clamp(0.2, 1.0);
     _continuousReading = prefs.getBool(_keyContinuousReading) ?? true;
+    _doubleTapImageViewer = prefs.getBool(_keyDoubleTapImageViewer) ?? false;
     _viewerAutoRotateLandscape =
         prefs.getBool(_keyViewerAutoRotateLandscape) ?? false;
     final savedRotation = prefs.getInt(_keyViewerLandscapeRotation) ?? 1;
@@ -535,6 +595,41 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
         : setRestoreLevel(value);
   }
 
+  Future<void> setFastUpscaleMode(ReaderFastUpscaleMode value) async {
+    final nextLast = value == ReaderFastUpscaleMode.off
+        ? _fastUpscaleLastMode
+        : value;
+    if (_fastUpscaleMode == value && _fastUpscaleLastMode == nextLast) return;
+    _fastUpscaleMode = value;
+    _fastUpscaleLastMode = nextLast;
+    await setString(_keyFastUpscaleMode, value.storageValue);
+  }
+
+  Future<void> setAiSrEnabled(bool value) async {
+    if (_aiSrEnabled == value) return;
+    _aiSrEnabled = value;
+    await setBool(_keyAiSrEnabled, value);
+  }
+
+  Future<void> setAiSrModelId(String value) async {
+    final trimmed = value.trim();
+    if (_aiSrModelId == trimmed) return;
+    _aiSrModelId = trimmed;
+    await setString(_keyAiSrModelId, trimmed);
+  }
+
+  Future<void> setSrOnlyLowRes(bool value) async {
+    if (_srOnlyLowRes == value) return;
+    _srOnlyLowRes = value;
+    await setBool(_keySrOnlyLowRes, value);
+  }
+
+  Future<void> setSrPrefetchNext(bool value) async {
+    if (_srPrefetchNext == value) return;
+    _srPrefetchNext = value;
+    await setBool(_keySrPrefetchNext, value);
+  }
+
   Future<void> setImageGap(double value) async {
     _imageGap = value;
     await setDouble(_keyImageGap, value);
@@ -612,6 +707,12 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   Future<void> setContinuousReading(bool value) async {
     _continuousReading = value;
     await setBool(_keyContinuousReading, value);
+  }
+
+  Future<void> setDoubleTapImageViewer(bool value) async {
+    if (_doubleTapImageViewer == value) return;
+    _doubleTapImageViewer = value;
+    await setBool(_keyDoubleTapImageViewer, value);
   }
 
   Future<void> setViewerAutoRotateLandscape(bool value) async {

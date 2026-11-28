@@ -249,22 +249,105 @@ extension _ReaderImagePipeline on _ReaderPageState {
   Future<void> _openImageViewer(ChapterDetail chapter, int localIndex) async {
     if (localIndex < 0 || localIndex >= chapter.contents.length) return;
 
+    final imageSource = chapter.contents[localIndex];
+    final sourceKey = '${chapter.uuid}:$localIndex:$imageSource';
+    ui.Image? enhancedImage;
+    String? enhancedLabel;
+    if (!_qualityCompareOriginal) {
+      if (_aiSrActive) {
+        enhancedImage = _superResController.peekCachedForViewer(sourceKey);
+        if (enhancedImage != null) {
+          enhancedLabel = 'AI 2×';
+        }
+      } else if (_user.reader.hasOfflineEnhance) {
+        enhancedImage = _restoreController.peekCachedForViewer(sourceKey);
+        if (enhancedImage != null) {
+          enhancedLabel =
+              _user.reader.fastUpscaleMode != ReaderFastUpscaleMode.off
+              ? '2×'
+              : '1×';
+        }
+      }
+    }
+
     // 打开图片查看器期间暂停自动滚动，与设置面板/评论面板保持一致
     _pauseAutoScrollForOverlay();
     await Navigator.of(context).push(
       PageRouteBuilder<void>(
         pageBuilder: (_, _, _) => ReaderImageViewer(
-          imageSource: chapter.contents[localIndex],
+          imageSource: imageSource,
           isDownloaded: chapter.isDownloaded,
           cacheManager: _readerImageCacheManager,
           pageNumber: localIndex + 1,
           pageCount: chapter.contents.length,
+          enhancedImage: enhancedImage,
+          enhancedLabel: enhancedLabel,
         ),
       ),
     );
     if (!mounted) return;
     _resumeAutoScrollAfterOverlay();
     _systemUi.setToolbarVisible(_showToolbar);
+  }
+
+  Future<void> _openCurrentImageViewer() async {
+    if (_detail == null || _activeChapterEndUuid != null) return;
+    if (_isPageMode && _lastSpreadActive && _spreads.isNotEmpty) {
+      final spreadIdx = _currentSpreadIndex;
+      if (spreadIdx >= 0 && spreadIdx < _spreads.length) {
+        final spread = _spreads[spreadIdx];
+        if (spread.isPaired) {
+          final isRtl = _user.readerScrollDirection == 1;
+          final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
+          final (leftCi, leftLi) = _resolveChainImage(visualGlobals[0]);
+          final (rightCi, rightLi) = _resolveChainImage(visualGlobals[1]);
+          final l10n = AppLocalizations.of(context)!;
+          final picked = await showModalBottomSheet<int>(
+            context: context,
+            backgroundColor: Colors.transparent,
+            builder: (sheetContext) => AppSheet(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.readerPickSpreadPageForViewer,
+                    style: Theme.of(sheetContext).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  ListTile(
+                    key: const ValueKey('reader-viewer-pick-left'),
+                    leading: const Icon(Icons.west),
+                    title: Text(l10n.readerSpreadLeftPage(leftLi + 1)),
+                    onTap: () => Navigator.of(sheetContext).pop(0),
+                  ),
+                  ListTile(
+                    key: const ValueKey('reader-viewer-pick-right'),
+                    leading: const Icon(Icons.east),
+                    title: Text(l10n.readerSpreadRightPage(rightLi + 1)),
+                    onTap: () => Navigator.of(sheetContext).pop(1),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (!mounted || picked == null) return;
+          if (picked == 0) {
+            await _openImageViewer(_chain[leftCi], leftLi);
+          } else {
+            await _openImageViewer(_chain[rightCi], rightLi);
+          }
+          return;
+        }
+      }
+    }
+    final localIndex = (_currentPage - 1).clamp(
+      0,
+      _detail!.contents.length - 1,
+    );
+    await _openImageViewer(_detail!, localIndex);
   }
 
   Widget _buildReaderImageGesture(
@@ -299,7 +382,12 @@ extension _ReaderImagePipeline on _ReaderPageState {
       onSingleTap: _isPageMode
           ? _handlePageModeTapAt
           : (_) => _handleReadingSurfaceTap(),
-      onDoubleTap: (_) => _openImageViewer(chapter, localIndex),
+      onDoubleTap: _doubleTapImageViewerEnabled
+          ? (_) {
+              if (!_doubleTapImageViewerEnabled) return;
+              _openImageViewer(chapter, localIndex);
+            }
+          : null,
       child: image,
     );
     if (readerLongPressZoomTargetForMode(isPageMode: _isPageMode) !=
@@ -308,8 +396,102 @@ extension _ReaderImagePipeline on _ReaderPageState {
     }
     return _buildLongPressZoomSurface(
       imageGesture,
-      active: zoomActive && !_pageImageZoomed,
+      active: zoomActive && !_pageImageZoomed && !_qualityPanelOpen,
     );
+  }
+
+  void _cancelSrPrefetchStream() {
+    if (_srPrefetchStream != null && _srPrefetchListener != null) {
+      _srPrefetchStream!.removeListener(_srPrefetchListener!);
+    }
+    _srPrefetchStream = null;
+    _srPrefetchListener = null;
+  }
+
+  /// `ahead = 1` 后台下一页增强预热：当前页增强完成后静默预计算下一页并写入 64 MiB LRU。
+  void _scheduleNextPageEnhancementPrefetch() {
+    if (!mounted ||
+        !_user.reader.srPrefetchNext ||
+        _qualityCompareOriginal ||
+        _chain.isEmpty) {
+      return;
+    }
+    final aiModel = _aiSrActive ? _activeAiSrModel : null;
+    final reader = _user.reader;
+    final restoreSelection = ReaderRestoreSelection(
+      mode: reader.restoreMode,
+      level: reader.activeRestoreLevel,
+      fastUpscaleMode: reader.fastUpscaleMode,
+    );
+    if (aiModel == null && !restoreSelection.isActive) return;
+
+    var ci = _chainIndex.clamp(0, _chain.length - 1);
+    var li = _currentPage; // _currentPage is 1-based, so this is localIndex + 1
+    while (ci < _chain.length && li >= _chain[ci].contents.length) {
+      li -= _chain[ci].contents.length;
+      ci++;
+    }
+    if (ci < 0 ||
+        ci >= _chain.length ||
+        li < 0 ||
+        li >= _chain[ci].contents.length) {
+      return;
+    }
+
+    final nextChapter = _chain[ci];
+    final nextSource = nextChapter.contents[li];
+    final nextSourceKey = '${nextChapter.uuid}:$li:$nextSource';
+    final screenSize = MediaQuery.sizeOf(context);
+    final memCacheWidth = _isHorizontalScrollMode
+        ? (screenSize.height * MediaQuery.devicePixelRatioOf(context)).round()
+        : (screenSize.width * MediaQuery.devicePixelRatioOf(context)).round();
+
+    final ImageProvider provider = nextChapter.isDownloaded
+        ? ResizeImage.resizeIfNeeded(
+            _isHorizontalScrollMode ? null : memCacheWidth,
+            _isHorizontalScrollMode ? memCacheWidth : null,
+            FileImage(File(nextSource)),
+          )
+        : ResizeImage.resizeIfNeeded(
+            memCacheWidth,
+            null,
+            CachedNetworkImageProvider(
+              nextSource,
+              cacheManager: _readerImageCacheManager,
+            ),
+          );
+
+    _cancelSrPrefetchStream();
+    final stream = provider.resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener((info, _) {
+      _cancelSrPrefetchStream();
+      Future<void>(() async {
+        try {
+          if (!mounted) return;
+          if (aiModel != null) {
+            await _superResController.prefetchImage(
+              sourceKey: nextSourceKey,
+              sourceImage: info.image,
+              model: aiModel,
+              onlyLowRes: reader.srOnlyLowRes,
+            );
+          } else {
+            await _restoreController.prefetchImage(
+              sourceKey: nextSourceKey,
+              sourceImage: info.image,
+              selection: restoreSelection,
+              onlyLowRes: reader.srOnlyLowRes,
+            );
+          }
+        } finally {
+          info.dispose();
+        }
+      });
+    }, onError: (_, _) => _cancelSrPrefetchStream());
+    _srPrefetchStream = stream;
+    _srPrefetchListener = listener;
+    stream.addListener(listener);
   }
 
   Widget _buildEnhancedOrPlainImage({
@@ -325,9 +507,13 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final restoreSelection = ReaderRestoreSelection(
       mode: reader.restoreMode,
       level: reader.activeRestoreLevel,
+      fastUpscaleMode: reader.fastUpscaleMode,
     );
+    final aiModel = _aiSrActive ? _activeAiSrModel : null;
     if (_qualityCompareOriginal ||
-        (!restoreSelection.isActive && reader.sharpness <= 0)) {
+        (aiModel == null &&
+            !restoreSelection.isActive &&
+            reader.sharpness <= 0)) {
       return Image(
         image: imageProvider,
         fit: fit,
@@ -346,10 +532,15 @@ extension _ReaderImagePipeline on _ReaderPageState {
       sharpness: reader.sharpness,
       restoreSelection: restoreSelection,
       restoreController: _restoreController,
+      aiSrModel: aiModel,
+      superResController: _superResController,
+      onlyLowRes: reader.srOnlyLowRes,
       compareOriginal: _qualityCompareOriginal,
       active: enhanceActive,
       onRestoreStatus: _handleRestoreStatusChanged,
+      onAiSrStatus: _handleAiSrStatusChanged,
       onSharpenApplied: _handleSharpenAppliedChanged,
+      onEnhancedReady: _scheduleNextPageEnhancementPrefetch,
     );
   }
 

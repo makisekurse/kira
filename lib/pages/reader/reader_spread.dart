@@ -208,3 +208,93 @@ int? readerQuickPairingTarget({
   final next = [...existing, targetLocalIndex]..sort();
   return (updated: next, added: true);
 }
+
+/// 翻页模式的展示条目：正常漫画页组、独立章末过渡页或末话隐形退出页。
+sealed class ReaderPageItem {
+  const ReaderPageItem();
+}
+
+/// 正常单页或双页拼页条目（100% 全屏居中渲染，不被底部操作栏挤压）。
+class ReaderSpreadPageItem extends ReaderPageItem {
+  final int spreadIndex;
+  final ReaderSpread spread;
+
+  const ReaderSpreadPageItem({required this.spreadIndex, required this.spread});
+}
+
+/// 每话末尾独立章末过渡页（居中展示章节完成信息与目录/评论/下一话操作）。
+class ReaderChapterEndPageItem extends ReaderPageItem {
+  final int chapterIndex;
+  final String chapterUuid;
+
+  const ReaderChapterEndPageItem({
+    required this.chapterIndex,
+    required this.chapterUuid,
+  });
+}
+
+/// 末话无下一话时的隐形退出页：紧跟在末话章末过渡页之后，翻入即返回目录。
+class ReaderCatalogExitPageItem extends ReaderPageItem {
+  const ReaderCatalogExitPageItem();
+}
+
+/// 基于连续阅读链与已分组页组构建翻页模式条目序列。
+///
+/// 在每话最后一组图片后插入一个独立 [ReaderChapterEndPageItem]；
+/// 若链尾章节无下一话，在序列末尾再追加一个 [ReaderCatalogExitPageItem]。
+List<ReaderPageItem> buildReaderPageItems({
+  required List<ChapterDetail> chain,
+  required List<ReaderSpread> spreads,
+  required List<ReaderSpreadPageEntry> pages,
+}) {
+  if (chain.isEmpty || spreads.isEmpty || pages.isEmpty) {
+    return const [];
+  }
+  final items = <ReaderPageItem>[];
+  for (var i = 0; i < spreads.length; i++) {
+    final spread = spreads[i];
+    items.add(ReaderSpreadPageItem(spreadIndex: i, spread: spread));
+    final lastEntry = pages[spread.lastGlobalIndex];
+    final chapter = chain[lastEntry.chapterIndex];
+    final isChapterLast = lastEntry.localIndex == chapter.contents.length - 1;
+    if (isChapterLast) {
+      items.add(
+        ReaderChapterEndPageItem(
+          chapterIndex: lastEntry.chapterIndex,
+          chapterUuid: chapter.uuid,
+        ),
+      );
+    }
+  }
+  if (chain.last.next == null) {
+    items.add(const ReaderCatalogExitPageItem());
+  }
+  return items;
+}
+
+/// 查找包含指定全局原始页索引的 [ReaderSpreadPageItem] 在翻页条目中的下标。
+int pageItemIndexForGlobalPage(List<ReaderPageItem> items, int globalIndex) {
+  if (items.isEmpty) return 0;
+  var lastSpreadItem = 0;
+  for (var i = 0; i < items.length; i++) {
+    final item = items[i];
+    if (item is ReaderSpreadPageItem) {
+      lastSpreadItem = i;
+      if (item.spread.globalIndices.contains(globalIndex)) {
+        return i;
+      }
+    }
+  }
+  return globalIndex <= 0 ? 0 : lastSpreadItem;
+}
+
+/// 查找指定章节的独立章末过渡页在翻页条目中的下标；未找到返回 -1。
+int pageItemIndexForChapterEnd(List<ReaderPageItem> items, String chapterUuid) {
+  for (var i = 0; i < items.length; i++) {
+    final item = items[i];
+    if (item is ReaderChapterEndPageItem && item.chapterUuid == chapterUuid) {
+      return i;
+    }
+  }
+  return -1;
+}

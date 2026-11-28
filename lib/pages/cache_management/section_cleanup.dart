@@ -71,6 +71,11 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
     _toggleSectionIdSelected(section.id);
   }
 
+  void _toggleSrModelSectionSelected(_SrModelCacheSection section) {
+    if (section.isEmpty) return;
+    _toggleSectionIdSelected(section.id);
+  }
+
   void _toggleSectionIdSelected(String id) {
     _setState(() {
       if (!_selectedSectionIds.add(id)) {
@@ -104,16 +109,25 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
         _selectedSectionIds.contains(section.id);
   }
 
+  bool get _srModelSelected {
+    final section = _srModelSection;
+    return section != null &&
+        !section.isEmpty &&
+        _selectedSectionIds.contains(section.id);
+  }
+
   Future<void> _deleteSelectedSections() async {
     final l10n = AppLocalizations.of(context)!;
     final sections = _selectedSections;
     final imageSections = _selectedImageCacheSections;
     final novelText = _novelTextSelected ? _novelTextSection : null;
     final font = _fontSelected ? _fontSection : null;
+    final srModels = _srModelSelected ? _srModelSection : null;
     if (sections.isEmpty &&
         imageSections.isEmpty &&
         novelText == null &&
-        font == null) {
+        font == null &&
+        srModels == null) {
       return;
     }
 
@@ -135,6 +149,11 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
         l10n.cacheFontDataTarget(
           font.fonts.length,
           _formatBytes(font.sizeBytes),
+        ),
+      if (srModels != null)
+        l10n.cacheSrModelDataTarget(
+          srModels.models.length,
+          _formatBytes(srModels.sizeBytes),
         ),
     ];
     final confirmed = await showDialog<bool>(
@@ -173,6 +192,11 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
         if (UserManager().theme.appFontFamily.isNotEmpty) {
           await UserManager().theme.setAppFontFamily(FontManager.defaultFontId);
         }
+      }
+      if (srModels != null) {
+        await ReaderSrModelManager.instance.deleteAllModels();
+        await UserManager().reader.setAiSrEnabled(false);
+        await UserManager().reader.setAiSrModelId('');
       }
       if (entries.any((entry) => entry.category == _CacheCategory.account)) {
         ApiClient().user.clearAuthState();
@@ -310,6 +334,47 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
       }
       if (mounted) {
         showToast(context, l10n.cacheFontClearedToast);
+      }
+      await _loadEntries();
+    } catch (e) {
+      if (mounted) {
+        showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);
+      }
+    }
+  }
+
+  Future<void> _deleteSrModelSection(_SrModelCacheSection section) async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.cacheClearSrModelTitle),
+        content: Text(
+          l10n.cacheClearSrModelContent(
+            section.models.length,
+            _formatBytes(section.sizeBytes),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.cancelButton),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l10n.deleteButton),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await ReaderSrModelManager.instance.deleteAllModels();
+      await UserManager().reader.setAiSrEnabled(false);
+      await UserManager().reader.setAiSrModelId('');
+      if (mounted) {
+        showToast(context, l10n.cacheSrModelClearedToast);
       }
       await _loadEntries();
     } catch (e) {

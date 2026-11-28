@@ -167,7 +167,7 @@ void main() {
     await expectLater(future, throwsA(isA<ReaderRestoreCancelledException>()));
   });
 
-  test('ReaderRestoreController evicts beyond 2 cached entries', () async {
+  test('ReaderRestoreController evicts beyond 3 cached entries', () async {
     final backend = _FakeRestoreBackend();
     final controller = ReaderRestoreController(
       backend: backend,
@@ -197,6 +197,11 @@ void main() {
       sourceImage: src,
       selection: sel,
     );
+    final o4 = await controller.restoreImage(
+      sourceKey: 'p4',
+      sourceImage: src,
+      selection: sel,
+    );
     // Caller's clone of p1 remains valid even after cache eviction!
     expect(o1.image.width, 8);
     expect(
@@ -208,17 +213,116 @@ void main() {
       ),
       isNull,
     );
-    final hit3 = controller.peekCached(
-      sourceKey: 'p3',
+    final hit4 = controller.peekCached(
+      sourceKey: 'p4',
       width: 8,
       height: 8,
       selection: sel,
     );
-    expect(hit3, isNotNull);
+    expect(hit4, isNotNull);
 
-    hit3!.image.dispose();
+    hit4!.image.dispose();
     o1.image.dispose();
     o2.image.dispose();
     o3.image.dispose();
+    o4.image.dispose();
   });
+
+  test(
+    'ReaderRestoreController supports 2x fast upscale, low-res skip, viewer lookup, and prefetch',
+    () async {
+      final backend = _Fake2xRestoreBackend();
+      final controller = ReaderRestoreController(
+        backend: backend,
+        packLoader: (_) async => Uint8List.fromList([1, 2, 3, 4]),
+      );
+      addTearDown(controller.dispose);
+
+      final lowRes = await _solidImage(16, 12, 80, 90, 100);
+      addTearDown(lowRes.dispose);
+
+      const sel2x = ReaderRestoreSelection(
+        mode: ReaderRestoreMode.off,
+        level: ReaderRestoreLevel.m,
+        fastUpscaleMode: ReaderFastUpscaleMode.artcnnDn,
+      );
+      expect(sel2x.isUpscale2x, isTrue);
+      expect(sel2x.scale, 2);
+      expect(sel2x.assetPath, endsWith('artcnn_c4f16_dn_x2.akv'));
+
+      final out = await controller.restoreImage(
+        sourceKey: 'low-1',
+        sourceImage: lowRes,
+        selection: sel2x,
+        onlyLowRes: true,
+      );
+      expect(out.image.width, 32);
+      expect(out.image.height, 24);
+      out.image.dispose();
+
+      final viewerImg = controller.peekCachedForViewer('low-1');
+      expect(viewerImg, isNotNull);
+      expect(viewerImg!.width, 32);
+      viewerImg.dispose();
+
+      // Prefetch warms cache for next page.
+      await controller.prefetchImage(
+        sourceKey: 'low-2',
+        sourceImage: lowRes,
+        selection: sel2x,
+        onlyLowRes: true,
+      );
+      final hit2 = controller.peekCached(
+        sourceKey: 'low-2',
+        width: 16,
+        height: 12,
+        selection: sel2x,
+      );
+      expect(hit2, isNotNull);
+      expect(hit2!.cacheHit, isTrue);
+      hit2.image.dispose();
+
+      // High-res image (short edge >= 1200) is skipped when onlyLowRes is true.
+      final hiRes = await _solidImage(1200, 1400, 50, 50, 50);
+      addTearDown(hiRes.dispose);
+      await expectLater(
+        controller.restoreImage(
+          sourceKey: 'hi-1',
+          sourceImage: hiRes,
+          selection: sel2x,
+          onlyLowRes: true,
+        ),
+        throwsA(
+          isA<ReaderRestoreUnavailableException>().having(
+            (e) => e.message,
+            'message',
+            'skipped_high_res',
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _Fake2xRestoreBackend extends _FakeRestoreBackend {
+  @override
+  Future<Uint8List> processRgba({
+    required int modelId,
+    required Uint8List packBytes,
+    required Uint8List srcRgba,
+    required int width,
+    required int height,
+    required int requestGeneration,
+  }) async {
+    callCount++;
+    final scale = modelId >= 100 ? 2 : 1;
+    final out = Uint8List(width * scale * height * scale * 4);
+    for (var i = 0; i < out.length; i += 4) {
+      out[i] = 123;
+      out[i + 1] = 124;
+      out[i + 2] = 125;
+      out[i + 3] = 255;
+    }
+    return out;
+  }
 }
