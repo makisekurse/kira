@@ -24,17 +24,19 @@
 
 ## 三、核心目标 1：无感超分缓存架构与全局多话超分队列
 
-### 现状痛点
-1. **缓存键与屏幕尺寸/路径强耦合**：现有 `ReaderSuperResController._cacheKey` 拼接了 `chapter.uuid:pageIndex:URL或本地路径 | ResizeImage 降采样后宽高 | modelId`，导致横竖屏切换、图床换线、在线看后离线下载全部失效重算，前后台离线任务与前台渲染也无法互通缓存。
-2. **命中缓存仍闪屏 + 主线程 PNG 编码掉帧**：`ReaderEnhancedImage` 总是先等原图解码、走防抖后再异步读盘二次换图，翻页必然出现「先糊 150ms 再突然变清」的跳变感；同时 `ReaderSrDiskCache.writeImage` 经 `ui.Image.toByteData(png)` 做 GPU readback 与主线程 PNG 软件压缩，既占空间（2–5 MB/页）又拖慢翻页帧率。
-3. **翻页与滚动互杀在途预热**：`upscaleImage` 每次无条件调用 `bumpGeneration()`，容易把后台已算到 80% 的下一页直接杀掉从头重算；条漫滚动模式下同屏多页更会互相打断。
-4. **双份纹理驻留与生命周期受限**：Flutter `ImageCache` 留原图的同时超分控制器又持有多张 RGBA8 `ui.Image`（最高 128 MiB），内存压力大；现有「预热本话」深藏画质面板底部且绑定 `ReaderPage` 生命周期，退回目录或锁屏即中断，重型 AI 模型（1–3 秒/页）难以覆盖离线多话场景。
+### 现状痛点（含实机复现必修项）
+1. **实机现象：画质增强难以在后台运行，且选了“预热/提前缓存”翻到已预热页仍要等很久才变清晰**（已从代码定位 4 处叠加根因，**下一阶段必须优先彻底修复**）：
+   - **① 预热进度“假完成”（静默吞掉取消/失败）**：`reader_image_pipeline.dart` 的 `_toggleChapterWarmup` 循环中无论 `prefetchImage` 实际是写入磁盘成功、因翻页触发 `bumpGeneration()` 被取消（`ReaderRestoreCancelledException` 被静默吞掉）、还是 `_resolvePageImageInfo` 超时返回 `null`，末尾都无条件执行 `done++`，导致 UI 提示「本话预热完成」但实际很多页根本未落盘，翻过去只能现场重算。
+   - **② 缓存键尺寸极易失配 + `forceDiskWarmup` 不进内存**：现行 `ReaderSuperResController._cacheKey` / `ReaderRestoreController` 拼接了 `chapter.uuid:pageIndex:URL或路径 | ResizeImage 降采样后宽高 | modelId`；预热路径（`_imageProviderForPage`）与在线渲染路径（`CachedNetworkImage`）或横竖屏/线路切换稍有差异即哈希 miss 触发重算；且 `forceDiskWarmup: true` 写完盘后直接 `dispose()` 不预热内存，翻到时必定重新读盘。
+   - **③ 就算命中磁盘也依然很慢、必闪屏**：`ReaderEnhancedImage` 的 `peekCached()` 只查内存不查磁盘，命中磁盘的页仍要等原图解码 → 强等 `restoreDebounce = 150ms` → 调 `upscaleImage()` → 在主 Isolate 读取 3–8 MB 无损 PNG 并解码上传 4K 纹理（中低端机仅读盘解 PNG 就要数百毫秒），同时 `ReaderSrDiskCache.writeImage` 经 `ui.Image.toByteData(png)` 做 GPU readback 与主线程 PNG 编码，进一步拖垮翻页帧率。
+   - **④ 缺乏 Android 前台保活 + 翻页/滚动互杀在途任务**：引擎与预热协程挂在 `ReaderPage` 生命周期内，无 `flutter_foreground_task` 前台服务，切后台/锁屏很快被系统冻结或释放 Vulkan 上下文；前台 `upscaleImage()` 每次无条件调 `bumpGeneration()`，直接杀掉后台已算到 80% 的下一页，条漫滚动模式下同屏多页也会互相打断。
+2. **双份纹理驻留与入口过深**：Flutter `ImageCache` 留原图的同时超分控制器又持有多张 RGBA8 `ui.Image`（最高 128 MiB），内存压力大；旧「预热本话」深藏画质面板底部，无法跨话管理。
 
 ### 目标架构设计（以「舒适流畅阅读」为核心）
 
 #### 1. 统一结构化 WebP 持久化缓存（原图永只读，放弃覆盖原图）
 - **逻辑页路径彻底解耦**：存入应用持久化目录 `<app_support>/sr_cache/<comicPathWord>/<chapterUuid>/<profileId>/<pageIndex>.webp`（`profileId` 如 `ncnn_realcugan_pro_2x` / `vk_artcnn_dn_2x`），逻辑键 `(comicPathWord, chapterUuid, pageIndex, profileId)` 完全脱离屏幕分辨率、横竖屏、图床域名及在线/离线来源，在线与离线共享同一份缓存。
-- **不覆盖 `DownloadManager` 离线原图**：离线原图保持只读不可变，随时支持「长按对比原图」与切换模型重算，不破坏离线校验与目录迁移；改用 WebP 后单页仅约 **300–700 KB**（一话 20 页约 8–14 MB），空间可控，无需冒破坏原图的风险。
+- **不覆盖 `DownloadManager` 离线原图**：离线原图保持只读不可变，随时支持「长按对比原图」与切换模型重算，不破坏离线校验与目录迁移；改用 WebP 后单页仅约 **300–700 KB**（一话 20 页约 8–14 MB），空间可控且解码速度比大体积 PNG 快数倍，无需冒破坏原图的风险。
 - **输入输出全链路脱离 UI 线程**：
   - 引擎直接读取磁盘原图文件字节（已下载章节读本地文件，在线章节读 `readerImageCache` 落盘文件，缺失时由调度器先拉取原图到 `readerImageCache`），在 Worker/原生侧解码并做安全输入像素上限控制，绕开前台 `ResizeImage` 降采样和 `ui.Image.toByteData()`；
   - 推理得到 `dstRgba` 后在后台经 Android 原生 `Bitmap.compress(WEBP_LOSSY, q=90–92)`（或 JPEG q=92）原子落盘（临时文件写入后 rename），零新增 Dart 依赖、彻底消除 GPU readback 与主线程编码卡顿。
@@ -42,15 +44,18 @@
 
 #### 2. 命中即首帧直出（零闪烁 + 省一半内存）
 - 进入章节时一次性扫描该章当前 `profileId` 目录，建立毫秒级内存索引 `Set<int>`（已超分页集合），后台算完新页落盘后实时增量更新该索引。
-- **已命中超分缓存**：直接把 `FileImage(srCacheFile)` 作为首帧 `ImageProvider` 交给阅读器渲染，并沿用 `precacheImage` 预解码前后 1–2 页——翻页瞬间即高清成品（0ms 防抖、彻底消灭「先糊后清」闪烁），且内存仅驻留这一份纹理，不再同时持有原图 + 超分图双份 RGBA；用户触发「长按对比原图」时再临时切回原图 Provider。
+- **已命中超分缓存**：直接把 `FileImage(srCacheFile)` 作为首帧 `ImageProvider` 交给阅读器渲染，并沿用 `precacheImage` 预解码前后 1–2 页——翻页瞬间即高清成品（0ms 防抖、彻底消灭「先糊后清」闪烁与 PNG 读盘卡顿），且内存仅驻留这一份纹理，不再同时持有原图 + 超分图双份 RGBA；用户触发「长按对比原图」时再临时切回原图 Provider。
 - **未命中超分缓存**：先正常显示原图并投递到全局调度器，后台算完落盘后以约 `120 ms` 柔和淡入（crossfade）切换至高清图，避免生硬跳变。
+- **真实可观测诊断（禁止“假预热完成”）**：
+  - 预热/离线超分任务进度**必须按真实落盘结果计数**（明确区分「实际新算落盘 / 已命中跳过 / 高清原图跳过 / 失败或取消」），绝不允许把取消或失败的页计入已完成；
+  - 画质状态栏或调试日志明确区分显示**「缓存直出（0ms / 磁盘 WebP 命中）」vs「现场推理（耗时 XXX ms）」**，真机一眼即可定位究竟是未命中缓存重算、还是磁盘加载慢。
 
 #### 3. 全局单例「三档优先级 + 在途复用」单通道调度器
 - 新建全局单例服务（如 `lib/utils/sr_queue_manager.dart`，参考 `DownloadManager` 模式），统一托管 L2/L3 推理引擎与在线/离线任务，彻底脱离 `ReaderPage` 生命周期，单通道串行推理解除 GPU 并发争抢与 OOM 风险。
 - **三档优先级**：
   - **P0（最高优）**：当前视口中心未命中的正在观看页；
   - **P1（自动无缝预热）**：当前页后继 `+1 / +2 / +3` 页（接近章尾时自动跨章预热下一话前几页），利用人类每页 4–8 秒阅读间隙滚雪球算完后继页；
-  - **P2（主动后台批量队列）**：用户手动触发的多话离线/顺延超分任务，支持 `queued / running / paused / completed / failed`、逐页断点续算与 `flutter_foreground_task` Android 前台通知栏保活（展示 `正在超分《漫画名》第 3/10 话 · 12/24 页` 及暂停/停止按钮，锁屏与切后台不断算）。
+  - **P2（主动后台批量队列）**：用户手动触发的多话离线/顺延超分任务，支持 `queued / running / paused / completed / failed`、逐页断点续算与 `flutter_foreground_task` Android 前台通知栏保活（展示 `正在超分《漫画名》第 3/10 话 · 12/24 页` 及暂停/停止按钮，并验证锁屏/切后台时 Android 不冻结推理进程）。
 - **核心防打断与礼让规则**：
   - **在途去重复用（In-flight Dedup）**：翻到第 N+1 页时若后台已在计算该页，前台直接 `await` 复用在途任务结果，**严禁再一刀切调用 `bumpGeneration()` 杀掉重算**；仅当用户快速连翻跳离当前在算页并停稳约 `200 ms` 后，才取消远离视口的旧 P0/P1 任务切向新停靠页；
   - **条漫滚动单序推进**：滚动模式按「当前视口中心页 → 向下顺延」有序入队，杜绝同屏多页互相打断；
@@ -126,10 +131,13 @@
 ## 七、关键踩坑备忘
 
 1. **`ncnn` SDK 版本锁定 `20250916`**：该版本由 `android-ndk-r28c` 构建，与 Flutter `3.44.2` 默认 NDK `28.2.13676358` ABI 精确匹配；`20260113+` 改用 NDK r29/r30（Clang 20/21 `libc++`），静态链接会报 `undefined symbol: std::__ndk1::__hash_memory`。升级 Flutter NDK 之前不要随意上调 `scripts/fetch_ncnn_sdk.py` 中的 `NCNN_VERSION`。
-2. **原生崩溃红线**：
+2. **原生崩溃红线（含实机偶发闪退必修排查）**：
+   - **实机复现：翻一页漫画后在超分加载过程中仍存在小概率闪退**，下一阶段须结合真机 `adb logcat` / 崩溃栈重点排查并根治：
+     - `ReaderSuperResController._putCache` / `clearCache` 与 `ReaderRestoreController` 淘汰缓存时同步 `dispose()` `ui.Image`，以及翻页打断（`bumpGeneration()`）期间 `toByteData()` / `decodeImageFromPixels()` / `RawImage` 帧绘制之间的竞态（改用「Worker 磁盘读原图 → 原生编码 WebP → 命中走 `FileImage`」架构后应彻底消灭 UI 线程 `ui.Image` 拷贝/手动 LRU 生命周期抖动）；
+     - 同步复查 `kira_ncnn_sr.cpp` 与 `kira_restore_engine.cpp` 在翻页触发 `generation` 取消时的 Vulkan fence/command buffer 同步释放，确保取消退出前 GPU 提交已完全等待结束，杜绝驱动层段错误。
    - `kira_ncnn_sr.cpp` 中 `ncnn::create_gpu_instance()` 必须进程级单次初始化，不可反复 `destroy_gpu_instance()` 再重建（Android Vulkan / glslang 二次初始化会段错误）；
    - 严禁在后台原生 FFI/OpenMP/Vulkan 可能仍在执行时对 Worker Isolate 调用 `Isolate.kill(priority: Isolate.immediate)`；
-   - `ui.Image` 传给异步 `toByteData()` 前必须 `.clone()` 并配对 `dispose()`；替换或释放渲染中的 `ui.Image` 必须延后到 `addPostFrameCallback` 帧尾，防止 Impeller 绘制已释放纹理。
+   - 任何仍经由 UI 线程操作的 `ui.Image` 在传给异步 `toByteData()` 前必须 `.clone()` 并配对 `dispose()`；替换或释放渲染中的 `ui.Image` 必须延后到 `addPostFrameCallback` 帧尾，防止 Impeller 绘制已释放纹理。
 3. **备份与版本号注意事项**：
    - 新增可备份 `ReaderSettings` 偏好时，务必在 `lib/backup/backup_category.dart` 对应类型集合（`_boolKeys` / `_intKeys` / `_doubleKeys` / `_stringKeys`）中准确登记，并跑 `test/backup/reader_layout_quality_backup_test.dart` 验证；
    - 浅克隆环境切勿用 `git rev-list --count HEAD` 生成 `versionCode`，必须基于 `pubspec.yaml` 既有 `+NNN` 严格单调递增（下一版本应 `>= +670`）；
