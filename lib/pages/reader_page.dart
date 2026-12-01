@@ -222,10 +222,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   void _recordFlingBrakeScroll(ScrollNotification notification) {
-    if (notification case ScrollUpdateNotification(
-      :final scrollDelta,
-      :final dragDetails,
-    ) when (scrollDelta ?? 0) != 0) {
+    if (notification
+        case ScrollUpdateNotification(:final scrollDelta, :final dragDetails)
+        when (scrollDelta ?? 0) != 0) {
       _flingBrakeGuard.recordScroll(
         isDrag: dragDetails != null,
         at: DateTime.now(),
@@ -1037,6 +1036,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 },
                 onSrProtectDownloadedCacheChanged: (value) async {
                   await _user.reader.setSrProtectDownloadedCache(value);
+                  if (mounted) setState(() {});
+                },
+                onSrPersistVulkanCacheChanged: (value) async {
+                  await _user.reader.setSrPersistVulkanCache(value);
                   if (mounted) setState(() {});
                 },
                 currentChapterCachedPages: _currentChapterSrCachedCount,

@@ -601,6 +601,8 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     inventory: _srDiskInventory,
                     downloadedChapterScopes: _downloadedChapterScopes,
                     limitMb: UserManager().reader.srCacheLimitMb,
+                    persistVulkanCache:
+                        UserManager().reader.srPersistVulkanCache,
                     maxEntriesHeight: maxSrEntriesHeight,
                     expanded: _srSectionExpanded,
                     expandedComicPaths: _expandedSrComicPaths,
@@ -614,6 +616,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     onToggleComicExpanded: _toggleSrComicExpanded,
                     onToggleChapterExpanded: _toggleSrChapterExpanded,
                     onLimitChanged: _updateSrDiskLimitMb,
+                    onPersistVulkanCacheChanged: _updateSrPersistVulkanCache,
                     onClearAll: _clearAllSrDiskCache,
                     onDeleteComic: _deleteSrComic,
                     onDeleteChapter: _deleteSrChapter,
@@ -708,9 +711,8 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
-                      color: AppStatusColors.warning(
-                        cs,
-                      ).withValues(alpha: 0.12),
+                      color: AppStatusColors.warning(cs)
+                          .withValues(alpha: 0.12),
                       borderRadius: AppRadius.mdR,
                     ),
                     child: Row(

@@ -38,6 +38,7 @@ class ReaderQualityPanel extends StatelessWidget {
   final ValueChanged<SrCacheFormat>? onSrCacheFormatChanged;
   final ValueChanged<bool>? onSrReuseAnyProfileChanged;
   final ValueChanged<bool>? onSrProtectDownloadedCacheChanged;
+  final ValueChanged<bool>? onSrPersistVulkanCacheChanged;
   final VoidCallback? onOpenDiagnostics;
   final int currentChapterCachedPages;
   final int currentChapterTotalPages;
@@ -72,6 +73,7 @@ class ReaderQualityPanel extends StatelessWidget {
     this.onSrCacheFormatChanged,
     this.onSrReuseAnyProfileChanged,
     this.onSrProtectDownloadedCacheChanged,
+    this.onSrPersistVulkanCacheChanged,
     this.onOpenDiagnostics,
     this.currentChapterCachedPages = 0,
     this.currentChapterTotalPages = 0,
@@ -834,6 +836,7 @@ class ReaderQualityPanel extends StatelessWidget {
                         onSrCacheFormatChanged != null ||
                         onSrReuseAnyProfileChanged != null ||
                         onSrProtectDownloadedCacheChanged != null ||
+                        onSrPersistVulkanCacheChanged != null ||
                         onOpenDiagnostics != null) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Material(
@@ -948,6 +951,20 @@ class ReaderQualityPanel extends StatelessWidget {
                                   subtitle: const Text('自动清理缓存上限时跳过已离线或导入的章节'),
                                   value: settings.srProtectDownloadedCache,
                                   onChanged: onSrProtectDownloadedCacheChanged,
+                                ),
+                              if (onSrPersistVulkanCacheChanged != null)
+                                SwitchListTile(
+                                  key: const ValueKey(
+                                    'reader-sr-persist-vulkan-switch',
+                                  ),
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: const Text('Vulkan 离线增强写入持久缓存'),
+                                  subtitle: const Text(
+                                    '关闭时仅 AI 精修落盘，Vulkan 增强阅后即删',
+                                  ),
+                                  value: settings.srPersistVulkanCache,
+                                  onChanged: onSrPersistVulkanCacheChanged,
                                 ),
                               const SizedBox(height: AppSpacing.xs),
                               Align(

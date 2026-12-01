@@ -114,6 +114,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
   void initState() {
     super.initState();
     widget.srQueue?.diskCache.addListener(_onDiskCacheChanged);
+    widget.srQueue?.ephemeralRevision.addListener(_onDiskCacheChanged);
     _sharpenProgram = ReaderSharpenProgram.cached;
     if (_srWanted) {
       _syncSrState(initialSync: true);
@@ -129,6 +130,11 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     if (oldWidget.srQueue?.diskCache != widget.srQueue?.diskCache) {
       oldWidget.srQueue?.diskCache.removeListener(_onDiskCacheChanged);
       widget.srQueue?.diskCache.addListener(_onDiskCacheChanged);
+    }
+    if (oldWidget.srQueue?.ephemeralRevision !=
+        widget.srQueue?.ephemeralRevision) {
+      oldWidget.srQueue?.ephemeralRevision.removeListener(_onDiskCacheChanged);
+      widget.srQueue?.ephemeralRevision.addListener(_onDiskCacheChanged);
     }
 
     if (_sharpenWanted &&
@@ -178,6 +184,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
   void dispose() {
     _requestToken++;
     widget.srQueue?.diskCache.removeListener(_onDiskCacheChanged);
+    widget.srQueue?.ephemeralRevision.removeListener(_onDiskCacheChanged);
     _unsubscribeSharpenStream();
     super.dispose();
   }
@@ -247,6 +254,9 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     }
     if (hit != null && _srFile?.path != hit.path) {
       final token = ++_requestToken;
+      final hitLabel = widget.srQueue!.isEphemeralFile(hit)
+          ? '临时预热直出'
+          : '磁盘缓存直出';
       _promoteSrFile(
         hit,
         token,
@@ -254,10 +264,10 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
           if (widget.active) {
             _reportStatus(
               spec.profile,
-              const ReaderRestoreStatus(
+              ReaderRestoreStatus(
                 ReaderRestoreStage.ready,
                 cacheHit: true,
-                detail: '磁盘缓存直出',
+                detail: hitLabel,
               ),
             );
             _notifyEnhancedReady();
@@ -280,6 +290,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     );
     if (hit != null) {
       final token = ++_requestToken;
+      final hitLabel = queue.isEphemeralFile(hit) ? '临时预热直出' : '磁盘缓存直出';
       if (initialSync) {
         // 首次挂载已命中缓存：直接走 SR provider（initState 时 MediaQuery 尚不可用，由 build 兜底）。
         _srFile = hit;
@@ -287,10 +298,10 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
         if (widget.active) {
           _reportStatus(
             spec.profile,
-            const ReaderRestoreStatus(
+            ReaderRestoreStatus(
               ReaderRestoreStage.ready,
               cacheHit: true,
-              detail: '磁盘缓存直出',
+              detail: hitLabel,
             ),
           );
           _notifyEnhancedReady();
@@ -303,10 +314,10 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
             if (widget.active) {
               _reportStatus(
                 spec.profile,
-                const ReaderRestoreStatus(
+                ReaderRestoreStatus(
                   ReaderRestoreStage.ready,
                   cacheHit: true,
-                  detail: '磁盘缓存直出',
+                  detail: hitLabel,
                 ),
               );
               _notifyEnhancedReady();

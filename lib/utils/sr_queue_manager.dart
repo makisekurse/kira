@@ -31,8 +31,10 @@ export 'sr_disk_cache.dart' show SrChapterCacheInfo;
 part 'sr_queue_batch.dart';
 
 typedef SrSourceFileResolver = Future<File?> Function(SrPageSpec spec);
-typedef SrChapterDetailResolver =
-    Future<ChapterDetail?> Function(String comicPathWord, String chapterUuid);
+typedef SrChapterDetailResolver = Future<ChapterDetail?> Function(
+  String comicPathWord,
+  String chapterUuid,
+);
 typedef SrModelResolver = Future<InstalledSrModel?> Function(String modelId);
 typedef SrBatteryReader = Future<({int level, bool charging})> Function();
 
@@ -149,6 +151,8 @@ class SrQueueManager extends ChangeNotifier {
   static const String _keyQueueState = 'sr_queue_state_v1';
   static const int _queueStateVersion = 1;
   static const String _workDirName = 'kira_sr_work';
+  static const String _ephemeralDirName = 'ephemeral';
+  static const int _maxEphemeralPages = 8;
   static const int _maxConcurrentEncodes = 1;
 
   final SrDiskCache diskCache;
@@ -178,6 +182,11 @@ class SrQueueManager extends ChangeNotifier {
   final Set<Future<void>> _pendingEncodeFutures = {};
   final Map<String, Future<void>> _pendingEncodesByPageKey = {};
   final Set<String> _encodingPageKeys = {};
+
+  // 非 AI（Vulkan）阅后即删临时会话缓存：仅在当前阅读会话滑动保留最近数页，退页/切章即删。
+  final Map<String, File> _ephemeralFiles = <String, File>{};
+  final ValueNotifier<int> ephemeralRevision = ValueNotifier<int>(0);
+  int _ephemeralGeneration = 0;
 
   bool _initialized = false;
   Future<void>? _initFuture;
@@ -307,25 +316,142 @@ class SrQueueManager extends ChangeNotifier {
     }
   }
 
-  /// 标记当前阅读器正在阅读的章节范围，LRU 淘汰时绝对保护不删。
+  /// 该页是否应写入持久化 `SrDiskCache`（AI 精修与 P2 后台批处理始终落盘；
+  /// Vulkan 前台/预热默认阅后即删，仅在用户开启 `srPersistVulkanCache` 时落盘）。
+  bool _shouldPersistToDisk(SrPageSpec spec, SrPriority priority) {
+    if (spec.profile.isAiNcnn || priority == SrPriority.p2Batch) return true;
+    return _readerSettings.srPersistVulkanCache;
+  }
+
+  static String _ephemeralKey(
+    String comicPathWord,
+    String chapterUuid,
+    String profileId,
+    int pageIndex,
+  ) => '$comicPathWord|$chapterUuid|$profileId|$pageIndex';
+
+  bool isEphemeralFile(File file) =>
+      _ephemeralFiles.values.any((f) => f.path == file.path);
+
+  File? _peekEphemeralFileSync(
+    String comicPathWord,
+    String chapterUuid,
+    String profileId,
+    int pageIndex,
+  ) {
+    final key = _ephemeralKey(comicPathWord, chapterUuid, profileId, pageIndex);
+    final file = _ephemeralFiles[key];
+    if (file == null) return null;
+    if (!file.existsSync()) {
+      _ephemeralFiles.remove(key);
+      return null;
+    }
+    return file;
+  }
+
+  static void _evictEphemeralImage(File file) {
+    try {
+      PaintingBinding.instance.imageCache.evict(FileImage(file));
+    } catch (_) {}
+  }
+
+  void _storeEphemeralFile(SrPageSpec spec, File file) {
+    final key = spec.pageKey;
+    final existing = _ephemeralFiles.remove(key);
+    if (existing != null && existing.path != file.path) {
+      _evictEphemeralImage(existing);
+      _tryDeleteQuietly(existing.path);
+    }
+    _ephemeralFiles[key] = file;
+    while (_ephemeralFiles.length > _maxEphemeralPages) {
+      final oldestKey = _ephemeralFiles.keys.first;
+      final oldest = _ephemeralFiles.remove(oldestKey);
+      if (oldest != null) {
+        _evictEphemeralImage(oldest);
+        _tryDeleteQuietly(oldest.path);
+      }
+    }
+    if (!_disposed) {
+      ephemeralRevision.value++;
+    }
+  }
+
+  /// 立即清空并删除所有非 AI（Vulkan）临时会话增强文件（阅后即删）。
+  void clearEphemeralCache() {
+    _ephemeralGeneration++;
+    final hadEntries = _ephemeralFiles.isNotEmpty;
+    if (hadEntries) {
+      final files = List<File>.of(_ephemeralFiles.values);
+      _ephemeralFiles.clear();
+      for (final file in files) {
+        _evictEphemeralImage(file);
+        _tryDeleteQuietly(file.path);
+      }
+      if (!_disposed) {
+        ephemeralRevision.value++;
+      }
+    }
+    unawaited(_sweepEphemeralDir());
+  }
+
+  void _pruneEphemeralOutsideActiveChapters() {
+    if (_ephemeralFiles.isEmpty) return;
+    if (_activeReadingChapterScopes.isEmpty) {
+      clearEphemeralCache();
+      return;
+    }
+    final staleKeys = <String>[];
+    for (final key in _ephemeralFiles.keys) {
+      final parts = key.split('|');
+      if (parts.length < 2) {
+        staleKeys.add(key);
+        continue;
+      }
+      final scope = SrDiskCache.chapterScopeKey(parts[0], parts[1]);
+      if (!_activeReadingChapterScopes.contains(scope)) {
+        staleKeys.add(key);
+      }
+    }
+    if (staleKeys.isEmpty) return;
+    for (final key in staleKeys) {
+      final file = _ephemeralFiles.remove(key);
+      if (file != null) {
+        _evictEphemeralImage(file);
+        _tryDeleteQuietly(file.path);
+      }
+    }
+    if (!_disposed) {
+      ephemeralRevision.value++;
+    }
+  }
+
+  /// 标记当前阅读器正在阅读的章节范围，LRU 淘汰时绝对保护不删，并即时回收已离开章节的临时 Vulkan 文件。
   void setActiveReadingChapters(Iterable<String> chapterScopeKeys) {
     _activeReadingChapterScopes
       ..clear()
       ..addAll(chapterScopeKeys);
+    _pruneEphemeralOutsideActiveChapters();
   }
 
-  /// 同步检查该页是否已在磁盘缓存命中（0ms 首帧直出入口）。
+  /// 同步检查该页是否已在临时会话或磁盘缓存命中（0ms 首帧直出入口）。
   File? peekCachedPageSync(
     String comicPathWord,
     String chapterUuid,
     String profileId,
     int pageIndex,
-  ) => diskCache.peekCachedFileSync(
-    comicPathWord,
-    chapterUuid,
-    profileId,
-    pageIndex,
-  );
+  ) =>
+      _peekEphemeralFileSync(
+        comicPathWord,
+        chapterUuid,
+        profileId,
+        pageIndex,
+      ) ??
+      diskCache.peekCachedFileSync(
+        comicPathWord,
+        chapterUuid,
+        profileId,
+        pageIndex,
+      );
 
   /// 同步按优先级查找该页最佳可用超分缓存（支持跨模型直出，如平板导入的高清缓存直接供手机零重算展示）。
   ({File file, String profileId, bool reusedOtherProfile})?
@@ -334,13 +460,30 @@ class SrQueueManager extends ChangeNotifier {
     String chapterUuid,
     int pageIndex, {
     String? preferredProfileId,
-  }) => diskCache.peekBestCachedPageSync(
-    comicPathWord,
-    chapterUuid,
-    pageIndex,
-    preferredProfileId: preferredProfileId,
-    allowCrossProfile: _readerSettings.srReuseAnyProfile,
-  );
+  }) {
+    if (preferredProfileId != null && preferredProfileId.isNotEmpty) {
+      final ephemeral = _peekEphemeralFileSync(
+        comicPathWord,
+        chapterUuid,
+        preferredProfileId,
+        pageIndex,
+      );
+      if (ephemeral != null) {
+        return (
+          file: ephemeral,
+          profileId: preferredProfileId,
+          reusedOtherProfile: false,
+        );
+      }
+    }
+    return diskCache.peekBestCachedPageSync(
+      comicPathWord,
+      chapterUuid,
+      pageIndex,
+      preferredProfileId: preferredProfileId,
+      allowCrossProfile: _readerSettings.srReuseAnyProfile,
+    );
+  }
 
   /// P0：前台当前观看页请求。
   Future<SrPageResult> requestForegroundPage(SrPageSpec spec) async {
@@ -483,7 +626,7 @@ class SrQueueManager extends ChangeNotifier {
     _schedulePump();
   }
 
-  /// 退出阅读器或关闭画质增强时清空前台 P0/P1 队列，不影响后台 P2 任务。
+  /// 退出阅读器或关闭画质增强时清空前台 P0/P1 队列并即刻删除非持久 Vulkan 临时缓存，不影响后台 P2 任务。
   void clearForegroundQueue({bool interruptInFlightForeground = true}) {
     _settleCancelTimer?.cancel();
     _settleCancelTimer = null;
@@ -508,6 +651,7 @@ class SrQueueManager extends ChangeNotifier {
             _inFlightPriority == SrPriority.p1Prefetch)) {
       _bumpGeneration();
     }
+    clearEphemeralCache();
   }
 
   void _handleForegroundPreemption(String targetPageKey) {
@@ -611,12 +755,19 @@ class SrQueueManager extends ChangeNotifier {
   void _schedulePreDecode(SrPageSpec nextSpec) {
     if (_disposed || _cacheLockDepth > 0) return;
     if (_preDecodedInputs.containsKey(nextSpec.pageKey)) return;
-    if (diskCache.hasCachedPageSync(
-      nextSpec.comicPathWord,
-      nextSpec.chapterUuid,
-      nextSpec.profile.id,
-      nextSpec.pageIndex,
-    )) {
+    if (_peekEphemeralFileSync(
+              nextSpec.comicPathWord,
+              nextSpec.chapterUuid,
+              nextSpec.profile.id,
+              nextSpec.pageIndex,
+            ) !=
+            null ||
+        diskCache.hasCachedPageSync(
+          nextSpec.comicPathWord,
+          nextSpec.chapterUuid,
+          nextSpec.profile.id,
+          nextSpec.pageIndex,
+        )) {
       return;
     }
     // 保持最多 1 份预解码在途，避免临时 raw 文件占满磁盘。
@@ -682,6 +833,20 @@ class SrQueueManager extends ChangeNotifier {
     bool asyncEncode = false,
     void Function(bool ok, String? error)? onAsyncEncodeDone,
   }) async {
+    final ephemeralHit = _peekEphemeralFileSync(
+      spec.comicPathWord,
+      spec.chapterUuid,
+      spec.profile.id,
+      spec.pageIndex,
+    );
+    if (ephemeralHit != null && await ephemeralHit.exists()) {
+      return SrPageResult(
+        status: SrPageOutcomeStatus.cacheHit,
+        file: ephemeralHit,
+        backendName: spec.profile.isAiNcnn ? activeAiBackendName : null,
+      );
+    }
+
     final existingFile = diskCache.peekCachedFileSync(
       spec.comicPathWord,
       spec.chapterUuid,
@@ -696,51 +861,63 @@ class SrQueueManager extends ChangeNotifier {
       );
     }
 
+    final persistToDisk = _shouldPersistToDisk(spec, priority);
     final cacheFormat = _readerSettings.srCacheFormat;
-    final targetPath = await diskCache.resolvePageFilePath(
-      spec.comicPathWord,
-      spec.chapterUuid,
-      spec.profile.id,
-      spec.pageIndex,
-      extension: cacheFormat.defaultExtension,
-    );
-    if (targetPath == null) {
-      return const SrPageResult(
-        status: SrPageOutcomeStatus.failed,
-        error: '无法定位超分缓存目录',
-      );
-    }
-
-    // 兼容检查 .jpg 与 .webp 磁盘已有文件，避免重复算图。
-    for (final ext in <String>[cacheFormat.defaultExtension, 'webp', 'jpg']) {
-      final candidatePath = diskCache.pageFilePathSync(
+    late final String targetPath;
+    if (persistToDisk) {
+      final resolved = await diskCache.resolvePageFilePath(
         spec.comicPathWord,
         spec.chapterUuid,
         spec.profile.id,
         spec.pageIndex,
-        extension: ext,
+        extension: cacheFormat.defaultExtension,
       );
-      if (candidatePath == null) continue;
-      final candidateFile = File(candidatePath);
-      if (await candidateFile.exists() && await candidateFile.length() > 0) {
-        await diskCache.markPageCached(
-          comicPathWord: spec.comicPathWord,
-          comicName: spec.comicName,
-          chapterUuid: spec.chapterUuid,
-          chapterName: spec.chapterName,
-          totalPages: spec.totalPages,
-          profile: spec.profile,
-          pageIndex: spec.pageIndex,
-          actualFilePath: candidatePath,
-          limitMb: _readerSettings.srCacheLimitMb,
-          protectedChapterKeys: _protectedChapterScopes,
-        );
-        return SrPageResult(
-          status: SrPageOutcomeStatus.cacheHit,
-          file: candidateFile,
-          backendName: spec.profile.isAiNcnn ? activeAiBackendName : null,
+      if (resolved == null) {
+        return const SrPageResult(
+          status: SrPageOutcomeStatus.failed,
+          error: '无法定位超分缓存目录',
         );
       }
+      targetPath = resolved;
+
+      // 兼容检查 .jpg 与 .webp 磁盘已有文件，避免重复算图。
+      for (final ext in <String>[cacheFormat.defaultExtension, 'webp', 'jpg']) {
+        final candidatePath = diskCache.pageFilePathSync(
+          spec.comicPathWord,
+          spec.chapterUuid,
+          spec.profile.id,
+          spec.pageIndex,
+          extension: ext,
+        );
+        if (candidatePath == null) continue;
+        final candidateFile = File(candidatePath);
+        if (await candidateFile.exists() && await candidateFile.length() > 0) {
+          await diskCache.markPageCached(
+            comicPathWord: spec.comicPathWord,
+            comicName: spec.comicName,
+            chapterUuid: spec.chapterUuid,
+            chapterName: spec.chapterName,
+            totalPages: spec.totalPages,
+            profile: spec.profile,
+            pageIndex: spec.pageIndex,
+            actualFilePath: candidatePath,
+            limitMb: _readerSettings.srCacheLimitMb,
+            protectedChapterKeys: _protectedChapterScopes,
+          );
+          return SrPageResult(
+            status: SrPageOutcomeStatus.cacheHit,
+            file: candidateFile,
+            backendName: spec.profile.isAiNcnn ? activeAiBackendName : null,
+          );
+        }
+      }
+    } else {
+      final ephemeralDir = await _resolveEphemeralDir();
+      final ephSeq = ++_workSeq;
+      targetPath = p.join(
+        ephemeralDir.path,
+        'eph_${ephSeq}_${spec.pageIndex}.${cacheFormat.defaultExtension}',
+      );
     }
 
     final jobCompleter = Completer<SrPageResult>();
@@ -752,6 +929,7 @@ class SrQueueManager extends ChangeNotifier {
     _inFlightDone = doneCompleter;
 
     final reqGen = _generation;
+    final ephGen = _ephemeralGeneration;
     _restoreBackend.notifyGenerationChanged(reqGen);
     _superResBackend.notifyGenerationChanged(reqGen);
 
@@ -831,6 +1009,8 @@ class SrQueueManager extends ChangeNotifier {
             rawInPath: rawInPath,
             rawOutPath: rawOutPath,
             targetPath: targetPath,
+            persistToDisk: persistToDisk,
+            ephemeralGen: ephGen,
             cacheFormat: cacheFormat,
             srcWidth: decode.width,
             srcHeight: decode.height,
@@ -900,6 +1080,8 @@ class SrQueueManager extends ChangeNotifier {
     required String rawInPath,
     required String rawOutPath,
     required String targetPath,
+    required bool persistToDisk,
+    required int ephemeralGen,
     required SrCacheFormat cacheFormat,
     required int srcWidth,
     required int srcHeight,
@@ -1142,19 +1324,29 @@ class SrQueueManager extends ChangeNotifier {
         );
       }
       final writtenPath = encode.outputPath ?? targetPath;
-      if (!_disposed && _cacheLockDepth == 0) {
-        await diskCache.markPageCached(
-          comicPathWord: spec.comicPathWord,
-          comicName: spec.comicName,
-          chapterUuid: spec.chapterUuid,
-          chapterName: spec.chapterName,
-          totalPages: spec.totalPages,
-          profile: spec.profile,
-          pageIndex: spec.pageIndex,
-          actualFilePath: writtenPath,
-          limitMb: _readerSettings.srCacheLimitMb,
-          protectedChapterKeys: _protectedChapterScopes,
-        );
+      if (persistToDisk) {
+        if (!_disposed && _cacheLockDepth == 0) {
+          await diskCache.markPageCached(
+            comicPathWord: spec.comicPathWord,
+            comicName: spec.comicName,
+            chapterUuid: spec.chapterUuid,
+            chapterName: spec.chapterName,
+            totalPages: spec.totalPages,
+            profile: spec.profile,
+            pageIndex: spec.pageIndex,
+            actualFilePath: writtenPath,
+            limitMb: _readerSettings.srCacheLimitMb,
+            protectedChapterKeys: _protectedChapterScopes,
+          );
+        }
+      } else {
+        if (!_disposed &&
+            _cacheLockDepth == 0 &&
+            ephemeralGen == _ephemeralGeneration) {
+          _storeEphemeralFile(spec, File(writtenPath));
+        } else {
+          _tryDeleteQuietly(writtenPath);
+        }
       }
       SrDiagnostics.instance.recordPage(
         SrPageTimingRecord(
@@ -1275,16 +1467,36 @@ class SrQueueManager extends ChangeNotifier {
     return dir;
   }
 
+  Future<Directory> _resolveEphemeralDir() async {
+    final workDir = await _resolveWorkDir();
+    final dir = Directory(p.join(workDir.path, _ephemeralDirName));
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<void> _sweepEphemeralDir() async {
+    try {
+      final workDir = await _resolveWorkDir();
+      final dir = Directory(p.join(workDir.path, _ephemeralDirName));
+      if (!await dir.exists()) return;
+      await for (final entity in dir.list(followLinks: false)) {
+        try {
+          await entity.delete(recursive: true);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
   Future<void> _sweepOrphanWorkFiles() async {
     try {
       final dir = await _resolveWorkDir();
       if (!await dir.exists()) return;
       await for (final entity in dir.list(followLinks: false)) {
-        if (entity is File) {
-          try {
-            await entity.delete();
-          } catch (_) {}
-        }
+        try {
+          await entity.delete(recursive: true);
+        } catch (_) {}
       }
     } catch (_) {}
   }
@@ -1412,6 +1624,8 @@ class SrQueueManager extends ChangeNotifier {
     _bumpGeneration();
     await _discardUnusedPreDecodes();
     await _drainPendingEncodes();
+    clearEphemeralCache();
+    ephemeralRevision.dispose();
     await _restoreBackend.dispose();
     await _superResBackend.dispose();
     super.dispose();

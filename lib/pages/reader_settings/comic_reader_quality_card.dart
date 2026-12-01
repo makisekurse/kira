@@ -364,6 +364,13 @@ class _ComicReaderQualityCardState extends State<_ComicReaderQualityCard> {
           const SizedBox(height: AppSpacing.xs),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            title: const Text('Vulkan 离线增强写入持久缓存'),
+            subtitle: const Text('关闭时仅 AI 精修落盘，Vulkan 增强阅后即删'),
+            value: _reader.srPersistVulkanCache,
+            onChanged: (v) => unawaited(_reader.setSrPersistVulkanCache(v)),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: const Text('仅充电时运行后台超分队列'),
             value: _reader.srBgChargingOnly,
             onChanged: (v) => unawaited(_reader.setSrBgChargingOnly(v)),

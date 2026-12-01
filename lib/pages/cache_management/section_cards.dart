@@ -84,6 +84,9 @@ class _FileCacheSectionCardState extends State<_FileCacheSectionCard> {
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 220),
                     child: ListView.builder(
+                      key: PageStorageKey<String>(
+                        'cache-file-list-${section.id}',
+                      ),
                       primary: false,
                       shrinkWrap: true,
                       padding: EdgeInsets.zero,

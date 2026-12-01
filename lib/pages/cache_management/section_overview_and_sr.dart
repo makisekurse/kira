@@ -169,6 +169,7 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
     required this.inventory,
     required this.downloadedChapterScopes,
     required this.limitMb,
+    required this.persistVulkanCache,
     required this.maxEntriesHeight,
     required this.expanded,
     required this.expandedComicPaths,
@@ -182,6 +183,7 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
     required this.onToggleComicExpanded,
     required this.onToggleChapterExpanded,
     required this.onLimitChanged,
+    required this.onPersistVulkanCacheChanged,
     required this.onClearAll,
     required this.onDeleteComic,
     required this.onDeleteChapter,
@@ -197,6 +199,7 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
   final SrCacheInventory inventory;
   final Set<String> downloadedChapterScopes;
   final int limitMb;
+  final bool persistVulkanCache;
   final double maxEntriesHeight;
   final bool expanded;
   final Set<String> expandedComicPaths;
@@ -210,6 +213,7 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
   final ValueChanged<String> onToggleComicExpanded;
   final ValueChanged<String> onToggleChapterExpanded;
   final ValueChanged<int> onLimitChanged;
+  final ValueChanged<bool> onPersistVulkanCacheChanged;
   final VoidCallback onClearAll;
   final ValueChanged<SrCacheComicEntry> onDeleteComic;
   final ValueChanged<SrCacheChapterEntry> onDeleteChapter;
@@ -414,8 +418,8 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
             title: Text(l10n.cacheSrDiskSection),
             subtitle: Text(
               isEmpty
-                  ? '${l10n.cacheSrDiskEmpty} · ${_limitLabel(l10n, limitMb)}'
-                  : '${inventory.totalPages} 页 · ${formatBytes(inventory.totalBytes)} · ${_limitLabel(l10n, limitMb)}',
+                  ? '${l10n.cacheSrDiskEmpty} · ${_limitLabel(l10n, limitMb)} · ${persistVulkanCache ? 'Vulkan 落盘' : 'Vulkan 阅后即删'}'
+                  : '${inventory.totalPages} 页 · ${formatBytes(inventory.totalBytes)} · ${_limitLabel(l10n, limitMb)} · ${persistVulkanCache ? 'Vulkan 落盘' : 'Vulkan 阅后即删'}',
               style: tt.bodySmall,
             ),
             trailing: Icon(
@@ -425,10 +429,20 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
           if (expanded) ...[
             const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  SwitchListTile(
+                    key: const ValueKey('cache-sr-persist-vulkan-switch'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Vulkan 离线增强写入持久缓存'),
+                    subtitle: const Text('关闭时仅 AI 精修落盘，Vulkan 增强阅后即删，无需手动清理'),
+                    value: persistVulkanCache,
+                    onChanged: onPersistVulkanCacheChanged,
+                  ),
+                  const Divider(height: AppSpacing.md),
                   Row(
                     children: [
                       Expanded(
@@ -554,7 +568,7 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
   }
 }
 
-class _OtherTempCacheCard extends StatelessWidget {
+class _OtherTempCacheCard extends StatefulWidget {
   const _OtherTempCacheCard({
     required this.items,
     required this.formatBytes,
@@ -566,48 +580,68 @@ class _OtherTempCacheCard extends StatelessWidget {
   final ValueChanged<_TempDiagnosticItem> onClearItem;
 
   @override
+  State<_OtherTempCacheCard> createState() => _OtherTempCacheCardState();
+}
+
+class _OtherTempCacheCardState extends State<_OtherTempCacheCard> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final items = widget.items;
     final totalCount = items.fold<int>(0, (sum, i) => sum + i.fileCount);
     final totalBytes = items.fold<int>(0, (sum, i) => sum + i.sizeBytes);
 
+    // 不使用 ExpansionTile，避免外层 ListView 的 PageStorageKey<String> 滚动偏移(double)
+    // 被 Expansible.initState 误读为 bool? 引发灰白屏 ErrorWidget。
     return Card(
       key: const ValueKey('cache-other-temp-card'),
       color: cs.surfaceBright,
-      child: ExpansionTile(
-        key: const ValueKey('cache-other-temp-tile'),
-        shape: const Border(),
-        collapsedShape: const Border(),
-        leading: const Icon(Icons.folder_delete_outlined),
-        title: Text(l10n.cacheOtherTempSection),
-        subtitle: Text(
-          l10n.cacheFileCountSize(totalCount, formatBytes(totalBytes)),
-          style: tt.bodySmall,
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const Divider(height: 1),
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) const Divider(height: 1),
-            ListTile(
-              dense: true,
-              leading: Icon(items[i].icon, size: 20),
-              title: Text(items[i].label),
-              subtitle: Text(
-                l10n.cacheFileCountSize(
-                  items[i].fileCount,
-                  formatBytes(items[i].sizeBytes),
-                ),
-                style: tt.bodySmall,
+          ListTile(
+            key: const ValueKey('cache-other-temp-tile'),
+            onTap: () => setState(() => _expanded = !_expanded),
+            leading: const Icon(Icons.folder_delete_outlined),
+            title: Text(l10n.cacheOtherTempSection),
+            subtitle: Text(
+              l10n.cacheFileCountSize(
+                totalCount,
+                widget.formatBytes(totalBytes),
               ),
-              trailing: TextButton(
-                onPressed: items[i].isEmpty
-                    ? null
-                    : () => onClearItem(items[i]),
-                child: Text(l10n.cacheClearButton),
-              ),
+              style: tt.bodySmall,
             ),
+            trailing: Icon(
+              _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            ),
+          ),
+          if (_expanded) ...[
+            const Divider(height: 1),
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const Divider(height: 1),
+              ListTile(
+                dense: true,
+                leading: Icon(items[i].icon, size: 20),
+                title: Text(items[i].label),
+                subtitle: Text(
+                  l10n.cacheFileCountSize(
+                    items[i].fileCount,
+                    widget.formatBytes(items[i].sizeBytes),
+                  ),
+                  style: tt.bodySmall,
+                ),
+                trailing: TextButton(
+                  onPressed: items[i].isEmpty
+                      ? null
+                      : () => widget.onClearItem(items[i]),
+                  child: Text(l10n.cacheClearButton),
+                ),
+              ),
+            ],
           ],
         ],
       ),

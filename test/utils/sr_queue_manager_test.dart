@@ -266,6 +266,30 @@ void main() {
     final result = await p0Future;
     expect(result.isReady, isTrue);
     expect(backend.callCount, 1);
+    // 默认关闭 Vulkan 持久落盘：不写入 sr_cache，仅保留于临时会话缓存，退页即删。
+    expect(
+      diskCache.peekCachedFileSync('comic-1', 'ch-1', profile2x.id, 0),
+      isNull,
+    );
+    final ephemeralFile = manager.peekCachedPageSync(
+      'comic-1',
+      'ch-1',
+      profile2x.id,
+      0,
+    );
+    expect(ephemeralFile, isNotNull);
+    expect(ephemeralFile!.existsSync(), isTrue);
+    manager.clearForegroundQueue();
+    expect(ephemeralFile.existsSync(), isFalse);
+    expect(
+      manager.peekCachedPageSync('comic-1', 'ch-1', profile2x.id, 0),
+      isNull,
+    );
+
+    // 开启「Vulkan 离线增强写入持久缓存」后写入持久化 SrDiskCache。
+    await settings.setSrPersistVulkanCache(true);
+    final persisted = await manager.requestForegroundPage(spec);
+    expect(persisted.isReady, isTrue);
     expect(
       diskCache.peekCachedFileSync('comic-1', 'ch-1', profile2x.id, 0),
       isNotNull,

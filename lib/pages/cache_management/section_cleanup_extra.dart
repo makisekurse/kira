@@ -169,9 +169,8 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
                     Container(
                       padding: const EdgeInsets.all(AppSpacing.sm),
                       decoration: BoxDecoration(
-                        color: AppStatusColors.warning(
-                          cs,
-                        ).withValues(alpha: 0.12),
+                        color: AppStatusColors.warning(cs)
+                            .withValues(alpha: 0.12),
                         borderRadius: AppRadius.smR,
                       ),
                       child: Text(
@@ -389,6 +388,11 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
       ),
     );
     await _refreshSrDiskInventory();
+  }
+
+  Future<void> _updateSrPersistVulkanCache(bool value) async {
+    await UserManager().reader.setSrPersistVulkanCache(value);
+    if (mounted) _setState(() {});
   }
 
   void _toggleSrBatchSelecting() {

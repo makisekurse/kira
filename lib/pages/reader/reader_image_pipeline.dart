@@ -617,6 +617,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final detail = _detail;
     final profile = _activeSrProfile;
     if (!mounted || count <= 0 || detail == null || profile == null) return;
+    if (!profile.isAiNcnn && !_user.reader.srPersistVulkanCache) return;
 
     final dedupKey = '${detail.uuid}|${profile.id}|$count';
     if (!_autoChainedFromChapters.add(dedupKey)) return;
@@ -628,9 +629,8 @@ extension _ReaderImagePipeline on _ReaderPageState {
 
     // 1. 优先从本地漫画详情缓存中按当前话顺序向后取 N 话。
     try {
-      final cached = await ComicDetailRepository(
-        widget.pathWord,
-      ).loadFromCache();
+      final cached = await ComicDetailRepository(widget.pathWord)
+          .loadFromCache();
       final chapters = cached?.chapters;
       if (chapters != null && chapters.isNotEmpty) {
         final ordered = List<Chapter>.of(chapters)
@@ -1058,9 +1058,8 @@ extension _ReaderImagePipeline on _ReaderPageState {
                   const SizedBox(height: AppSpacing.sm),
                   Text(
                     canAutoRetry
-                        ? AppLocalizations.of(
-                            context,
-                          )!.readerImageRetrying(attempts + 1, retryLimit)
+                        ? AppLocalizations.of(context)!
+                              .readerImageRetrying(attempts + 1, retryLimit)
                         : failedLabel,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),

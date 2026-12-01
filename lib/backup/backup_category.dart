@@ -94,6 +94,7 @@ abstract final class BackupSchema {
     'reader_sr_bg_charging_only',
     'reader_sr_bg_pause_low_battery',
     'reader_sr_only_low_res',
+    'reader_sr_persist_vulkan_cache',
     'reader_sr_prefetch_next',
     'reader_sr_protect_downloaded_cache',
     'reader_sr_reuse_any_profile',

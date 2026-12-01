@@ -189,6 +189,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   static const _keySrReuseAnyProfile = 'reader_sr_reuse_any_profile';
   static const _keySrProtectDownloadedCache =
       'reader_sr_protect_downloaded_cache';
+  static const _keySrPersistVulkanCache = 'reader_sr_persist_vulkan_cache';
   static const _keyImageGap = 'reader_image_gap';
   static const _keyVolumeKey = 'reader_volume_key';
   static const _keyKeepScreenOn = 'reader_keep_screen_on';
@@ -288,6 +289,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   SrCacheFormat _srCacheFormat = SrCacheFormat.autoJpeg;
   bool _srReuseAnyProfile = true;
   bool _srProtectDownloadedCache = true;
+  bool _srPersistVulkanCache = false;
   double _imageGap = 0.0;
   bool _volumeKey = true;
   bool _keepScreenOn = true;
@@ -403,6 +405,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   SrCacheFormat get srCacheFormat => _srCacheFormat;
   bool get srReuseAnyProfile => _srReuseAnyProfile;
   bool get srProtectDownloadedCache => _srProtectDownloadedCache;
+  bool get srPersistVulkanCache => _srPersistVulkanCache;
 
   /// L2 离线快速增强是否启用（1× 修复或 2× 超分）。
   bool get hasOfflineEnhance =>
@@ -560,6 +563,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     _srReuseAnyProfile = prefs.getBool(_keySrReuseAnyProfile) ?? true;
     _srProtectDownloadedCache =
         prefs.getBool(_keySrProtectDownloadedCache) ?? true;
+    _srPersistVulkanCache = prefs.getBool(_keySrPersistVulkanCache) ?? false;
     _imageGap = prefs.getDouble(_keyImageGap) ?? 0.0;
     _volumeKey = prefs.getBool(_keyVolumeKey) ?? true;
     _keepScreenOn = prefs.getBool(_keyKeepScreenOn) ?? true;
@@ -836,6 +840,12 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     if (_srProtectDownloadedCache == value) return;
     _srProtectDownloadedCache = value;
     await setBool(_keySrProtectDownloadedCache, value);
+  }
+
+  Future<void> setSrPersistVulkanCache(bool value) async {
+    if (_srPersistVulkanCache == value) return;
+    _srPersistVulkanCache = value;
+    await setBool(_keySrPersistVulkanCache, value);
   }
 
   Future<void> setImageGap(double value) async {
