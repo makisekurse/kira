@@ -762,6 +762,8 @@ class DownloadManager extends ChangeNotifier {
     }();
   }
 
+  static String safePathSegment(String segment) => _safePathSegment(segment);
+
   static String _safePathSegment(String segment) {
     final sanitized = segment.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_').trim();
     return sanitized.isEmpty ? 'unknown' : sanitized;

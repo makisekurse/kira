@@ -705,6 +705,18 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
         actions: [
           if (!_selectionMode)
             IconButton(
+              key: const ValueKey('local-comic-offline-transfer-btn'),
+              onPressed: () {
+                final router = GoRouter.maybeOf(context);
+                if (router != null) {
+                  router.pushNamed(AppRoutes.offlineTransfer);
+                }
+              },
+              icon: const Icon(Icons.swap_horiz_rounded),
+              tooltip: '离线与超分资源包导入/导出',
+            ),
+          if (!_selectionMode)
+            IconButton(
               onPressed: () => context.pushNamed(
                 AppRoutes.comicDetail,
                 pathParameters: {'pathWord': widget.pathWord},

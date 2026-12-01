@@ -39,6 +39,7 @@ struct GpuStagingBuffer {
   VkDeviceMemory memory = VK_NULL_HANDLE;
   void* mapped = nullptr;
   VkDeviceSize size = 0;
+  bool coherent = true;
 };
 
 struct CompiledStage {
@@ -75,6 +76,7 @@ class Engine {
   Engine& operator=(const Engine&) = delete;
 
   bool init(bool allow_software, std::string& err);
+  bool setCacheDir(const char* cache_dir);
   bool loadModel(int32_t model_id,
                  const uint8_t* pack_bytes,
                  size_t pack_len,
@@ -88,6 +90,14 @@ class Engine {
                int32_t tile_x,
                int32_t tile_y,
                std::string& err);
+  int32_t runImage(int32_t model_id,
+                   const uint8_t* src_rgba,
+                   int32_t width,
+                   int32_t height,
+                   uint8_t* dst_rgba,
+                   int32_t tile_size,
+                   int32_t expected_gen,
+                   std::string& err);
 
   const std::string& deviceName() const { return device_name_; }
 
@@ -98,6 +108,7 @@ class Engine {
                       uint32_t& out_index) const;
   bool createStagingBuffer(VkDeviceSize size,
                            VkBufferUsageFlags usage,
+                           bool prefer_cached,
                            GpuStagingBuffer& out,
                            std::string& err);
   void destroyStagingBuffer(GpuStagingBuffer& buf);
@@ -116,6 +127,16 @@ class Engine {
   void destroyModel(LoadedModel& model);
   void refreshAllModelDescriptors();
   void updateModelDescriptors(LoadedModel& model);
+  void savePipelineCache() const;
+  bool runTileWithSize(const LoadedModel& model,
+                       const uint8_t* src_rgba,
+                       int32_t width,
+                       int32_t height,
+                       uint8_t* dst_rgba,
+                       int32_t tile_x,
+                       int32_t tile_y,
+                       int32_t tile_size,
+                       std::string& err);
   VkImageView viewForSlot(const LoadedModel& model, uint32_t slot) const;
   VkImage imageForSlot(const LoadedModel& model, uint32_t slot) const;
 
@@ -133,6 +154,8 @@ class Engine {
   VkFence fence_ = VK_NULL_HANDLE;
   VkSampler sampler_nearest_ = VK_NULL_HANDLE;
   VkSampler sampler_linear_ = VK_NULL_HANDLE;
+  VkPipelineCache pipeline_cache_ = VK_NULL_HANDLE;
+  std::string pipeline_cache_path_;
 
   uint32_t pool_dim_ = 0;
   uint32_t out_scale_cap_ = 1;

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:isolate';
@@ -7,6 +8,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../models/reader_settings.dart';
 import 'reader_ncnn_sr_engine.dart';
@@ -162,8 +165,13 @@ class ReaderRestoreCancelledException implements Exception {
 class ReaderRestoreFileOutput {
   final int width;
   final int height;
+  final String backendName;
 
-  const ReaderRestoreFileOutput({required this.width, required this.height});
+  const ReaderRestoreFileOutput({
+    required this.width,
+    required this.height,
+    this.backendName = 'Vulkan',
+  });
 }
 
 /// 底层 RGBA8 -> RGBA8 同尺寸/2× 修复计算后端（生产走 Android Vulkan FFI，测试可注入替身）。
@@ -197,6 +205,7 @@ abstract interface class ReaderRestoreFileBackend
     required int width,
     required int height,
     required int requestGeneration,
+    int tileSize = 384,
     bool deleteRawInAfter = true,
   });
 }
@@ -213,6 +222,16 @@ typedef _CreateDart =
     ffi.Pointer<ffi.Void> Function(int, ffi.Pointer<ffi.Uint8>, int);
 typedef _DestroyNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _DestroyDart = void Function(ffi.Pointer<ffi.Void>);
+typedef _DeviceNameNative =
+    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
+typedef _DeviceNameDart =
+    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
+typedef _SetCacheDirNative =
+    ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>);
+typedef _SetCacheDirDart =
+    int Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>);
+typedef _GenOpNative = ffi.Int32 Function();
+typedef _GenOpDart = int Function();
 typedef _LoadModelNative =
     ffi.Int32 Function(
       ffi.Pointer<ffi.Void>,
@@ -260,18 +279,54 @@ typedef _RunTileDart =
       ffi.Pointer<ffi.Uint8>,
       int,
     );
+typedef _RunImageNative =
+    ffi.Int32 Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _RunImageDart =
+    int Function(
+      ffi.Pointer<ffi.Void>,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
 
 String _readCString(ffi.Pointer<ffi.Uint8> ptr, int maxLen) {
+  if (ptr == ffi.nullptr) return '';
   final bytes = <int>[];
   for (var i = 0; i < maxLen; i++) {
     final b = ptr[i];
     if (b == 0) break;
     bytes.add(b);
   }
-  return String.fromCharCodes(bytes);
+  return utf8.decode(bytes, allowMalformed: true);
 }
 
-/// 专职串行后台 Isolate：持有单个 Vulkan 设备/管线与 2 组模型缓存，块间实时检查取消。
+ffi.Pointer<ffi.Uint8> _allocRestoreCString(_AllocDart alloc, String text) {
+  final encoded = utf8.encode(text);
+  final ptr = alloc(encoded.length + 1).cast<ffi.Uint8>();
+  final list = ptr.asTypedList(encoded.length + 1);
+  list.setAll(0, encoded);
+  list[encoded.length] = 0;
+  return ptr;
+}
+
+/// 专职串行后台 Isolate：持有单个 Vulkan 设备/管线缓存与 2 组模型，整图单 FFI + 原子取消。
 class VulkanRestoreBackend implements ReaderRestoreFileBackend {
   final String? libraryPath;
   final bool allowSoftware;
@@ -279,13 +334,17 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
   VulkanRestoreBackend({this.libraryPath, this.allowSoftware = false});
 
   String? _unavailableReason;
+  String? _activeDeviceName;
   SendPort? _workerPort;
   ReceivePort? _mainPort;
   StreamSubscription<dynamic>? _portSub;
-  Future<void>? _initFuture;
-  int _generationAddr = 0;
+  Future<void> _lifecycleTail = Future<void>.value();
   int _currentGeneration = 0;
   bool _disposed = false;
+
+  bool _nativeGenResolved = false;
+  _GenOpDart? _nativeBumpGen;
+  _GenOpDart? _nativeCurrentGen;
 
   int _nextJobId = 1;
   final Map<int, Completer<Uint8List>> _pending = {};
@@ -300,29 +359,83 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
     return null;
   }
 
-  @override
-  void notifyGenerationChanged(int generation) {
-    _currentGeneration = generation;
-    if (_generationAddr != 0) {
-      ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value = generation;
+  String? get activeDeviceName => _activeDeviceName;
+
+  void _ensureNativeGenHooks() {
+    if (_nativeGenResolved) return;
+    _nativeGenResolved = true;
+    if (unavailableReason != null) return;
+    try {
+      final lib = ffi.DynamicLibrary.open(libraryPath ?? 'libkira_restore.so');
+      _nativeBumpGen = lib.lookupFunction<_GenOpNative, _GenOpDart>(
+        'kira_restore_bump_generation',
+      );
+      _nativeCurrentGen = lib.lookupFunction<_GenOpNative, _GenOpDart>(
+        'kira_restore_current_generation',
+      );
+    } catch (_) {
+      _nativeBumpGen = null;
+      _nativeCurrentGen = null;
     }
   }
 
-  Future<void> _ensureWorker() async {
-    if (_disposed) {
-      throw const ReaderRestoreUnavailableException('修复引擎已释放');
-    }
-    if (unavailableReason != null) {
-      throw ReaderRestoreUnavailableException(unavailableReason!);
-    }
-    if (_workerPort != null) return;
-    if (_initFuture != null) {
-      await _initFuture;
-      return;
-    }
-    final completer = Completer<void>();
-    _initFuture = completer.future;
+  @override
+  void notifyGenerationChanged(int generation) {
+    _currentGeneration = generation;
+    _ensureNativeGenHooks();
     try {
+      _nativeBumpGen?.call();
+    } catch (_) {}
+  }
+
+  Future<T> _serializeLifecycle<T>(Future<T> Function() action) {
+    final prev = _lifecycleTail;
+    final completer = Completer<T>();
+    _lifecycleTail = prev.catchError((_) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<void> warmUp() async {
+    if (_disposed || unavailableReason != null) return;
+    try {
+      await _ensureWorker();
+    } catch (_) {}
+  }
+
+  Future<String> _resolvePipelineCacheDir() async {
+    try {
+      final tmp = await getTemporaryDirectory();
+      final dir = Directory(p.join(tmp.path, 'kira_restore_cache'));
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      return dir.path;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> _ensureWorker() {
+    if (_workerPort != null && !_disposed) {
+      return Future<void>.value();
+    }
+    return _serializeLifecycle<void>(() async {
+      if (_disposed) {
+        throw const ReaderRestoreUnavailableException('修复引擎已释放');
+      }
+      if (unavailableReason != null) {
+        throw ReaderRestoreUnavailableException(unavailableReason!);
+      }
+      if (_workerPort != null) return;
+
+      _ensureNativeGenHooks();
+      final cacheDir = await _resolvePipelineCacheDir();
       final mainPort = ReceivePort();
       _mainPort = mainPort;
       final readyCompleter = Completer<Map<String, Object?>>();
@@ -363,10 +476,13 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
           if (job == null || job.isCompleted) return;
           final status = message['status'] as String;
           if (status == 'ok') {
+            final dev = message['device'] as String? ?? _activeDeviceName ?? '';
+            if (dev.isNotEmpty) _activeDeviceName = dev;
             job.complete(
               ReaderRestoreFileOutput(
                 width: message['width'] as int,
                 height: message['height'] as int,
+                backendName: dev.isEmpty ? 'Vulkan' : 'Vulkan ($dev)',
               ),
             );
           } else if (status == 'cancelled') {
@@ -388,6 +504,7 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
         'replyPort': mainPort.sendPort,
         'libraryPath': libPath,
         'allowSoftware': allowSoftware,
+        'cacheDir': cacheDir,
       }, debugName: 'kira-vulkan-restore');
 
       final ready = await readyCompleter.future;
@@ -395,21 +512,13 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       if (!ok) {
         final reason = ready['error'] as String? ?? '设备不支持 Vulkan 修复';
         _unavailableReason = reason;
-        await releaseGpuResources();
+        await _shutdownWorkerLocked();
         throw ReaderRestoreUnavailableException(reason);
       }
 
       _workerPort = ready['port'] as SendPort;
-      _generationAddr = ready['generationAddr'] as int;
-      ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value =
-          _currentGeneration;
-      completer.complete();
-    } catch (e) {
-      if (!completer.isCompleted) completer.completeError(e);
-      rethrow;
-    } finally {
-      _initFuture = null;
-    }
+      _activeDeviceName = ready['device'] as String?;
+    });
   }
 
   @override
@@ -420,11 +529,10 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
     required int width,
     required int height,
     required int requestGeneration,
+    int tileSize = 384,
   }) async {
     await _ensureWorker();
-    if (_generationAddr != 0 &&
-        ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value !=
-            requestGeneration) {
+    if (_currentGeneration != requestGeneration) {
       throw const ReaderRestoreCancelledException();
     }
     final port = _workerPort;
@@ -434,6 +542,7 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       );
     }
 
+    final nativeGen = _nativeCurrentGen?.call() ?? 0;
     final jobId = _nextJobId++;
     final completer = Completer<Uint8List>();
     _pending[jobId] = completer;
@@ -446,7 +555,8 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       'rgba': TransferableTypedData.fromList([srcRgba]),
       'width': width,
       'height': height,
-      'generation': requestGeneration,
+      'tileSize': tileSize,
+      'nativeGen': nativeGen,
     });
 
     return completer.future;
@@ -461,12 +571,11 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
     required int width,
     required int height,
     required int requestGeneration,
+    int tileSize = 384,
     bool deleteRawInAfter = true,
   }) async {
     await _ensureWorker();
-    if (_generationAddr != 0 &&
-        ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value !=
-            requestGeneration) {
+    if (_currentGeneration != requestGeneration) {
       if (deleteRawInAfter) _tryDeleteRestoreFileSync(rawInPath);
       throw const ReaderRestoreCancelledException();
     }
@@ -478,6 +587,7 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       );
     }
 
+    final nativeGen = _nativeCurrentGen?.call() ?? 0;
     final jobId = _nextJobId++;
     final completer = Completer<ReaderRestoreFileOutput>();
     _pendingFile[jobId] = completer;
@@ -492,23 +602,18 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       'deleteRawInAfter': deleteRawInAfter,
       'width': width,
       'height': height,
-      'generation': requestGeneration,
+      'tileSize': tileSize,
+      'nativeGen': nativeGen,
     });
 
     return completer.future;
   }
 
-  @override
-  Future<void> releaseGpuResources() async {
-    final pendingInit = _initFuture;
-    if (pendingInit != null) {
-      try {
-        await pendingInit;
-      } catch (_) {}
-    }
-    _generationAddr = 0;
+  Future<void> _shutdownWorkerLocked() async {
+    try {
+      _nativeBumpGen?.call();
+    } catch (_) {}
     final port = _workerPort;
-    _workerPort = null;
     if (port != null) {
       final ack = ReceivePort();
       port.send(<String, Object?>{'type': 'shutdown', 'ack': ack.sendPort});
@@ -518,11 +623,11 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       );
       ack.close();
     }
+    _workerPort = null;
     await _portSub?.cancel();
     _portSub = null;
     _mainPort?.close();
     _mainPort = null;
-    // 不调用 Isolate.kill(immediate)：避免 Vulkan 计算在途时强杀 Isolate 触发原生段错误。
 
     for (final job in _pending.values) {
       if (!job.isCompleted) {
@@ -536,6 +641,11 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       }
     }
     _pendingFile.clear();
+  }
+
+  @override
+  Future<void> releaseGpuResources() {
+    return _serializeLifecycle<void>(_shutdownWorkerLocked);
   }
 
   @override
@@ -574,6 +684,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
   final replyPort = args['replyPort'] as SendPort;
   final libPath = args['libraryPath'] as String;
   final allowSoftware = args['allowSoftware'] as bool;
+  final cacheDir = args['cacheDir'] as String? ?? '';
 
   ffi.DynamicLibrary lib;
   try {
@@ -600,15 +711,37 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
   final loadModel = lib.lookupFunction<_LoadModelNative, _LoadModelDart>(
     'kira_restore_load_model',
   );
+  _DeviceNameDart? deviceNameFn;
+  _SetCacheDirDart? setCacheDirFn;
+  _GenOpDart? currentGenFn;
   _GetModelScaleDart? getModelScale;
+  _RunImageDart? runImageFn;
+  try {
+    deviceNameFn = lib.lookupFunction<_DeviceNameNative, _DeviceNameDart>(
+      'kira_restore_device_name',
+    );
+  } catch (_) {}
+  try {
+    setCacheDirFn = lib.lookupFunction<_SetCacheDirNative, _SetCacheDirDart>(
+      'kira_restore_set_cache_dir',
+    );
+  } catch (_) {}
+  try {
+    currentGenFn = lib.lookupFunction<_GenOpNative, _GenOpDart>(
+      'kira_restore_current_generation',
+    );
+  } catch (_) {}
   try {
     getModelScale = lib
         .lookupFunction<_GetModelScaleNative, _GetModelScaleDart>(
           'kira_restore_get_model_scale',
         );
-  } catch (_) {
-    getModelScale = null;
-  }
+  } catch (_) {}
+  try {
+    runImageFn = lib.lookupFunction<_RunImageNative, _RunImageDart>(
+      'kira_restore_run_image',
+    );
+  } catch (_) {}
   final runTile = lib.lookupFunction<_RunTileNative, _RunTileDart>(
     'kira_restore_run_tile',
   );
@@ -627,9 +760,15 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
     return;
   }
 
-  final genPtr = alloc(4).cast<ffi.Int32>();
-  genPtr.value = 0;
+  if (cacheDir.isNotEmpty && setCacheDirFn != null) {
+    final dirPtr = _allocRestoreCString(alloc, cacheDir);
+    setCacheDirFn(engine, dirPtr);
+    free(dirPtr.cast());
+  }
 
+  final deviceName = deviceNameFn != null
+      ? _readCString(deviceNameFn(engine), 128)
+      : '';
   final loadedModels = <int>{};
   final cmdPort = ReceivePort();
 
@@ -637,7 +776,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
     'type': 'ready',
     'ok': true,
     'port': cmdPort.sendPort,
-    'generationAddr': genPtr.address,
+    'device': deviceName,
   });
 
   cmdPort.listen((dynamic raw) {
@@ -646,7 +785,6 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
     if (type == 'shutdown') {
       final ack = raw['ack'] as SendPort?;
       destroy(engine);
-      free(genPtr.cast());
       free(errPtr.cast());
       cmdPort.close();
       ack?.send(true);
@@ -660,7 +798,8 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
     final modelId = raw['modelId'] as int;
     final width = raw['width'] as int;
     final height = raw['height'] as int;
-    final expectedGen = raw['generation'] as int;
+    final tileSize = (raw['tileSize'] as num?)?.toInt() ?? 384;
+    final expectedNativeGen = (raw['nativeGen'] as num?)?.toInt() ?? 0;
     final packTtd = raw['pack'] as TransferableTypedData;
     final rawInPath = raw['rawInPath'] as String?;
     final rawOutPath = raw['rawOutPath'] as String?;
@@ -672,7 +811,12 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
       }
     }
 
-    if (genPtr.value != expectedGen) {
+    bool isSuperseded() =>
+        expectedNativeGen > 0 &&
+        currentGenFn != null &&
+        currentGenFn() != expectedNativeGen;
+
+    if (isSuperseded()) {
       cleanupRawIn();
       replyPort.send(<String, Object?>{
         'type': resultType,
@@ -705,7 +849,6 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
         });
         return;
       }
-      // 底层原生引擎最多缓存 2 组模型，同步维护集合大小以防淘汰后未重载。
       if (loadedModels.length >= 2) loadedModels.clear();
       loadedModels.add(modelId);
     }
@@ -771,42 +914,74 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
         srcPtr.asTypedList(srcByteLen).setAll(0, srcBytes);
       }
 
-      const tileSize = 256;
-      for (var y = 0; y < height; y += tileSize) {
-        for (var x = 0; x < width; x += tileSize) {
-          if (genPtr.value != expectedGen) {
-            replyPort.send(<String, Object?>{
-              'type': resultType,
-              'jobId': jobId,
-              'status': 'cancelled',
-            });
-            return;
-          }
-          final rc = runTile(
-            engine,
-            modelId,
-            srcPtr,
-            width,
-            height,
-            dstPtr,
-            x,
-            y,
-            errPtr,
-            errCap,
-          );
-          if (rc != 0) {
-            replyPort.send(<String, Object?>{
-              'type': resultType,
-              'jobId': jobId,
-              'status': 'error',
-              'error': _readCString(errPtr, errCap),
-            });
-            return;
+      if (runImageFn != null) {
+        final rc = runImageFn(
+          engine,
+          modelId,
+          srcPtr,
+          width,
+          height,
+          dstPtr,
+          tileSize,
+          expectedNativeGen,
+          errPtr,
+          errCap,
+        );
+        if (rc == 1) {
+          replyPort.send(<String, Object?>{
+            'type': resultType,
+            'jobId': jobId,
+            'status': 'cancelled',
+          });
+          return;
+        }
+        if (rc != 0) {
+          replyPort.send(<String, Object?>{
+            'type': resultType,
+            'jobId': jobId,
+            'status': 'error',
+            'error': _readCString(errPtr, errCap),
+          });
+          return;
+        }
+      } else {
+        const legacyTile = 256;
+        for (var y = 0; y < height; y += legacyTile) {
+          for (var x = 0; x < width; x += legacyTile) {
+            if (isSuperseded()) {
+              replyPort.send(<String, Object?>{
+                'type': resultType,
+                'jobId': jobId,
+                'status': 'cancelled',
+              });
+              return;
+            }
+            final rc = runTile(
+              engine,
+              modelId,
+              srcPtr,
+              width,
+              height,
+              dstPtr,
+              x,
+              y,
+              errPtr,
+              errCap,
+            );
+            if (rc != 0) {
+              replyPort.send(<String, Object?>{
+                'type': resultType,
+                'jobId': jobId,
+                'status': 'error',
+                'error': _readCString(errPtr, errCap),
+              });
+              return;
+            }
           }
         }
       }
 
-      if (genPtr.value != expectedGen) {
+      if (isSuperseded()) {
         replyPort.send(<String, Object?>{
           'type': resultType,
           'jobId': jobId,
@@ -826,6 +1001,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
           'status': 'ok',
           'width': outW,
           'height': outH,
+          'device': deviceName,
         });
       } else {
         final outCopy = Uint8List.fromList(dstPtr.asTypedList(dstByteLen));

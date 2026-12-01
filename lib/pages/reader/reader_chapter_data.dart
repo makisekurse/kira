@@ -60,6 +60,10 @@ extension _ReaderChapterData on _ReaderPageState {
       _scrollTailIndex = -1;
     });
     try {
+      // 进章并发预热超分 Worker，避免首张图等待原生库/Vulkan 初始化。
+      if (_activeSrProfile != null) {
+        unawaited(_srQueue.warmUpForProfile(_activeSrProfile));
+      }
       final detail =
           (forceRefresh
               ? null
@@ -76,6 +80,14 @@ extension _ReaderChapterData on _ReaderPageState {
         throw StateError('Chapter has no readable pages');
       }
       if (!mounted) return;
+      // 首帧前同步扫描本地磁盘超分索引（纯目录列举 <3ms），避免首帧先挂原图再立刻闪切重挂。
+      if (_activeSrProfile != null || _user.reader.srReuseAnyProfile) {
+        await _srQueue.diskCache.loadChapterAllProfiles(
+          widget.pathWord,
+          detail.uuid,
+        );
+        if (!mounted) return;
+      }
       // 首次加载且有 initialPage 参数时跳到指定页
       final startPage = forceRefresh
           ? previousPage.clamp(1, detail.contents.length)
@@ -136,7 +148,7 @@ extension _ReaderChapterData on _ReaderPageState {
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _preloadImages(startPage - 1);
+        _preloadImages(startPage - 1, range: _activeSrProfile != null ? 1 : 2);
         // Chapter switches interrupt auto-scroll; resume after rebuild if enabled.
         // Chapter switches interrupt auto-scroll; resume after rebuild if enabled.
         // Wait for first images to load before resuming to avoid scrolling blanks.

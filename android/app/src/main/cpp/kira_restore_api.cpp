@@ -1,12 +1,18 @@
 #include "kira_restore_internal.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 
 namespace kira_restore {
 
 namespace {
+
+constexpr int32_t kMinRestoreDimension = 8;
+std::atomic<int32_t> g_restore_cancel_gen{0};
 
 void copyError(const std::string& msg, char* buf, size_t cap) {
   if (!buf || cap == 0) return;
@@ -64,6 +70,71 @@ void cmdImageBarrier(const VkFuncs& vk,
 }
 
 }  // namespace
+
+bool Engine::setCacheDir(const char* cache_dir) {
+  if (device_ == VK_NULL_HANDLE || !cache_dir || cache_dir[0] == '\0') {
+    return false;
+  }
+  pipeline_cache_path_ =
+      std::string(cache_dir) + "/kira_restore_vk_pipeline.cache";
+  if (pipeline_cache_ != VK_NULL_HANDLE) {
+    vk_.DestroyPipelineCache(device_, pipeline_cache_, nullptr);
+    pipeline_cache_ = VK_NULL_HANDLE;
+  }
+
+  std::vector<uint8_t> initial_data;
+  std::ifstream ifs(pipeline_cache_path_, std::ios::binary | std::ios::ate);
+  if (ifs) {
+    const std::streamsize sz = ifs.tellg();
+    if (sz > 0 && sz < 16 * 1024 * 1024) {
+      initial_data.resize(static_cast<size_t>(sz));
+      ifs.seekg(0, std::ios::beg);
+      if (!ifs.read(reinterpret_cast<char*>(initial_data.data()), sz)) {
+        initial_data.clear();
+      }
+    }
+  }
+
+  VkPipelineCacheCreateInfo ci{};
+  ci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+  ci.initialDataSize = initial_data.size();
+  ci.pInitialData = initial_data.empty() ? nullptr : initial_data.data();
+  if (vk_.CreatePipelineCache(device_, &ci, nullptr, &pipeline_cache_) !=
+      VK_SUCCESS) {
+    pipeline_cache_ = VK_NULL_HANDLE;
+    return false;
+  }
+  return true;
+}
+
+void Engine::savePipelineCache() const {
+  if (device_ == VK_NULL_HANDLE || pipeline_cache_ == VK_NULL_HANDLE ||
+      pipeline_cache_path_.empty()) {
+    return;
+  }
+  size_t data_size = 0;
+  if (vk_.GetPipelineCacheData(device_, pipeline_cache_, &data_size, nullptr) !=
+          VK_SUCCESS ||
+      data_size == 0 || data_size > 16 * 1024 * 1024) {
+    return;
+  }
+  std::vector<uint8_t> data(data_size);
+  if (vk_.GetPipelineCacheData(device_, pipeline_cache_, &data_size,
+                               data.data()) != VK_SUCCESS) {
+    return;
+  }
+  const std::string tmp_path = pipeline_cache_path_ + ".tmp";
+  std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
+  if (!ofs) return;
+  ofs.write(reinterpret_cast<const char*>(data.data()),
+            static_cast<std::streamsize>(data_size));
+  ofs.close();
+  if (ofs.good()) {
+    std::rename(tmp_path.c_str(), pipeline_cache_path_.c_str());
+  } else {
+    std::remove(tmp_path.c_str());
+  }
+}
 
 VkImageView Engine::viewForSlot(const LoadedModel& model, uint32_t slot) const {
   if (slot == 0) return input_image_.view;
@@ -395,7 +466,7 @@ bool Engine::loadModel(int32_t model_id,
     cp_ci.layout = st.pipe_layout;
 
     VkResult pipe_res = vk_.CreateComputePipelines(
-        device_, VK_NULL_HANDLE, 1, &cp_ci, nullptr, &st.pipeline);
+        device_, pipeline_cache_, 1, &cp_ci, nullptr, &st.pipeline);
     vk_.DestroyShaderModule(device_, mod, nullptr);
     if (pipe_res != VK_SUCCESS) {
       err = "vkCreateComputePipelines failed";
@@ -419,35 +490,23 @@ bool Engine::loadModel(int32_t model_id,
   updateModelDescriptors(model);
   models_.emplace(model_id, std::move(model));
   model_lru_.push_back(model_id);
+  savePipelineCache();
   return true;
 }
 
-bool Engine::runTile(int32_t model_id,
-                     const uint8_t* src_rgba,
-                     int32_t width,
-                     int32_t height,
-                     uint8_t* dst_rgba,
-                     int32_t tile_x,
-                     int32_t tile_y,
-                     std::string& err) {
-  auto it = models_.find(model_id);
-  if (it == models_.end()) {
-    err = "Requested restore model is not loaded";
-    return false;
-  }
-  if (!src_rgba || !dst_rgba || width <= 0 || height <= 0 || tile_x < 0 ||
-      tile_y < 0 || tile_x >= width || tile_y >= height) {
-    err = "Invalid tile dimensions or pointers";
-    return false;
-  }
-
-  const LoadedModel& model = it->second;
+bool Engine::runTileWithSize(const LoadedModel& model,
+                             const uint8_t* src_rgba,
+                             int32_t width,
+                             int32_t height,
+                             uint8_t* dst_rgba,
+                             int32_t tile_x,
+                             int32_t tile_y,
+                             int32_t tile_size,
+                             std::string& err) {
   const int32_t scale = static_cast<int32_t>(model.output_scale);
   const int32_t halo = static_cast<int32_t>(model.halo);
-  const int32_t tile_w =
-      std::min<int32_t>(KIRA_RESTORE_TILE_SIZE, width - tile_x);
-  const int32_t tile_h =
-      std::min<int32_t>(KIRA_RESTORE_TILE_SIZE, height - tile_y);
+  const int32_t tile_w = std::min<int32_t>(tile_size, width - tile_x);
+  const int32_t tile_h = std::min<int32_t>(tile_size, height - tile_y);
 
   const int32_t pad_x0 = std::max<int32_t>(0, tile_x - halo);
   const int32_t pad_y0 = std::max<int32_t>(0, tile_y - halo);
@@ -600,6 +659,15 @@ bool Engine::runTile(int32_t model_id,
     return false;
   }
 
+  if (!download_buf_.coherent) {
+    VkMappedMemoryRange range{};
+    range.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE;
+    range.memory = download_buf_.memory;
+    range.offset = 0;
+    range.size = VK_WHOLE_SIZE;
+    vk_.InvalidateMappedMemoryRanges(device_, 1, &range);
+  }
+
   // Copy only the valid interior region (excluding halo) into scaled dst_rgba.
   const auto* download_ptr = static_cast<const uint8_t*>(download_buf_.mapped);
   const int32_t valid_x = (tile_x - pad_x0) * scale;
@@ -622,6 +690,97 @@ bool Engine::runTile(int32_t model_id,
     std::memcpy(dst_row, src_row, valid_row_bytes);
   }
   return true;
+}
+
+bool Engine::runTile(int32_t model_id,
+                     const uint8_t* src_rgba,
+                     int32_t width,
+                     int32_t height,
+                     uint8_t* dst_rgba,
+                     int32_t tile_x,
+                     int32_t tile_y,
+                     std::string& err) {
+  auto it = models_.find(model_id);
+  if (it == models_.end()) {
+    err = "Requested restore model is not loaded";
+    return false;
+  }
+  if (!src_rgba || !dst_rgba || width <= 0 || height <= 0 || tile_x < 0 ||
+      tile_y < 0 || tile_x >= width || tile_y >= height) {
+    err = "Invalid tile dimensions or pointers";
+    return false;
+  }
+  return runTileWithSize(it->second, src_rgba, width, height, dst_rgba, tile_x,
+                         tile_y, KIRA_RESTORE_TILE_SIZE, err);
+}
+
+int32_t Engine::runImage(int32_t model_id,
+                         const uint8_t* src_rgba,
+                         int32_t width,
+                         int32_t height,
+                         uint8_t* dst_rgba,
+                         int32_t tile_size,
+                         int32_t expected_gen,
+                         std::string& err) {
+  auto it = models_.find(model_id);
+  if (it == models_.end()) {
+    err = "Requested restore model is not loaded";
+    return KIRA_RESTORE_ERR;
+  }
+  if (!src_rgba || !dst_rgba || width < kMinRestoreDimension ||
+      height < kMinRestoreDimension) {
+    err = "Invalid image dimensions or pointers";
+    return KIRA_RESTORE_ERR;
+  }
+  if (expected_gen > 0 &&
+      g_restore_cancel_gen.load(std::memory_order_acquire) != expected_gen) {
+    return KIRA_RESTORE_CANCELLED;
+  }
+
+  const LoadedModel& model = it->second;
+  int32_t effective_tile = tile_size > 0 ? tile_size : 384;
+  effective_tile = std::max<int32_t>(128, std::min<int32_t>(512, effective_tile));
+  effective_tile = (effective_tile + 15) & ~15;
+
+  const uint32_t req_dim =
+      static_cast<uint32_t>(effective_tile) + 2u * model.halo;
+  if (req_dim > pool_dim_) {
+    uint32_t req_inter_1x = 0;
+    uint32_t req_inter_2x = 0;
+    for (uint32_t i = 1; i + 1 < model.slot_count; ++i) {
+      if (model.slot_scales[i] == 2u) {
+        ++req_inter_2x;
+      } else {
+        ++req_inter_1x;
+      }
+    }
+    if (!ensureSlotPool(req_dim, model.output_scale, req_inter_1x, req_inter_2x,
+                        err)) {
+      // Fallback to baseline 256 tile if larger pool allocation fails.
+      effective_tile = KIRA_RESTORE_TILE_SIZE;
+      const uint32_t fallback_dim =
+          static_cast<uint32_t>(effective_tile) + 2u * model.halo;
+      if (!ensureSlotPool(fallback_dim, model.output_scale, req_inter_1x,
+                          req_inter_2x, err)) {
+        return KIRA_RESTORE_ERR;
+      }
+    }
+  }
+
+  for (int32_t ty = 0; ty < height; ty += effective_tile) {
+    for (int32_t tx = 0; tx < width; tx += effective_tile) {
+      if (expected_gen > 0 &&
+          g_restore_cancel_gen.load(std::memory_order_acquire) !=
+              expected_gen) {
+        return KIRA_RESTORE_CANCELLED;
+      }
+      if (!runTileWithSize(model, src_rgba, width, height, dst_rgba, tx, ty,
+                           effective_tile, err)) {
+        return KIRA_RESTORE_ERR;
+      }
+    }
+  }
+  return KIRA_RESTORE_OK;
 }
 
 }  // namespace kira_restore
@@ -655,6 +814,22 @@ void kira_restore_destroy(KiraRestoreEngine* engine) { delete engine; }
 
 const char* kira_restore_device_name(const KiraRestoreEngine* engine) {
   return engine ? engine->impl.deviceName().c_str() : "";
+}
+
+int32_t kira_restore_set_cache_dir(KiraRestoreEngine* engine,
+                                   const char* cache_dir) {
+  if (!engine) return -1;
+  return engine->impl.setCacheDir(cache_dir) ? 0 : -1;
+}
+
+int32_t kira_restore_bump_generation(void) {
+  return kira_restore::g_restore_cancel_gen.fetch_add(
+             1, std::memory_order_acq_rel) +
+         1;
+}
+
+int32_t kira_restore_current_generation(void) {
+  return kira_restore::g_restore_cancel_gen.load(std::memory_order_acquire);
 }
 
 int32_t kira_restore_load_model(KiraRestoreEngine* engine,
@@ -702,6 +877,30 @@ int32_t kira_restore_run_tile(KiraRestoreEngine* engine,
     return -1;
   }
   return 0;
+}
+
+int32_t kira_restore_run_image(KiraRestoreEngine* engine,
+                               int32_t model_id,
+                               const uint8_t* src_rgba,
+                               int32_t width,
+                               int32_t height,
+                               uint8_t* dst_rgba,
+                               int32_t tile_size,
+                               int32_t expected_gen,
+                               char* err_buf,
+                               size_t err_cap) {
+  if (!engine) {
+    kira_restore::copyError("Engine is null", err_buf, err_cap);
+    return KIRA_RESTORE_ERR;
+  }
+  std::string err;
+  const int32_t rc = engine->impl.runImage(model_id, src_rgba, width, height,
+                                           dst_rgba, tile_size, expected_gen,
+                                           err);
+  if (rc == KIRA_RESTORE_ERR) {
+    kira_restore::copyError(err, err_buf, err_cap);
+  }
+  return rc;
 }
 
 }  // extern "C"

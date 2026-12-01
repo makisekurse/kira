@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/reader_settings.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
+import '../../widgets/sr_diagnostics_sheet.dart';
 import 'reader_restore_engine.dart';
 import 'reader_sr_model_manager.dart';
 
@@ -33,6 +34,11 @@ class ReaderQualityPanel extends StatelessWidget {
   final ValueChanged<bool>? onSrPrefetchNextChanged;
   final ValueChanged<int>? onSrPrefetchCountChanged;
   final ValueChanged<int>? onSrAutoQueueChaptersChanged;
+  final ValueChanged<SrPerformanceMode>? onSrPerformanceModeChanged;
+  final ValueChanged<SrCacheFormat>? onSrCacheFormatChanged;
+  final ValueChanged<bool>? onSrReuseAnyProfileChanged;
+  final ValueChanged<bool>? onSrProtectDownloadedCacheChanged;
+  final VoidCallback? onOpenDiagnostics;
   final int currentChapterCachedPages;
   final int currentChapterTotalPages;
   final bool currentChapterQueued;
@@ -62,6 +68,11 @@ class ReaderQualityPanel extends StatelessWidget {
     this.onSrPrefetchNextChanged,
     this.onSrPrefetchCountChanged,
     this.onSrAutoQueueChaptersChanged,
+    this.onSrPerformanceModeChanged,
+    this.onSrCacheFormatChanged,
+    this.onSrReuseAnyProfileChanged,
+    this.onSrProtectDownloadedCacheChanged,
+    this.onOpenDiagnostics,
     this.currentChapterCachedPages = 0,
     this.currentChapterTotalPages = 0,
     this.currentChapterQueued = false,
@@ -77,11 +88,24 @@ class ReaderQualityPanel extends StatelessWidget {
       _aiSrActive ||
       settings.fastUpscaleMode != ReaderFastUpscaleMode.off ||
       settings.restoreMode != ReaderRestoreMode.off ||
-      settings.sharpness > 0;
+      settings.sharpness > 0 ||
+      (settings.srReuseAnyProfile &&
+          (aiSrStatus.cacheHit || restoreStatus.cacheHit));
+
+  String _formatCacheHitLabel(ReaderRestoreStatus status) {
+    final detail = status.detail;
+    if (detail != null && detail.isNotEmpty) {
+      return '$detail · 0 ms';
+    }
+    return '磁盘缓存直出 · 0 ms';
+  }
 
   String _formatAiSrStatus(AppLocalizations l10n) {
     if (compareOriginal && _aiSrActive) {
       return l10n.readerQualityComparingOriginal;
+    }
+    if (aiSrStatus.stage == ReaderRestoreStage.ready && aiSrStatus.cacheHit) {
+      return _formatCacheHitLabel(aiSrStatus);
     }
     if (aiSrUnavailableReason != null) {
       return l10n.readerAiSrStatusUnavailable;
@@ -100,9 +124,7 @@ class ReaderQualityPanel extends StatelessWidget {
       ReaderRestoreStage.waiting => l10n.readerRestoreStatusWaiting,
       ReaderRestoreStage.processing => l10n.readerAiSrStatusProcessing,
       ReaderRestoreStage.ready =>
-        aiSrStatus.cacheHit
-            ? '磁盘 WebP 直出 · 0 ms'
-            : '现场推理 · ${aiSrStatus.elapsedMs} ms ($backend)',
+        '现场推理 · ${aiSrStatus.elapsedMs} ms ($backend)',
       ReaderRestoreStage.skippedHighRes =>
         l10n.readerRestoreStatusSkippedHighRes,
       ReaderRestoreStage.tooLarge => l10n.readerRestoreStatusTooLarge,
@@ -118,6 +140,10 @@ class ReaderQualityPanel extends StatelessWidget {
     if (compareOriginal && _hasAnyEnhancement) {
       return l10n.readerQualityComparingOriginal;
     }
+    if (restoreStatus.stage == ReaderRestoreStage.ready &&
+        restoreStatus.cacheHit) {
+      return _formatCacheHitLabel(restoreStatus);
+    }
     if (restoreUnavailableReason != null) {
       return l10n.readerRestoreStatusUnavailable;
     }
@@ -128,10 +154,7 @@ class ReaderQualityPanel extends StatelessWidget {
       ReaderRestoreStage.original => l10n.readerRestoreStatusOriginal,
       ReaderRestoreStage.waiting => l10n.readerRestoreStatusWaiting,
       ReaderRestoreStage.processing => l10n.readerRestoreStatusProcessing,
-      ReaderRestoreStage.ready =>
-        restoreStatus.cacheHit
-            ? '磁盘 WebP 直出 · 0 ms'
-            : '现场推理 · ${restoreStatus.elapsedMs} ms',
+      ReaderRestoreStage.ready => '现场推理 · ${restoreStatus.elapsedMs} ms',
       ReaderRestoreStage.skippedHighRes =>
         l10n.readerRestoreStatusSkippedHighRes,
       ReaderRestoreStage.tooLarge => l10n.readerRestoreStatusTooLarge,
@@ -679,7 +702,7 @@ class ReaderQualityPanel extends StatelessWidget {
                                   onSrPrefetchCountChanged != null) ...[
                                 const SizedBox(height: AppSpacing.xs),
                                 Text(
-                                  '自动无缝预热后继页数（WebP 落盘直出）',
+                                  '自动无缝预热后继页数（磁盘落盘直出）',
                                   style: tt.bodyMedium?.copyWith(
                                     fontWeight: FontWeight.w500,
                                   ),
@@ -800,6 +823,149 @@ class ReaderQualityPanel extends StatelessWidget {
                                   ],
                                 ),
                               ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+
+                    // ── Section 5: 性能加速、缓存格式与跨设备复用 ──
+                    if (onSrPerformanceModeChanged != null ||
+                        onSrCacheFormatChanged != null ||
+                        onSrReuseAnyProfileChanged != null ||
+                        onSrProtectDownloadedCacheChanged != null ||
+                        onOpenDiagnostics != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Material(
+                        color: cs.surfaceContainer,
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
+                        clipBehavior: Clip.antiAlias,
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (onSrPerformanceModeChanged != null) ...[
+                                Text(
+                                  '推理性能档位',
+                                  style: tt.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                SegmentedButton<SrPerformanceMode>(
+                                  key: const ValueKey(
+                                    'reader-sr-perf-mode-segment',
+                                  ),
+                                  showSelectedIcon: false,
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: SrPerformanceMode.balanced,
+                                      label: Text('均衡'),
+                                    ),
+                                    ButtonSegment(
+                                      value: SrPerformanceMode.performance,
+                                      label: Text('高性能'),
+                                    ),
+                                    ButtonSegment(
+                                      value: SrPerformanceMode.ultra,
+                                      label: Text('旗舰极速'),
+                                    ),
+                                  ],
+                                  selected: {settings.srPerformanceMode},
+                                  onSelectionChanged: (v) =>
+                                      onSrPerformanceModeChanged!(v.first),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '分块上限 ${settings.srPerformanceMode.maxNcnnTileSize} px（显存紧张时自动降档防闪退）',
+                                  style: tt.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                              if (onSrCacheFormatChanged != null) ...[
+                                const SizedBox(height: AppSpacing.sm),
+                                Text(
+                                  '超分落盘格式',
+                                  style: tt.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                SegmentedButton<SrCacheFormat>(
+                                  key: const ValueKey(
+                                    'reader-sr-cache-format-segment',
+                                  ),
+                                  showSelectedIcon: false,
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: SrCacheFormat.autoJpeg,
+                                      label: Text('高速 JPEG'),
+                                    ),
+                                    ButtonSegment(
+                                      value: SrCacheFormat.webp,
+                                      label: Text('省空间 WebP'),
+                                    ),
+                                  ],
+                                  selected: {settings.srCacheFormat},
+                                  onSelectionChanged: (v) =>
+                                      onSrCacheFormatChanged!(v.first),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  settings.srCacheFormat ==
+                                          SrCacheFormat.autoJpeg
+                                      ? '不透明页走硬件 JPEG (q=92) 提速落盘，含透明自动转 WebP'
+                                      : '强制 WebP (q=90)，体积更小但编码稍慢',
+                                  style: tt.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                              if (onSrReuseAnyProfileChanged != null)
+                                SwitchListTile(
+                                  key: const ValueKey(
+                                    'reader-sr-reuse-any-profile-switch',
+                                  ),
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: const Text('优先直出已有超分缓存'),
+                                  subtitle: const Text(
+                                    '平板导入或更高档位缓存 0 ms 直出，无需当前设备重算',
+                                  ),
+                                  value: settings.srReuseAnyProfile,
+                                  onChanged: onSrReuseAnyProfileChanged,
+                                ),
+                              if (onSrProtectDownloadedCacheChanged != null)
+                                SwitchListTile(
+                                  key: const ValueKey(
+                                    'reader-sr-protect-downloaded-switch',
+                                  ),
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: const Text('保护已下载章节超分缓存'),
+                                  subtitle: const Text('自动清理缓存上限时跳过已离线或导入的章节'),
+                                  value: settings.srProtectDownloadedCache,
+                                  onChanged: onSrProtectDownloadedCacheChanged,
+                                ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton.icon(
+                                  key: const ValueKey(
+                                    'reader-sr-diagnostics-btn',
+                                  ),
+                                  onPressed:
+                                      onOpenDiagnostics ??
+                                      () => showSrDiagnosticsSheet(context),
+                                  icon: const Icon(
+                                    Icons.speed_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text('耗时与崩溃诊断'),
+                                ),
+                              ),
                             ],
                           ),
                         ),

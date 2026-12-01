@@ -5,15 +5,44 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final seconds = _user.imageLoadTimeout;
     if (_ReaderPageState._cachedImageManager == null ||
         _ReaderPageState._cachedImageManagerTimeout != seconds) {
-      _ReaderPageState._cachedImageManager = CacheManager(
-        Config(
-          'readerImageCache',
-          fileService: _ReaderImageFileService(Duration(seconds: seconds)),
-        ),
+      _ReaderPageState._cachedImageManager = SharedReaderImageCache.obtain(
+        timeoutSeconds: seconds,
+        readerFileService: _ReaderImageFileService(Duration(seconds: seconds)),
       );
       _ReaderPageState._cachedImageManagerTimeout = seconds;
     }
     return _ReaderPageState._cachedImageManager!;
+  }
+
+  ImageProvider _srDirectImageProvider(File srFile) {
+    final screenSize = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final maxEdge =
+        ((_isHorizontalScrollMode ? screenSize.height : screenSize.width) *
+                dpr *
+                1.5)
+            .round()
+            .clamp(1440, 2880);
+    return ResizeImage.resizeIfNeeded(
+      _isHorizontalScrollMode ? null : maxEdge,
+      _isHorizontalScrollMode ? maxEdge : null,
+      FileImage(srFile),
+    );
+  }
+
+  ({File file, String profileId, bool reusedOtherProfile})? _peekDirectSrHit(
+    String chapterUuid,
+    int pageIndex,
+  ) {
+    if (_qualityCompareOriginal) return null;
+    final profile = _activeSrProfile;
+    if (profile == null && !_user.reader.srReuseAnyProfile) return null;
+    return _srQueue.peekBestCachedPageSync(
+      widget.pathWord,
+      chapterUuid,
+      pageIndex,
+      preferredProfileId: profile?.id,
+    );
   }
 
   // ── 图片预加载 ──
@@ -22,20 +51,17 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final detail = _detail;
     if (detail == null) return;
     final count = detail.contents.length;
-    final profile = _qualityCompareOriginal ? null : _activeSrProfile;
-    for (int offset = -range; offset <= range; offset++) {
+    final effectiveRange = _activeSrProfile != null && range > 2 ? 2 : range;
+    for (int offset = -effectiveRange; offset <= effectiveRange; offset++) {
       final i = centerIndex + offset;
       if (i < 0 || i >= count) continue;
-      final srHit = profile == null
-          ? null
-          : _srQueue.peekCachedPageSync(
-              widget.pathWord,
-              detail.uuid,
-              profile.id,
-              i,
-            );
+      final srHit = _peekDirectSrHit(detail.uuid, i);
       if (srHit != null) {
-        precacheImage(FileImage(srHit), context, onError: (_, _) {});
+        precacheImage(
+          _srDirectImageProvider(srHit.file),
+          context,
+          onError: (_, _) {},
+        );
         continue;
       }
       if (detail.isDownloaded) continue;
@@ -54,8 +80,8 @@ extension _ReaderImagePipeline on _ReaderPageState {
   /// 连续阅读预加载：以 (章节索引, 章节内索引) 为中心，预加载相邻图片（跨章）。
   void _preloadChainImages(int chapterIndex, int localIndex, {int range = 2}) {
     if (_chain.isEmpty) return;
-    final profile = _qualityCompareOriginal ? null : _activeSrProfile;
-    for (int offset = -range; offset <= range; offset++) {
+    final effectiveRange = _activeSrProfile != null && range > 2 ? 2 : range;
+    for (int offset = -effectiveRange; offset <= effectiveRange; offset++) {
       var ci = chapterIndex;
       var li = localIndex + offset;
       // 处理跨章回溯/前进
@@ -69,16 +95,13 @@ extension _ReaderImagePipeline on _ReaderPageState {
       }
       if (li < 0 || li >= _chain[ci].contents.length) continue;
       final chap = _chain[ci];
-      final srHit = profile == null
-          ? null
-          : _srQueue.peekCachedPageSync(
-              widget.pathWord,
-              chap.uuid,
-              profile.id,
-              li,
-            );
+      final srHit = _peekDirectSrHit(chap.uuid, li);
       if (srHit != null) {
-        precacheImage(FileImage(srHit), context, onError: (_, _) {});
+        precacheImage(
+          _srDirectImageProvider(srHit.file),
+          context,
+          onError: (_, _) {},
+        );
         continue;
       }
       if (chap.isDownloaded) continue;
@@ -280,18 +303,13 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final imageSource = chapter.contents[localIndex];
     File? enhancedFile;
     String? enhancedLabel;
-    final profile = _qualityCompareOriginal ? null : _activeSrProfile;
-    if (profile != null) {
-      final hit = _srQueue.peekCachedPageSync(
-        widget.pathWord,
-        chapter.uuid,
-        profile.id,
-        localIndex,
-      );
-      if (hit != null && await hit.exists()) {
-        enhancedFile = hit;
-        enhancedLabel = profile.shortLabel;
-      }
+    final directHit = _peekDirectSrHit(chapter.uuid, localIndex);
+    if (directHit != null && await directHit.file.exists()) {
+      enhancedFile = directHit.file;
+      enhancedLabel = directHit.reusedOtherProfile
+          ? SrProfile.labelForProfileId(directHit.profileId)
+          : (_activeSrProfile?.shortLabel ??
+                SrProfile.labelForProfileId(directHit.profileId));
     }
     if (!mounted) return;
 
@@ -487,7 +505,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     onlyLowRes: _user.reader.srOnlyLowRes,
   );
 
-  /// 扫描阅读链内所有章节在当前超分配置下的磁盘 WebP 索引，并更新 LRU 保护范围。
+  /// 扫描阅读链内所有章节的磁盘超分索引（含跨模型已导入缓存），并更新 LRU 保护范围。
   Future<void> _syncSrChapterIndices() async {
     if (!mounted || _chain.isEmpty) return;
     final profile = _activeSrProfile;
@@ -495,17 +513,25 @@ extension _ReaderImagePipeline on _ReaderPageState {
       for (final ch in _chain)
         SrDiskCache.chapterScopeKey(widget.pathWord, ch.uuid),
     ]);
-    if (profile == null) {
+    final reuseAny = _user.reader.srReuseAnyProfile;
+    if (profile == null && !reuseAny) {
       _srQueue.setPrefetchPages(const []);
       return;
     }
     await _srQueue.init();
     for (final ch in List<ChapterDetail>.of(_chain)) {
-      await _srQueue.diskCache.loadChapterIndex(
-        widget.pathWord,
-        ch.uuid,
-        profile.id,
-      );
+      if (reuseAny) {
+        await _srQueue.diskCache.loadChapterAllProfiles(
+          widget.pathWord,
+          ch.uuid,
+        );
+      } else if (profile != null) {
+        await _srQueue.diskCache.loadChapterIndex(
+          widget.pathWord,
+          ch.uuid,
+          profile.id,
+        );
+      }
     }
     final detail = _detail;
     if (detail != null) {
@@ -721,7 +747,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
 
   Widget _buildDirectSrCachedImage({
     required File srFile,
-    required SrProfile profile,
+    required String profileId,
+    required bool reusedOtherProfile,
+    required SrProfile? activeProfile,
     required ChapterDetail chapter,
     required int localIndex,
     required int retryKey,
@@ -737,19 +765,24 @@ extension _ReaderImagePipeline on _ReaderPageState {
     if (enhanceActive) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        const status = ReaderRestoreStatus(
+        final label = reusedOtherProfile
+            ? '已复用缓存 (${SrProfile.labelForProfileId(profileId)})'
+            : '磁盘缓存直出';
+        final status = ReaderRestoreStatus(
           ReaderRestoreStage.ready,
           cacheHit: true,
-          detail: '磁盘 WebP 直出',
+          detail: label,
         );
-        if (profile.isAiNcnn) {
+        final isAi =
+            activeProfile?.isAiNcnn ?? profileId.toLowerCase().contains('ncnn');
+        if (isAi) {
           _handleAiSrStatusChanged(status);
         } else {
           _handleRestoreStatusChanged(status);
         }
       });
     }
-    final provider = FileImage(srFile);
+    final provider = _srDirectImageProvider(srFile);
     return Image(
       key: ValueKey('reader-sr-direct-${srFile.path}'),
       image: provider,
@@ -778,10 +811,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
       errorBuilder: (_, _, _) {
         // 缓存文件意外丢失时刷新索引并回退原图。
         unawaited(
-          _srQueue.diskCache.loadChapterIndex(
+          _srQueue.diskCache.loadChapterAllProfiles(
             widget.pathWord,
             chapter.uuid,
-            profile.id,
           ),
         );
         return Container(
@@ -812,10 +844,6 @@ extension _ReaderImagePipeline on _ReaderPageState {
         ? (screenSize.height * MediaQuery.devicePixelRatioOf(context)).round()
         : (screenSize.width * MediaQuery.devicePixelRatioOf(context)).round();
 
-    // 竖向滚动模式下，占位符使用预估高度以防页面跳动；翻页模式占满
-    // viewport 不需要估算。横向滚动模式高度虽由外层 SizedBox 约束，
-    // 但宽度无约束，占位符会塌缩成加载指示器的宽度，图片加载完成后
-    // 宽度突变导致页面跳动，因此需要预估宽度。
     final estimatedPlaceholderH = !useFullViewport
         ? _estimatedPlaceholderHeight(imageSource)
         : null;
@@ -825,21 +853,16 @@ extension _ReaderImagePipeline on _ReaderPageState {
 
     Widget image;
 
-    // 命中结构化磁盘 WebP 超分缓存且非「原图对比」时：直接首帧 FileImage 直出（0ms 零闪烁、省一半纹理内存）。
+    // 命中结构化磁盘超分缓存（含跨模型已导入缓存）且非「原图对比」时：直接首帧直出（0ms 零重算、零闪烁）。
     final activeProfile = _qualityCompareOriginal ? null : _activeSrProfile;
-    final directSrFile = activeProfile == null
-        ? null
-        : _srQueue.peekCachedPageSync(
-            widget.pathWord,
-            chapter.uuid,
-            activeProfile.id,
-            localIndex,
-          );
+    final directHit = _peekDirectSrHit(chapter.uuid, localIndex);
 
-    if (directSrFile != null && activeProfile != null) {
+    if (directHit != null) {
       image = _buildDirectSrCachedImage(
-        srFile: directSrFile,
-        profile: activeProfile,
+        srFile: directHit.file,
+        profileId: directHit.profileId,
+        reusedOtherProfile: directHit.reusedOtherProfile,
+        activeProfile: activeProfile,
         chapter: chapter,
         localIndex: localIndex,
         retryKey: key,

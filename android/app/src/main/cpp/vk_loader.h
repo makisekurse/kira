@@ -59,6 +59,10 @@ struct VkFuncs {
   PFN_vkFreeMemory FreeMemory = nullptr;
   PFN_vkMapMemory MapMemory = nullptr;
   PFN_vkUnmapMemory UnmapMemory = nullptr;
+  PFN_vkInvalidateMappedMemoryRanges InvalidateMappedMemoryRanges = nullptr;
+  PFN_vkCreatePipelineCache CreatePipelineCache = nullptr;
+  PFN_vkDestroyPipelineCache DestroyPipelineCache = nullptr;
+  PFN_vkGetPipelineCacheData GetPipelineCacheData = nullptr;
   PFN_vkCreateShaderModule CreateShaderModule = nullptr;
   PFN_vkDestroyShaderModule DestroyShaderModule = nullptr;
   PFN_vkCreateDescriptorSetLayout CreateDescriptorSetLayout = nullptr;
@@ -168,6 +172,10 @@ struct VkFuncs {
     LOAD_DEV(FreeMemory);
     LOAD_DEV(MapMemory);
     LOAD_DEV(UnmapMemory);
+    LOAD_DEV(InvalidateMappedMemoryRanges);
+    LOAD_DEV(CreatePipelineCache);
+    LOAD_DEV(DestroyPipelineCache);
+    LOAD_DEV(GetPipelineCacheData);
     LOAD_DEV(CreateShaderModule);
     LOAD_DEV(DestroyShaderModule);
     LOAD_DEV(CreateDescriptorSetLayout);
@@ -192,10 +200,9 @@ struct VkFuncs {
   }
 
   void unload() {
-    if (library) {
-      dlclose(library);
-      library = nullptr;
-    }
+    // Intentionally avoid dlclose(libvulkan.so): Flutter's Impeller engine
+    // shares the Android Vulkan loader within the same process.
+    library = nullptr;
   }
 };
 

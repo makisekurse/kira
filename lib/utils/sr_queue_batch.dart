@@ -297,11 +297,14 @@ extension SrQueueManagerBatchOps on SrQueueManager {
       task.profile.id,
     );
 
-    // 用真实磁盘集合与跳过/失败记录重新校准进度，支持任意时刻精确断点续算。
+    // 用真实磁盘集合、在途编码集合与跳过/失败记录重新校准进度，支持任意时刻精确断点续算。
     var hitCount = 0;
     int? nextPageIndex;
+    int? followingPageIndex;
     for (var i = 0; i < detail.contents.length; i++) {
-      if (cachedPages.contains(i)) {
+      final pageKey =
+          '${task.comicPathWord}|${task.chapterUuid}|$i|${task.profile.id}';
+      if (cachedPages.contains(i) || _encodingPageKeys.contains(pageKey)) {
         hitCount++;
         continue;
       }
@@ -309,8 +312,11 @@ extension SrQueueManagerBatchOps on SrQueueManager {
           task.failedPageIndices.contains(i)) {
         continue;
       }
-      nextPageIndex = i;
-      break;
+      if (nextPageIndex == null) {
+        nextPageIndex = i;
+      } else {
+        followingPageIndex ??= i;
+      }
     }
 
     // 同步当前已有缓存计数（区分本轮新算 vs 既已存在）。
@@ -326,6 +332,9 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     task.failedPages = task.failedPageIndices.length;
 
     if (nextPageIndex == null) {
+      // 等待本话最后 1~2 页异步编码全部落盘后再标记完成。
+      await _drainPendingEncodes();
+      if (_disposed || !_p2Tasks.contains(task)) return;
       _chapterDetailCache.remove(task.chapterScopeKey);
       task.status =
           (task.failedPages > 0 &&
@@ -338,20 +347,41 @@ extension SrQueueManagerBatchOps on SrQueueManager {
       return;
     }
 
-    final pageSpec = SrPageSpec(
+    SrPageSpec buildSpec(int pageIndex) => SrPageSpec(
       comicPathWord: task.comicPathWord,
       comicName: task.comicName,
       chapterUuid: task.chapterUuid,
       chapterName: task.chapterName,
-      pageIndex: nextPageIndex,
+      pageIndex: pageIndex,
       totalPages: detail.contents.length,
-      imageSource: detail.contents[nextPageIndex],
+      imageSource: detail.contents[pageIndex],
       isDownloaded: detail.isDownloaded,
       profile: task.profile,
       onlyLowRes: task.onlyLowRes,
     );
 
-    final outcome = await _computePage(pageSpec, SrPriority.p2Batch);
+    final pageSpec = buildSpec(nextPageIndex);
+    final nextHint = followingPageIndex != null
+        ? buildSpec(followingPageIndex)
+        : null;
+    final pageIdx = nextPageIndex;
+
+    final outcome = await _computePage(
+      pageSpec,
+      SrPriority.p2Batch,
+      nextHint: nextHint,
+      asyncEncode: true,
+      onAsyncEncodeDone: (ok, error) {
+        if (_disposed || !_p2Tasks.contains(task)) return;
+        if (!ok) {
+          if (task.computedPages > 0) task.computedPages--;
+          task.failedPageIndices.add(pageIdx);
+          task.failedPages = task.failedPageIndices.length;
+          task.lastError = error ?? '超分图编码落盘失败';
+          _notifyAndPersist();
+        }
+      },
+    );
     if (_disposed || !_p2Tasks.contains(task)) return;
 
     task.updatedAtMs = DateTime.now().millisecondsSinceEpoch;
@@ -381,6 +411,8 @@ extension SrQueueManagerBatchOps on SrQueueManager {
 
     if (task.status == SrChapterTaskStatus.running &&
         task.processedPages >= task.totalPages) {
+      await _drainPendingEncodes();
+      if (_disposed || !_p2Tasks.contains(task)) return;
       _chapterDetailCache.remove(task.chapterScopeKey);
       task.status =
           (task.failedPages > 0 &&

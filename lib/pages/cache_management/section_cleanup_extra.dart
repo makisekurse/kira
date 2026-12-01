@@ -65,13 +65,13 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
           await _clearTempDiagnosticRaw(item);
         }
       }
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(
           context,
           l10n.cacheSafeCleanDoneToast(_formatBytes(regenerableBytes)),
         );
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);
@@ -99,10 +99,10 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
       if (section.id.startsWith('image:')) {
         PaintingBinding.instance.imageCache.clear();
       }
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheEntryDeletedToast(entry.name));
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
@@ -124,10 +124,10 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
         await UserManager().theme.setAppFontFamily(FontManager.defaultFontId);
       }
       await reloadRuntimeSettings();
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheSingleFontDeletedToast(font.name));
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
@@ -151,10 +151,10 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
         await UserManager().reader.setAiSrModelId('');
       }
       await reloadRuntimeSettings();
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheSingleSrModelDeletedToast(model.name));
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
@@ -170,7 +170,130 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
         protectedChapterKeys: SrQueueManager.instance.protectedChapterKeys,
       ),
     );
-    await _loadEntries();
+    await _refreshSrDiskInventory();
+  }
+
+  void _toggleSrBatchSelecting() {
+    _setState(() {
+      _srBatchSelecting = !_srBatchSelecting;
+      if (!_srBatchSelecting) {
+        _selectedSrChapterPaths.clear();
+      }
+    });
+  }
+
+  void _toggleSrChapterSelected(SrCacheChapterEntry chapter) {
+    _setState(() {
+      if (!_selectedSrChapterPaths.add(chapter.dirPath)) {
+        _selectedSrChapterPaths.remove(chapter.dirPath);
+      }
+    });
+  }
+
+  void _toggleSrComicSelected(SrCacheComicEntry comic) {
+    final chapterPaths = comic.chapters.map((c) => c.dirPath).toList();
+    final allSelected =
+        chapterPaths.isNotEmpty &&
+        chapterPaths.every(_selectedSrChapterPaths.contains);
+    _setState(() {
+      if (allSelected) {
+        _selectedSrChapterPaths.removeAll(chapterPaths);
+      } else {
+        _selectedSrChapterPaths.addAll(chapterPaths);
+      }
+    });
+  }
+
+  Future<bool> _confirmSrItemDelete({
+    required String title,
+    required String content,
+  }) async {
+    if (_skipSrDeleteConfirmInSession) return true;
+    final l10n = AppLocalizations.of(context)!;
+    var skipInSession = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(content),
+              const SizedBox(height: AppSpacing.sm),
+              CheckboxListTile(
+                key: const ValueKey('cache-sr-skip-confirm-checkbox'),
+                value: skipInSession,
+                onChanged: (v) =>
+                    setDialogState(() => skipInSession = v == true),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('本次会话连续删除不再确认'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l10n.cancelButton),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l10n.deleteButton),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true && skipInSession && mounted) {
+      _setState(() => _skipSrDeleteConfirmInSession = true);
+    }
+    return confirmed == true;
+  }
+
+  Future<void> _deleteSelectedSrChapters() async {
+    final selected = <SrCacheChapterEntry>[
+      for (final comic in _srDiskInventory.comics)
+        for (final chapter in comic.chapters)
+          if (_selectedSrChapterPaths.contains(chapter.dirPath)) chapter,
+    ];
+    if (selected.isEmpty) return;
+
+    final l10n = AppLocalizations.of(context)!;
+    final totalBytes = selected.fold<int>(0, (sum, c) => sum + c.bytes);
+    final ok = await _confirmDialog(
+      title: '批量删除超分缓存',
+      content:
+          '将删除已选 ${selected.length} 话的超分缓存（${_formatBytes(totalBytes)}），不影响原图离线下载。',
+      actionLabel: l10n.deleteButton,
+    );
+    if (!ok) return;
+
+    try {
+      await SrQueueManager.instance.runWithCacheLock(() async {
+        for (final chapter in selected) {
+          await SrDiskCache.instance.deleteChapterCache(
+            comicPathWord: chapter.comicPathWord,
+            chapterUuid: chapter.chapterUuid,
+            dirPath: chapter.dirPath,
+          );
+        }
+      });
+      _setState(() {
+        _selectedSrChapterPaths.clear();
+        _srBatchSelecting = false;
+      });
+      await _refreshSrDiskInventory();
+      if (mounted) {
+        showToast(context, '已删除 ${selected.length} 话超分缓存');
+      }
+    } catch (e) {
+      if (mounted) {
+        showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
+      }
+    }
   }
 
   Future<void> _clearAllSrDiskCache() async {
@@ -186,8 +309,8 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
       await SrQueueManager.instance.runWithCacheLock(
         () => SrDiskCache.instance.clearAll(),
       );
+      await _refreshSrDiskInventory();
       if (mounted) showToast(context, l10n.cacheSrDiskClearedToast);
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);
@@ -210,8 +333,8 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
           dirPath: comic.dirPath,
         ),
       );
+      await _refreshSrDiskInventory();
       if (mounted) showToast(context, l10n.cacheSrDiskClearedToast);
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
@@ -221,10 +344,9 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
 
   Future<void> _deleteSrChapter(SrCacheChapterEntry chapter) async {
     final l10n = AppLocalizations.of(context)!;
-    final ok = await _confirmDialog(
+    final ok = await _confirmSrItemDelete(
       title: l10n.deleteButton,
       content: '${chapter.chapterName} (${_formatBytes(chapter.bytes)})',
-      actionLabel: l10n.deleteButton,
     );
     if (!ok) return;
     try {
@@ -235,8 +357,8 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
           dirPath: chapter.dirPath,
         ),
       );
+      await _refreshSrDiskInventory();
       if (mounted) showToast(context, l10n.cacheSrDiskClearedToast);
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
@@ -246,10 +368,9 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
 
   Future<void> _deleteSrProfile(SrCacheProfileEntry profile) async {
     final l10n = AppLocalizations.of(context)!;
-    final ok = await _confirmDialog(
+    final ok = await _confirmSrItemDelete(
       title: l10n.deleteButton,
       content: '${profile.displayName} (${_formatBytes(profile.bytes)})',
-      actionLabel: l10n.deleteButton,
     );
     if (!ok) return;
     try {
@@ -261,8 +382,8 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
           dirPath: profile.dirPath,
         ),
       );
+      await _refreshSrDiskInventory();
       if (mounted) showToast(context, l10n.cacheSrDiskClearedToast);
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
@@ -283,10 +404,10 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
     if (!ok) return;
     try {
       await _clearTempDiagnosticRaw(item);
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheImageCacheClearedToast(item.label));
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);

@@ -50,6 +50,11 @@ Engine::~Engine() {
     if (sampler_linear_ != VK_NULL_HANDLE) {
       vk_.DestroySampler(device_, sampler_linear_, nullptr);
     }
+    if (pipeline_cache_ != VK_NULL_HANDLE) {
+      savePipelineCache();
+      vk_.DestroyPipelineCache(device_, pipeline_cache_, nullptr);
+      pipeline_cache_ = VK_NULL_HANDLE;
+    }
     if (fence_ != VK_NULL_HANDLE) {
       vk_.DestroyFence(device_, fence_, nullptr);
     }
@@ -261,6 +266,7 @@ bool Engine::findMemoryType(uint32_t type_bits,
 
 bool Engine::createStagingBuffer(VkDeviceSize size,
                                  VkBufferUsageFlags usage,
+                                 bool prefer_cached,
                                  GpuStagingBuffer& out,
                                  std::string& err) {
   VkBufferCreateInfo b_ci{};
@@ -275,11 +281,34 @@ bool Engine::createStagingBuffer(VkDeviceSize size,
   VkMemoryRequirements req{};
   vk_.GetBufferMemoryRequirements(device_, out.buffer, &req);
   uint32_t mem_idx = 0;
-  if (!findMemoryType(req.memoryTypeBits,
-                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                      mem_idx)) {
-    err = "No host-visible coherent Vulkan memory type found";
+  bool coherent = true;
+  bool found = false;
+  if (prefer_cached) {
+    if (findMemoryType(req.memoryTypeBits,
+                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                           VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                       mem_idx)) {
+      found = true;
+      coherent = true;
+    } else if (findMemoryType(req.memoryTypeBits,
+                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                  VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                              mem_idx)) {
+      found = true;
+      coherent = false;
+    }
+  }
+  if (!found &&
+      findMemoryType(req.memoryTypeBits,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                     mem_idx)) {
+    found = true;
+    coherent = true;
+  }
+  if (!found) {
+    err = "No host-visible Vulkan memory type found";
     destroyStagingBuffer(out);
     return false;
   }
@@ -304,6 +333,7 @@ bool Engine::createStagingBuffer(VkDeviceSize size,
     return false;
   }
   out.size = size;
+  out.coherent = coherent;
   return true;
 }
 
@@ -321,6 +351,7 @@ void Engine::destroyStagingBuffer(GpuStagingBuffer& buf) {
     buf.memory = VK_NULL_HANDLE;
   }
   buf.size = 0;
+  buf.coherent = true;
 }
 
 bool Engine::createGpuImage(uint32_t dim,
@@ -437,9 +468,9 @@ bool Engine::ensureSlotPool(uint32_t required_dim,
     const uint32_t out_dim = next_dim * next_out_scale;
     const VkDeviceSize out_bytes =
         static_cast<VkDeviceSize>(out_dim) * out_dim * 4u;
-    if (!createStagingBuffer(in_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+    if (!createStagingBuffer(in_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false,
                              upload_buf_, err) ||
-        !createStagingBuffer(out_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        !createStagingBuffer(out_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true,
                              download_buf_, err) ||
         !createGpuImage(next_dim, VK_FORMAT_R8G8B8A8_UNORM,
                         VK_IMAGE_USAGE_TRANSFER_DST_BIT |
@@ -460,7 +491,7 @@ bool Engine::ensureSlotPool(uint32_t required_dim,
     const uint32_t out_dim = pool_dim_ * next_out_scale;
     const VkDeviceSize out_bytes =
         static_cast<VkDeviceSize>(out_dim) * out_dim * 4u;
-    if (!createStagingBuffer(out_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    if (!createStagingBuffer(out_bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true,
                              download_buf_, err) ||
         !createGpuImage(out_dim, VK_FORMAT_R8G8B8A8_UNORM,
                         VK_IMAGE_USAGE_STORAGE_BIT |

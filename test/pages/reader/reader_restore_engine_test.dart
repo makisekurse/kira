@@ -238,7 +238,7 @@ void main() {
       );
       addTearDown(controller.dispose);
 
-      final lowRes = await _solidImage(16, 12, 80, 90, 100);
+      final lowRes = await _solidImage(16, 16, 80, 90, 100);
       addTearDown(lowRes.dispose);
 
       const sel2x = ReaderRestoreSelection(
@@ -257,7 +257,7 @@ void main() {
         onlyLowRes: true,
       );
       expect(out.image.width, 32);
-      expect(out.image.height, 24);
+      expect(out.image.height, 32);
       out.image.dispose();
 
       final viewerImg = controller.peekCachedForViewer('low-1');
@@ -275,7 +275,7 @@ void main() {
       final hit2 = controller.peekCached(
         sourceKey: 'low-2',
         width: 16,
-        height: 12,
+        height: 16,
         selection: sel2x,
       );
       expect(hit2, isNotNull);

@@ -40,6 +40,22 @@ KIRA_NCNN_EXPORT const char* kira_ncnn_backend_name(
 
 KIRA_NCNN_EXPORT int32_t kira_ncnn_is_gpu(const KiraNcnnEngine* engine);
 
+KIRA_NCNN_EXPORT int32_t kira_ncnn_heap_budget_mb(
+    const KiraNcnnEngine* engine);
+
+KIRA_NCNN_EXPORT int32_t kira_ncnn_last_tile_size(
+    const KiraNcnnEngine* engine);
+
+// Process-wide atomic generation counter for lock-free, UAF-proof cancellation
+// across Isolates. Callers may pass cancel_gen_ptr = NULL and expected_gen > 0
+// to kira_ncnn_upscale_rgba to check against this atomic slot.
+KIRA_NCNN_EXPORT int32_t kira_ncnn_bump_generation(void);
+KIRA_NCNN_EXPORT int32_t kira_ncnn_current_generation(void);
+
+// Releases pooled temporary GPU staging/blob allocations while keeping the
+// loaded model and Vulkan pipelines warm.
+KIRA_NCNN_EXPORT void kira_ncnn_trim_memory(KiraNcnnEngine* engine);
+
 // Loads an ncnn .param + .bin model from filesystem paths.
 // input_blob / output_blob may be NULL or empty to auto-detect from the graph.
 KIRA_NCNN_EXPORT int32_t kira_ncnn_load_model(
@@ -57,7 +73,8 @@ KIRA_NCNN_EXPORT int32_t kira_ncnn_load_model(
 // Upscales an RGBA8888 image (width x height) into dst_rgba
 // ((width * scale) x (height * scale) x 4 bytes).
 // When cancel_gen_ptr is non-null, checks *cancel_gen_ptr != expected_gen before
-// each tile and returns KIRA_NCNN_CANCELLED promptly if superseded.
+// each tile. When cancel_gen_ptr is null and expected_gen > 0, checks the
+// process-wide atomic generation slot instead.
 KIRA_NCNN_EXPORT int32_t kira_ncnn_upscale_rgba(
     KiraNcnnEngine* engine,
     const uint8_t* src_rgba,

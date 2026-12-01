@@ -78,6 +78,55 @@ enum ReaderFastUpscaleMode {
   };
 }
 
+/// 超分推理性能档位（控制原生 Vulkan 分块 Tile 大小上限）。
+enum SrPerformanceMode {
+  balanced('balanced'),
+  performance('performance'),
+  ultra('ultra');
+
+  final String storageValue;
+  const SrPerformanceMode(this.storageValue);
+
+  int get maxNcnnTileSize => switch (this) {
+    SrPerformanceMode.balanced => 256,
+    SrPerformanceMode.performance => 384,
+    SrPerformanceMode.ultra => 512,
+  };
+
+  int get maxRestoreTileSize => switch (this) {
+    SrPerformanceMode.balanced => 256,
+    SrPerformanceMode.performance => 384,
+    SrPerformanceMode.ultra => 512,
+  };
+
+  static SrPerformanceMode fromStorage(String? value) => switch (value) {
+    'balanced' => SrPerformanceMode.balanced,
+    'ultra' => SrPerformanceMode.ultra,
+    _ => SrPerformanceMode.performance,
+  };
+}
+
+/// 超分磁盘缓存图片编码格式。
+enum SrCacheFormat {
+  /// 无透明通道走硬件加速 JPEG(q=92)，含透明通道自动回退 WebP。
+  autoJpeg('auto_jpeg'),
+
+  /// 强制使用 WebP(q=90) 优先省空间。
+  webp('webp');
+
+  final String storageValue;
+  const SrCacheFormat(this.storageValue);
+
+  String get nativeCodecFormat => this == SrCacheFormat.webp ? 'webp' : 'jpeg';
+  String get defaultExtension => this == SrCacheFormat.webp ? 'webp' : 'jpg';
+  int get defaultQuality => this == SrCacheFormat.webp ? 90 : 92;
+
+  static SrCacheFormat fromStorage(String? value) => switch (value) {
+    'webp' => SrCacheFormat.webp,
+    _ => SrCacheFormat.autoJpeg,
+  };
+}
+
 /// Reader-specific settings, extracted from UserManager.
 ///
 /// Each field change notifies only the listeners of *this* store,
@@ -114,6 +163,11 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   static const _keySrAutoQueueChapters = 'reader_sr_auto_queue_chapters';
   static const _keySrBgChargingOnly = 'reader_sr_bg_charging_only';
   static const _keySrBgPauseLowBattery = 'reader_sr_bg_pause_low_battery';
+  static const _keySrPerformanceMode = 'reader_sr_performance_mode';
+  static const _keySrCacheFormat = 'reader_sr_cache_format';
+  static const _keySrReuseAnyProfile = 'reader_sr_reuse_any_profile';
+  static const _keySrProtectDownloadedCache =
+      'reader_sr_protect_downloaded_cache';
   static const _keyImageGap = 'reader_image_gap';
   static const _keyVolumeKey = 'reader_volume_key';
   static const _keyKeepScreenOn = 'reader_keep_screen_on';
@@ -208,6 +262,10 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   int _srAutoQueueChapters = 0;
   bool _srBgChargingOnly = false;
   bool _srBgPauseLowBattery = true;
+  SrPerformanceMode _srPerformanceMode = SrPerformanceMode.performance;
+  SrCacheFormat _srCacheFormat = SrCacheFormat.autoJpeg;
+  bool _srReuseAnyProfile = true;
+  bool _srProtectDownloadedCache = true;
   double _imageGap = 0.0;
   bool _volumeKey = true;
   bool _keepScreenOn = true;
@@ -302,14 +360,25 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   bool get srPrefetchNext => _srPrefetchNext;
   int get srPrefetchCount => _srPrefetchCount;
 
-  /// 结构化 WebP 超分磁盘缓存上限（MB，0 表示不限）。
-  static const List<int> srCacheLimitMbOptions = <int>[256, 512, 1024, 2048, 0];
+  /// 结构化超分磁盘缓存上限（MB，0 表示不限）。
+  static const List<int> srCacheLimitMbOptions = <int>[
+    256,
+    512,
+    1024,
+    2048,
+    4096,
+    0,
+  ];
   static const List<int> srAutoQueueChapterOptions = <int>[0, 1, 3, 5, 10];
 
   int get srCacheLimitMb => _srCacheLimitMb;
   int get srAutoQueueChapters => _srAutoQueueChapters;
   bool get srBgChargingOnly => _srBgChargingOnly;
   bool get srBgPauseLowBattery => _srBgPauseLowBattery;
+  SrPerformanceMode get srPerformanceMode => _srPerformanceMode;
+  SrCacheFormat get srCacheFormat => _srCacheFormat;
+  bool get srReuseAnyProfile => _srReuseAnyProfile;
+  bool get srProtectDownloadedCache => _srProtectDownloadedCache;
 
   /// L2 离线快速增强是否启用（1× 修复或 2× 超分）。
   bool get hasOfflineEnhance =>
@@ -457,6 +526,15 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     );
     _srBgChargingOnly = prefs.getBool(_keySrBgChargingOnly) ?? false;
     _srBgPauseLowBattery = prefs.getBool(_keySrBgPauseLowBattery) ?? true;
+    _srPerformanceMode = SrPerformanceMode.fromStorage(
+      prefs.getString(_keySrPerformanceMode),
+    );
+    _srCacheFormat = SrCacheFormat.fromStorage(
+      prefs.getString(_keySrCacheFormat),
+    );
+    _srReuseAnyProfile = prefs.getBool(_keySrReuseAnyProfile) ?? true;
+    _srProtectDownloadedCache =
+        prefs.getBool(_keySrProtectDownloadedCache) ?? true;
     _imageGap = prefs.getDouble(_keyImageGap) ?? 0.0;
     _volumeKey = prefs.getBool(_keyVolumeKey) ?? true;
     _keepScreenOn = prefs.getBool(_keyKeepScreenOn) ?? true;
@@ -706,6 +784,30 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     if (_srBgPauseLowBattery == value) return;
     _srBgPauseLowBattery = value;
     await setBool(_keySrBgPauseLowBattery, value);
+  }
+
+  Future<void> setSrPerformanceMode(SrPerformanceMode value) async {
+    if (_srPerformanceMode == value) return;
+    _srPerformanceMode = value;
+    await setString(_keySrPerformanceMode, value.storageValue);
+  }
+
+  Future<void> setSrCacheFormat(SrCacheFormat value) async {
+    if (_srCacheFormat == value) return;
+    _srCacheFormat = value;
+    await setString(_keySrCacheFormat, value.storageValue);
+  }
+
+  Future<void> setSrReuseAnyProfile(bool value) async {
+    if (_srReuseAnyProfile == value) return;
+    _srReuseAnyProfile = value;
+    await setBool(_keySrReuseAnyProfile, value);
+  }
+
+  Future<void> setSrProtectDownloadedCache(bool value) async {
+    if (_srProtectDownloadedCache == value) return;
+    _srProtectDownloadedCache = value;
+    await setBool(_keySrProtectDownloadedCache, value);
   }
 
   Future<void> setImageGap(double value) async {

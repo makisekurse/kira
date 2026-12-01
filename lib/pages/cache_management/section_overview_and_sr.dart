@@ -142,21 +142,37 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
     required this.inventory,
     required this.limitMb,
     required this.formatBytes,
+    required this.srBatchSelecting,
+    required this.selectedChapterPaths,
+    required this.skipConfirmInSession,
     required this.onLimitChanged,
     required this.onClearAll,
     required this.onDeleteComic,
     required this.onDeleteChapter,
     required this.onDeleteProfile,
+    required this.onToggleBatchSelecting,
+    required this.onToggleComicSelected,
+    required this.onToggleChapterSelected,
+    required this.onDeleteSelectedChapters,
+    required this.onResetSkipConfirm,
   });
 
   final SrCacheInventory inventory;
   final int limitMb;
   final String Function(int bytes) formatBytes;
+  final bool srBatchSelecting;
+  final Set<String> selectedChapterPaths;
+  final bool skipConfirmInSession;
   final ValueChanged<int> onLimitChanged;
   final VoidCallback onClearAll;
   final ValueChanged<SrCacheComicEntry> onDeleteComic;
   final ValueChanged<SrCacheChapterEntry> onDeleteChapter;
   final ValueChanged<SrCacheProfileEntry> onDeleteProfile;
+  final VoidCallback onToggleBatchSelecting;
+  final ValueChanged<SrCacheComicEntry> onToggleComicSelected;
+  final ValueChanged<SrCacheChapterEntry> onToggleChapterSelected;
+  final VoidCallback onDeleteSelectedChapters;
+  final VoidCallback onResetSkipConfirm;
 
   String _limitLabel(AppLocalizations l10n, int mb) {
     if (mb <= 0) return l10n.cacheSrDiskLimitUnlimited;
@@ -230,90 +246,192 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (!isEmpty) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('cache-sr-batch-toggle'),
+                        onPressed: onToggleBatchSelecting,
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: Icon(
+                          srBatchSelecting
+                              ? Icons.close_rounded
+                              : Icons.checklist_rounded,
+                          size: 16,
+                        ),
+                        label: Text(srBatchSelecting ? '退出批量删除' : '批量删除章节'),
+                      ),
+                      if (srBatchSelecting)
+                        FilledButton.icon(
+                          key: const ValueKey('cache-sr-batch-delete-btn'),
+                          onPressed: selectedChapterPaths.isEmpty
+                              ? null
+                              : onDeleteSelectedChapters,
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(
+                            Icons.delete_sweep_rounded,
+                            size: 16,
+                          ),
+                          label: Text('删除已选 (${selectedChapterPaths.length})'),
+                        ),
+                      if (!srBatchSelecting && skipConfirmInSession)
+                        InputChip(
+                          key: const ValueKey('cache-sr-skip-confirm-chip'),
+                          label: const Text('本次连续删免确认'),
+                          onDeleted: onResetSkipConfirm,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
           if (!isEmpty) ...[
             const Divider(height: 1),
             for (final comic in inventory.comics)
-              ExpansionTile(
-                shape: const Border(),
-                collapsedShape: const Border(),
-                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-                title: Text(
-                  comic.comicName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '${comic.chapters.length} 话 · ${comic.pageCount} 页 · ${formatBytes(comic.bytes)}',
-                  style: tt.bodySmall,
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: l10n.deleteButton,
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: () => onDeleteComic(comic),
+              Builder(
+                builder: (context) {
+                  final totalChapters = comic.chapters.length;
+                  final selectedInComic = comic.chapters
+                      .where((c) => selectedChapterPaths.contains(c.dirPath))
+                      .length;
+                  final bool? comicCheckValue = selectedInComic == 0
+                      ? false
+                      : (selectedInComic == totalChapters ? true : null);
+
+                  return ExpansionTile(
+                    key: PageStorageKey<String>('sr-comic-${comic.dirPath}'),
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                    leading: srBatchSelecting
+                        ? Checkbox(
+                            key: ValueKey(
+                              'cache-sr-select-comic-${comic.comicPathWord}',
+                            ),
+                            tristate: true,
+                            value: comicCheckValue,
+                            onChanged: (_) => onToggleComicSelected(comic),
+                          )
+                        : null,
+                    title: Text(
+                      comic.comicName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const Icon(Icons.expand_more_rounded),
-                  ],
-                ),
-                children: [
-                  for (final chapter in comic.chapters)
-                    ExpansionTile(
-                      shape: const Border(),
-                      collapsedShape: const Border(),
-                      tilePadding: const EdgeInsets.only(left: 28, right: 16),
-                      title: Text(
-                        chapter.chapterName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${chapter.pageCount} 页 · ${formatBytes(chapter.bytes)}',
-                        style: tt.bodySmall,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: l10n.deleteButton,
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 20,
-                            ),
-                            onPressed: () => onDeleteChapter(chapter),
-                          ),
-                          const Icon(Icons.expand_more_rounded),
-                        ],
-                      ),
+                    subtitle: Text(
+                      '${comic.chapters.length} 话 · ${comic.pageCount} 页 · ${formatBytes(comic.bytes)}',
+                      style: tt.bodySmall,
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        for (final profile in chapter.profiles)
-                          ListTile(
-                            dense: true,
-                            contentPadding: const EdgeInsets.only(
-                              left: 44,
-                              right: 16,
+                        if (!srBatchSelecting)
+                          IconButton(
+                            key: ValueKey(
+                              'cache-sr-delete-comic-${comic.comicPathWord}',
                             ),
-                            title: Text(profile.displayName),
-                            subtitle: Text(
-                              '${profile.pageCount} 页 · ${formatBytes(profile.bytes)}',
-                              style: tt.bodySmall,
-                            ),
-                            trailing: IconButton(
-                              tooltip: l10n.deleteButton,
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 18,
-                              ),
-                              onPressed: () => onDeleteProfile(profile),
-                            ),
+                            tooltip: l10n.deleteButton,
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            onPressed: () => onDeleteComic(comic),
                           ),
+                        const Icon(Icons.expand_more_rounded),
                       ],
                     ),
-                ],
+                    children: [
+                      for (final chapter in comic.chapters)
+                        ExpansionTile(
+                          key: PageStorageKey<String>(
+                            'sr-chapter-${chapter.dirPath}',
+                          ),
+                          shape: const Border(),
+                          collapsedShape: const Border(),
+                          tilePadding: EdgeInsets.only(
+                            left: srBatchSelecting ? 20 : 28,
+                            right: 16,
+                          ),
+                          leading: srBatchSelecting
+                              ? Checkbox(
+                                  key: ValueKey(
+                                    'cache-sr-select-chapter-${chapter.comicPathWord}-${chapter.chapterUuid}',
+                                  ),
+                                  value: selectedChapterPaths.contains(
+                                    chapter.dirPath,
+                                  ),
+                                  onChanged: (_) =>
+                                      onToggleChapterSelected(chapter),
+                                )
+                              : null,
+                          title: Text(
+                            chapter.chapterName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${chapter.pageCount} 页 · ${formatBytes(chapter.bytes)}',
+                            style: tt.bodySmall,
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!srBatchSelecting)
+                                IconButton(
+                                  key: ValueKey(
+                                    'cache-sr-delete-chapter-${chapter.comicPathWord}-${chapter.chapterUuid}',
+                                  ),
+                                  tooltip: l10n.deleteButton,
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 20,
+                                  ),
+                                  onPressed: () => onDeleteChapter(chapter),
+                                ),
+                              const Icon(Icons.expand_more_rounded),
+                            ],
+                          ),
+                          children: [
+                            for (final profile in chapter.profiles)
+                              ListTile(
+                                key: ValueKey('sr-profile-${profile.dirPath}'),
+                                dense: true,
+                                contentPadding: const EdgeInsets.only(
+                                  left: 44,
+                                  right: 16,
+                                ),
+                                title: Text(profile.displayName),
+                                subtitle: Text(
+                                  '${profile.pageCount} 页 · ${formatBytes(profile.bytes)}',
+                                  style: tt.bodySmall,
+                                ),
+                                trailing: srBatchSelecting
+                                    ? null
+                                    : IconButton(
+                                        key: ValueKey(
+                                          'cache-sr-delete-profile-${profile.comicPathWord}-${profile.chapterUuid}-${profile.profileId}',
+                                        ),
+                                        tooltip: l10n.deleteButton,
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () =>
+                                            onDeleteProfile(profile),
+                                      ),
+                              ),
+                          ],
+                        ),
+                    ],
+                  );
+                },
               ),
           ],
         ],

@@ -32,6 +32,7 @@ import '../pages/novel_filter_page.dart';
 import '../pages/novel_history_page.dart';
 import '../pages/novel_home_page.dart';
 import '../pages/novel_reader_page.dart';
+import '../pages/offline_transfer_page.dart';
 import '../pages/profile_page.dart';
 import '../pages/ranking_page.dart';
 import '../pages/reader_page.dart';
@@ -84,6 +85,7 @@ final class AppRoutes {
   static const network = 'network';
   static const aiConfig = 'ai_config';
   static const downloadCenter = 'download_center';
+  static const offlineTransfer = 'offline_transfer';
   static const browseHistory = 'browse_history';
   static const bookmarks = 'bookmarks';
   static const noticeCenter = 'notice_center';
@@ -507,6 +509,15 @@ GoRouter createAppRouter() {
             initialTab: initialTab,
             initialQueueSub: sub,
           );
+        },
+      ),
+      GoRoute(
+        path: '/offline-transfer',
+        name: AppRoutes.offlineTransfer,
+        builder: (context, state) {
+          final initialTab =
+              int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0;
+          return OfflineTransferPage(initialTab: initialTab);
         },
       ),
       GoRoute(

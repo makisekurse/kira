@@ -36,6 +36,7 @@ import '../utils/network_error.dart';
 import '../utils/reader_system_ui.dart';
 import '../utils/reading_history.dart';
 import '../utils/reading_stats.dart';
+import '../utils/shared_reader_image_cache.dart';
 import '../utils/sr_disk_cache.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
@@ -1012,6 +1013,23 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                   if (count > 0) {
                     unawaited(_enqueueAutoChainChapters());
                   }
+                  if (mounted) setState(() {});
+                },
+                onSrPerformanceModeChanged: (mode) async {
+                  await _user.reader.setSrPerformanceMode(mode);
+                  if (mounted) setState(() {});
+                },
+                onSrCacheFormatChanged: (format) async {
+                  await _user.reader.setSrCacheFormat(format);
+                  if (mounted) setState(() {});
+                },
+                onSrReuseAnyProfileChanged: (value) async {
+                  await _user.reader.setSrReuseAnyProfile(value);
+                  unawaited(_syncSrChapterIndices());
+                  if (mounted) setState(() {});
+                },
+                onSrProtectDownloadedCacheChanged: (value) async {
+                  await _user.reader.setSrProtectDownloadedCache(value);
                   if (mounted) setState(() {});
                 },
                 currentChapterCachedPages: _currentChapterSrCachedCount,

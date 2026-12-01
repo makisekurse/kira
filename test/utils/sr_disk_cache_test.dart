@@ -250,4 +250,76 @@ void main() {
     expect(after.fileCount, 0);
     expect(after.bytes, 0);
   });
+
+  test('双格式 .jpg/.webp 兼容、同页切换格式自动清理旧扩展名与跨档位 0ms 复用', () async {
+    // 1. 先落盘低档位 .webp，再同页以 .jpg 覆盖（应自动删除旧 .webp）
+    final oldWebp = await writeCachedPage(
+      comic: 'c-dual',
+      comicName: '双格式',
+      chapter: 'ch-1',
+      chapterName: '第 1 话',
+      profile: profileA,
+      pageIndex: 0,
+      sizeBytes: 512,
+    );
+    expect(oldWebp.existsSync(), isTrue);
+
+    final newJpgPath = await cache.resolvePageFilePath(
+      'c-dual',
+      'ch-1',
+      profileA.id,
+      0,
+      extension: 'jpg',
+    );
+    await File(newJpgPath!).writeAsBytes(List<int>.filled(700, 9));
+    await cache.markPageCached(
+      comicPathWord: 'c-dual',
+      comicName: '双格式',
+      chapterUuid: 'ch-1',
+      chapterName: '第 1 话',
+      totalPages: 5,
+      profile: profileA,
+      pageIndex: 0,
+      actualFilePath: newJpgPath,
+      limitMb: 0,
+    );
+    expect(oldWebp.existsSync(), isFalse);
+    expect(File(newJpgPath).existsSync(), isTrue);
+
+    // 2. 写入更高画质 profileB 的 .jpg，验证跨档位 0ms 命中优先选中更高画质模型
+    final hiPath = await cache.resolvePageFilePath(
+      'c-dual',
+      'ch-1',
+      profileB.id,
+      2,
+      extension: 'jpg',
+    );
+    await File(hiPath!).parent.create(recursive: true);
+    await File(hiPath).writeAsBytes(List<int>.filled(900, 5));
+    await cache.markPageCached(
+      comicPathWord: 'c-dual',
+      comicName: '双格式',
+      chapterUuid: 'ch-1',
+      chapterName: '第 1 话',
+      totalPages: 5,
+      profile: profileB,
+      pageIndex: 2,
+      actualFilePath: hiPath,
+      limitMb: 0,
+    );
+
+    cache.invalidateAllIndices();
+    expect(cache.peekBestCachedPageSync('c-dual', 'ch-1', 2), isNull);
+
+    await cache.loadChapterAllProfiles('c-dual', 'ch-1');
+    final best = cache.peekBestCachedPageSync(
+      'c-dual',
+      'ch-1',
+      2,
+      preferredProfileId: profileA.id,
+    );
+    expect(best, isNotNull);
+    expect(best!.profileId, profileB.id);
+    expect(best.file.path.endsWith('2.jpg'), isTrue);
+  });
 }

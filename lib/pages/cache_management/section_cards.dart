@@ -165,6 +165,7 @@ class _FontCacheSectionCard extends StatelessWidget {
               trailing: const Icon(Icons.font_download_outlined),
             )
           : ExpansionTile(
+              key: const PageStorageKey<String>('cache-font-tile'),
               shape: const Border(),
               collapsedShape: const Border(),
               leading: const Icon(Icons.font_download_outlined),
@@ -255,6 +256,7 @@ class _SrModelCacheSectionCard extends StatelessWidget {
               trailing: const Icon(Icons.auto_awesome_outlined),
             )
           : ExpansionTile(
+              key: const PageStorageKey<String>('cache-sr-model-tile'),
               shape: const Border(),
               collapsedShape: const Border(),
               leading: const Icon(Icons.auto_awesome_outlined),

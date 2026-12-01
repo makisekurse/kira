@@ -209,8 +209,8 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
       _revealedSensitiveKeys.removeAll(keys);
       _selectedSectionIds.clear();
       _selectionMode = false;
+      await _loadEntries(showLoading: false);
       if (mounted) showToast(context, l10n.cacheSelectedDeletedToast);
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
@@ -252,10 +252,10 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
 
     try {
       await _clearImageCacheSection(section);
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheImageCacheClearedToast(section.label));
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);
@@ -291,10 +291,10 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
 
     try {
       await _clearNovelTextSection(section);
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheNovelTextCleared);
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);
@@ -335,10 +335,10 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
       if (UserManager().theme.appFontFamily.isNotEmpty) {
         await UserManager().theme.setAppFontFamily(FontManager.defaultFontId);
       }
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheFontClearedToast);
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);
@@ -380,10 +380,10 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
       await UserManager().reader.setAiSrEnabled(false);
       await UserManager().reader.setAiSrModelId('');
       await reloadRuntimeSettings();
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheSrModelClearedToast);
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);
@@ -421,10 +421,10 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
       // 删除的键里可能含用户偏好,内存单例需一并刷新。
       await reloadRuntimeSettings();
       _revealedSensitiveKeys.removeAll(keys);
+      await _loadEntries(showLoading: false);
       if (mounted) {
         showToast(context, l10n.cacheSelectedDeletedToast);
       }
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);

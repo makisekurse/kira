@@ -28,7 +28,7 @@ const int kReaderSrMaxCachedOutputs = 3;
 const int kReaderSrMaxCacheBytes = 96 * 1024 * 1024;
 
 bool isUpscaleImageSizeAllowed(int width, int height, {int scale = 2}) {
-  if (width < 1 || height < 1 || scale < 1 || scale > 4) return false;
+  if (width < 16 || height < 16 || scale < 1 || scale > 4) return false;
   final outW = width * scale;
   final outH = height * scale;
   if (outW > kReaderRestoreMaxDimension || outH > kReaderRestoreMaxDimension) {
@@ -60,11 +60,15 @@ class ReaderSuperResFileOutput {
   final int width;
   final int height;
   final String backendName;
+  final int tileSize;
+  final int heapBudgetMb;
 
   const ReaderSuperResFileOutput({
     required this.width,
     required this.height,
     required this.backendName,
+    this.tileSize = 0,
+    this.heapBudgetMb = 0,
   });
 }
 
@@ -112,6 +116,7 @@ abstract interface class ReaderSuperResFileBackend
     required int width,
     required int height,
     required int requestGeneration,
+    int tileSize = 0,
     bool deleteRawInAfter = true,
   });
 }
@@ -142,6 +147,12 @@ typedef _NcnnBackendNameNative =
     ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnBackendNameDart =
     ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnIntQueryNative = ffi.Int32 Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnIntQueryDart = int Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnGenOpNative = ffi.Int32 Function();
+typedef _NcnnGenOpDart = int Function();
+typedef _NcnnTrimNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnTrimDart = void Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnLoadModelNative =
     ffi.Int32 Function(
       ffi.Pointer<ffi.Void>,
@@ -215,7 +226,7 @@ ffi.Pointer<ffi.Uint8> _allocCString(_NcnnAllocDart alloc, String text) {
   return ptr;
 }
 
-/// 专职串行后台 Isolate：托管 `libkira_ncnn_sr.so`（Vulkan FP16 + 持久化 PipelineCache + CPU 回退）。
+/// 专职串行后台 Isolate：托管 `libkira_ncnn_sr.so`（Vulkan FP16 存储 + 池化显存分配器 + 原子取消 + CPU 回退）。
 class NcnnSuperResBackend implements ReaderSuperResFileBackend {
   final String? libraryPath;
   final int useGpuMode;
@@ -224,13 +235,19 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
 
   String? _unavailableReason;
   String? _activeBackendName;
+  int _heapBudgetMb = 0;
+  int _lastTileSize = 0;
   SendPort? _workerPort;
   ReceivePort? _mainPort;
   StreamSubscription<dynamic>? _portSub;
-  Future<void>? _initFuture;
-  int _generationAddr = 0;
+  Future<void> _lifecycleTail = Future<void>.value();
   int _currentGeneration = 0;
   bool _disposed = false;
+
+  // 主 Isolate 侧只读访问 C++ 静态原子世代槽（零裸指针跨 Isolate 释放风险）。
+  bool _nativeGenResolved = false;
+  _NcnnGenOpDart? _nativeBumpGen;
+  _NcnnGenOpDart? _nativeCurrentGen;
 
   int _nextJobId = 1;
   final Map<int, Completer<ReaderSuperResRawOutput>> _pending = {};
@@ -248,12 +265,60 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
   @override
   String? get activeBackendName => _activeBackendName;
 
+  int get heapBudgetMb => _heapBudgetMb;
+  int get lastTileSize => _lastTileSize;
+
+  void _ensureNativeGenHooks() {
+    if (_nativeGenResolved) return;
+    _nativeGenResolved = true;
+    if (unavailableReason != null) return;
+    try {
+      final lib = ffi.DynamicLibrary.open(libraryPath ?? 'libkira_ncnn_sr.so');
+      _nativeBumpGen = lib.lookupFunction<_NcnnGenOpNative, _NcnnGenOpDart>(
+        'kira_ncnn_bump_generation',
+      );
+      _nativeCurrentGen = lib.lookupFunction<_NcnnGenOpNative, _NcnnGenOpDart>(
+        'kira_ncnn_current_generation',
+      );
+    } catch (_) {
+      _nativeBumpGen = null;
+      _nativeCurrentGen = null;
+    }
+  }
+
   @override
   void notifyGenerationChanged(int generation) {
     _currentGeneration = generation;
-    if (_generationAddr != 0) {
-      ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value = generation;
-    }
+    _ensureNativeGenHooks();
+    try {
+      _nativeBumpGen?.call();
+    } catch (_) {}
+  }
+
+  Future<T> _serializeLifecycle<T>(Future<T> Function() action) {
+    final prev = _lifecycleTail;
+    final completer = Completer<T>();
+    _lifecycleTail = prev.catchError((_) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
+  /// 提前预热后台 Worker 与 Vulkan 设备（可在章节数据加载同时并发调用）。
+  Future<void> warmUp() async {
+    if (_disposed || unavailableReason != null) return;
+    try {
+      await _ensureWorker();
+    } catch (_) {}
+  }
+
+  /// 修剪临时 GPU 显存池，保留已加载模型与管线温热状态。
+  void trimMemory() {
+    _workerPort?.send(const <String, Object?>{'type': 'trim'});
   }
 
   Future<String> _resolvePipelineCacheDir() async {
@@ -269,22 +334,20 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
     }
   }
 
-  Future<void> _ensureWorker() async {
-    if (_disposed) {
-      throw const ReaderRestoreUnavailableException('AI 超分引擎已释放');
+  Future<void> _ensureWorker() {
+    if (_workerPort != null && !_disposed) {
+      return Future<void>.value();
     }
-    if (unavailableReason != null) {
-      throw ReaderRestoreUnavailableException(unavailableReason!);
-    }
-    if (_workerPort != null) return;
-    if (_initFuture != null) {
-      await _initFuture;
-      return;
-    }
+    return _serializeLifecycle<void>(() async {
+      if (_disposed) {
+        throw const ReaderRestoreUnavailableException('AI 超分引擎已释放');
+      }
+      if (unavailableReason != null) {
+        throw ReaderRestoreUnavailableException(unavailableReason!);
+      }
+      if (_workerPort != null) return;
 
-    final completer = Completer<void>();
-    _initFuture = completer.future;
-    try {
+      _ensureNativeGenHooks();
       final cacheDir = await _resolvePipelineCacheDir();
       final mainPort = ReceivePort();
       _mainPort = mainPort;
@@ -308,6 +371,8 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
             final ttd = message['rgba'] as TransferableTypedData;
             final backend = message['backend'] as String? ?? '';
             if (backend.isNotEmpty) _activeBackendName = backend;
+            final tile = (message['tileSize'] as num?)?.toInt() ?? 0;
+            if (tile > 0) _lastTileSize = tile;
             job.complete(
               ReaderSuperResRawOutput(
                 rgba: ttd.materialize().asUint8List(),
@@ -337,11 +402,17 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
           if (status == 'ok') {
             final backend = message['backend'] as String? ?? '';
             if (backend.isNotEmpty) _activeBackendName = backend;
+            final tile = (message['tileSize'] as num?)?.toInt() ?? 0;
+            final budget = (message['heapBudgetMb'] as num?)?.toInt() ?? 0;
+            if (tile > 0) _lastTileSize = tile;
+            if (budget > 0) _heapBudgetMb = budget;
             job.complete(
               ReaderSuperResFileOutput(
                 width: message['width'] as int,
                 height: message['height'] as int,
                 backendName: backend,
+                tileSize: tile,
+                heapBudgetMb: budget,
               ),
             );
           } else if (status == 'cancelled') {
@@ -371,22 +442,14 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       if (!ok) {
         final reason = ready['error'] as String? ?? '无法初始化 ncnn 超分引擎';
         _unavailableReason = reason;
-        await releaseResources();
+        await _shutdownWorkerLocked();
         throw ReaderRestoreUnavailableException(reason);
       }
 
       _workerPort = ready['port'] as SendPort;
-      _generationAddr = ready['generationAddr'] as int;
       _activeBackendName = ready['backend'] as String?;
-      ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value =
-          _currentGeneration;
-      completer.complete();
-    } catch (e) {
-      if (!completer.isCompleted) completer.completeError(e);
-      rethrow;
-    } finally {
-      _initFuture = null;
-    }
+      _heapBudgetMb = (ready['heapBudgetMb'] as num?)?.toInt() ?? 0;
+    });
   }
 
   @override
@@ -396,11 +459,10 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
     required int width,
     required int height,
     required int requestGeneration,
+    int tileSize = 0,
   }) async {
     await _ensureWorker();
-    if (_generationAddr != 0 &&
-        ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value !=
-            requestGeneration) {
+    if (_currentGeneration != requestGeneration) {
       throw const ReaderRestoreCancelledException();
     }
     final port = _workerPort;
@@ -410,6 +472,7 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       );
     }
 
+    final nativeGen = _nativeCurrentGen?.call() ?? 0;
     final jobId = _nextJobId++;
     final completer = Completer<ReaderSuperResRawOutput>();
     _pending[jobId] = completer;
@@ -425,10 +488,11 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       'scale': model.spec.scale,
       'prepadding': model.spec.prepadding,
       'syncGap': model.spec.syncGap ? 1 : 0,
+      'tileSize': tileSize,
       'rgba': TransferableTypedData.fromList([srcRgba]),
       'width': width,
       'height': height,
-      'generation': requestGeneration,
+      'nativeGen': nativeGen,
     });
 
     return completer.future;
@@ -442,12 +506,11 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
     required int width,
     required int height,
     required int requestGeneration,
+    int tileSize = 0,
     bool deleteRawInAfter = true,
   }) async {
     await _ensureWorker();
-    if (_generationAddr != 0 &&
-        ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value !=
-            requestGeneration) {
+    if (_currentGeneration != requestGeneration) {
       if (deleteRawInAfter) _tryDeleteFileSync(rawInPath);
       throw const ReaderRestoreCancelledException();
     }
@@ -459,6 +522,7 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       );
     }
 
+    final nativeGen = _nativeCurrentGen?.call() ?? 0;
     final jobId = _nextJobId++;
     final completer = Completer<ReaderSuperResFileOutput>();
     _pendingFile[jobId] = completer;
@@ -474,28 +538,24 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       'scale': model.spec.scale,
       'prepadding': model.spec.prepadding,
       'syncGap': model.spec.syncGap ? 1 : 0,
+      'tileSize': tileSize,
       'rawInPath': rawInPath,
       'rawOutPath': rawOutPath,
       'deleteRawInAfter': deleteRawInAfter,
       'width': width,
       'height': height,
-      'generation': requestGeneration,
+      'nativeGen': nativeGen,
     });
 
     return completer.future;
   }
 
-  @override
-  Future<void> releaseResources() async {
-    final pendingInit = _initFuture;
-    if (pendingInit != null) {
-      try {
-        await pendingInit;
-      } catch (_) {}
-    }
-    _generationAddr = 0;
+  Future<void> _shutdownWorkerLocked() async {
+    // 先递增原子取消代次，让正在执行的 tile 立刻安全跳出。
+    try {
+      _nativeBumpGen?.call();
+    } catch (_) {}
     final port = _workerPort;
-    _workerPort = null;
     if (port != null) {
       final ack = ReceivePort();
       port.send(<String, Object?>{'type': 'shutdown', 'ack': ack.sendPort});
@@ -505,12 +565,11 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       );
       ack.close();
     }
+    _workerPort = null;
     await _portSub?.cancel();
     _portSub = null;
     _mainPort?.close();
     _mainPort = null;
-    // 不调用 Isolate.kill(immediate)：若原生 Vulkan/ncnn 仍在收尾，强杀 Isolate 会导致进程段错误；
-    // 后台收到 shutdown 后会自行释放 native 上下文并退出。
 
     for (final job in _pending.values) {
       if (!job.isCompleted) {
@@ -524,6 +583,11 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       }
     }
     _pendingFile.clear();
+  }
+
+  @override
+  Future<void> releaseResources() {
+    return _serializeLifecycle<void>(_shutdownWorkerLocked);
   }
 
   @override
@@ -600,6 +664,31 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
     'kira_ncnn_upscale_rgba',
   );
 
+  _NcnnIntQueryDart? heapBudgetFn;
+  _NcnnIntQueryDart? lastTileFn;
+  _NcnnGenOpDart? currentGenFn;
+  _NcnnTrimDart? trimMemFn;
+  try {
+    heapBudgetFn = lib.lookupFunction<_NcnnIntQueryNative, _NcnnIntQueryDart>(
+      'kira_ncnn_heap_budget_mb',
+    );
+  } catch (_) {}
+  try {
+    lastTileFn = lib.lookupFunction<_NcnnIntQueryNative, _NcnnIntQueryDart>(
+      'kira_ncnn_last_tile_size',
+    );
+  } catch (_) {}
+  try {
+    currentGenFn = lib.lookupFunction<_NcnnGenOpNative, _NcnnGenOpDart>(
+      'kira_ncnn_current_generation',
+    );
+  } catch (_) {}
+  try {
+    trimMemFn = lib.lookupFunction<_NcnnTrimNative, _NcnnTrimDart>(
+      'kira_ncnn_trim_memory',
+    );
+  } catch (_) {}
+
   const errCap = 512;
   final errPtr = alloc(errCap).cast<ffi.Uint8>();
   final cacheDirPtr = _allocCString(alloc, cacheDir);
@@ -617,9 +706,6 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
     return;
   }
 
-  final genPtr = alloc(4).cast<ffi.Int32>();
-  genPtr.value = 0;
-
   String? loadedModelKey;
   final cmdPort = ReceivePort();
 
@@ -627,17 +713,20 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
     'type': 'ready',
     'ok': true,
     'port': cmdPort.sendPort,
-    'generationAddr': genPtr.address,
     'backend': _readCString(backendNameFn(engine), 128),
+    'heapBudgetMb': heapBudgetFn?.call(engine) ?? 0,
   });
 
   cmdPort.listen((dynamic raw) {
     if (raw is! Map) return;
     final type = raw['type'] as String?;
+    if (type == 'trim') {
+      trimMemFn?.call(engine);
+      return;
+    }
     if (type == 'shutdown') {
       final ack = raw['ack'] as SendPort?;
       destroy(engine);
-      free(genPtr.cast());
       free(errPtr.cast());
       cmdPort.close();
       ack?.send(true);
@@ -656,9 +745,10 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
     final scale = raw['scale'] as int;
     final prepadding = raw['prepadding'] as int;
     final syncGap = raw['syncGap'] as int;
+    final tileSize = (raw['tileSize'] as num?)?.toInt() ?? 0;
     final width = raw['width'] as int;
     final height = raw['height'] as int;
-    final expectedGen = raw['generation'] as int;
+    final expectedNativeGen = (raw['nativeGen'] as num?)?.toInt() ?? 0;
     final rawInPath = raw['rawInPath'] as String?;
     final rawOutPath = raw['rawOutPath'] as String?;
     final deleteRawInAfter = raw['deleteRawInAfter'] as bool? ?? true;
@@ -669,7 +759,12 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       }
     }
 
-    if (genPtr.value != expectedGen) {
+    bool isSuperseded() =>
+        expectedNativeGen > 0 &&
+        currentGenFn != null &&
+        currentGenFn() != expectedNativeGen;
+
+    if (isSuperseded()) {
       cleanupRawIn();
       replyPort.send(<String, Object?>{
         'type': resultType,
@@ -780,9 +875,9 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
         width,
         height,
         dstPtr,
-        0,
-        genPtr,
-        expectedGen,
+        tileSize,
+        ffi.nullptr,
+        expectedNativeGen,
         errPtr,
         errCap,
       );
@@ -803,7 +898,7 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
         });
         return;
       }
-      if (genPtr.value != expectedGen) {
+      if (isSuperseded()) {
         replyPort.send(<String, Object?>{
           'type': resultType,
           'jobId': jobId,
@@ -813,6 +908,8 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       }
 
       final backendName = _readCString(backendNameFn(engine), 128);
+      final actualTile = lastTileFn?.call(engine) ?? tileSize;
+      final budgetMb = heapBudgetFn?.call(engine) ?? 0;
       if (isFileMode) {
         _writeBytesAtomicallySync(rawOutPath!, dstPtr.asTypedList(dstByteLen));
         replyPort.send(<String, Object?>{
@@ -822,6 +919,8 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
           'width': outW,
           'height': outH,
           'backend': backendName,
+          'tileSize': actualTile,
+          'heapBudgetMb': budgetMb,
         });
       } else {
         final outCopy = Uint8List.fromList(dstPtr.asTypedList(dstByteLen));
@@ -832,6 +931,7 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
           'width': outW,
           'height': outH,
           'backend': backendName,
+          'tileSize': actualTile,
           'rgba': TransferableTypedData.fromList([outCopy]),
         });
       }

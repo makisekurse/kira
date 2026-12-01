@@ -1,5 +1,6 @@
 #include "kira_ncnn_sr.h"
 
+#include <ncnn/allocator.h>
 #include <ncnn/cpu.h>
 #include <ncnn/gpu.h>
 #include <ncnn/mat.h>
@@ -7,6 +8,7 @@
 #include <ncnn/pipelinecache.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +23,12 @@ namespace kira_ncnn {
 
 namespace {
 
+constexpr int32_t kMinSrDimension = 16;
+
+// Process-wide atomic generation counter; never freed, eliminating any raw
+// pointer UAF across Isolate shutdown/restart races.
+std::atomic<int32_t> g_cancel_generation{0};
+
 void copyError(const std::string& msg, char* buf, size_t cap) {
   if (!buf || cap == 0) return;
   const size_t n = std::min(msg.size(), cap - 1);
@@ -29,8 +37,13 @@ void copyError(const std::string& msg, char* buf, size_t cap) {
 }
 
 bool isCancelled(const int32_t* cancel_gen_ptr, int32_t expected_gen) {
-  if (!cancel_gen_ptr) return false;
-  return __atomic_load_n(cancel_gen_ptr, __ATOMIC_ACQUIRE) != expected_gen;
+  if (cancel_gen_ptr) {
+    return __atomic_load_n(cancel_gen_ptr, __ATOMIC_ACQUIRE) != expected_gen;
+  }
+  if (expected_gen > 0) {
+    return g_cancel_generation.load(std::memory_order_acquire) != expected_gen;
+  }
+  return false;
 }
 
 inline int reflect101(int coord, int limit) {
@@ -104,7 +117,8 @@ int selectGpuDevice(int32_t use_gpu_mode) {
 }
 #endif
 
-// Build planar RGB [0, 1] ncnn::Mat for a padded tile region using reflect-101 borders.
+// Build planar RGB [0, 1] ncnn::Mat for a padded tile region using reflect-101
+// borders. Interior pixels take a branch-free linear path for ARM NEON speed.
 ncnn::Mat buildPaddedTileMat(const uint8_t* src_rgba,
                              int width,
                              int height,
@@ -123,24 +137,61 @@ ncnn::Mat buildPaddedTileMat(const uint8_t* src_rgba,
   float* ch_g = mat.channel(1);
   float* ch_b = mat.channel(2);
 
+  // Split each row into [0, fast_x0) reflect, [fast_x0, fast_x1) contiguous,
+  // [fast_x1, in_w) reflect so 90%+ of pixels execute with zero branches.
+  const int x_origin = tile_x - pad_left;
+  const int fast_x0 = std::max(0, std::min(in_w, -x_origin));
+  const int fast_x1 = std::max(fast_x0, std::min(in_w, width - x_origin));
+
+  std::vector<int> left_sx(static_cast<size_t>(fast_x0));
+  for (int x = 0; x < fast_x0; ++x) {
+    left_sx[static_cast<size_t>(x)] = reflect101(x_origin + x, width);
+  }
+  std::vector<int> right_sx(static_cast<size_t>(in_w - fast_x1));
+  for (int x = fast_x1; x < in_w; ++x) {
+    right_sx[static_cast<size_t>(x - fast_x1)] = reflect101(x_origin + x, width);
+  }
+
   constexpr float kInv255 = 1.0f / 255.0f;
+  const size_t row_stride = static_cast<size_t>(width) * 4u;
   for (int y = 0; y < in_h; ++y) {
     const int sy = reflect101(tile_y + y - pad_top, height);
-    const uint8_t* src_row =
-        src_rgba + static_cast<size_t>(sy) * static_cast<size_t>(width) * 4u;
+    const uint8_t* src_row = src_rgba + static_cast<size_t>(sy) * row_stride;
     const size_t dst_row_off = static_cast<size_t>(y) * static_cast<size_t>(in_w);
-    for (int x = 0; x < in_w; ++x) {
-      const int sx = reflect101(tile_x + x - pad_left, width);
-      const uint8_t* px = src_row + static_cast<size_t>(sx) * 4u;
-      ch_r[dst_row_off + x] = static_cast<float>(px[0]) * kInv255;
-      ch_g[dst_row_off + x] = static_cast<float>(px[1]) * kInv255;
-      ch_b[dst_row_off + x] = static_cast<float>(px[2]) * kInv255;
+    float* dst_r = ch_r + dst_row_off;
+    float* dst_g = ch_g + dst_row_off;
+    float* dst_b = ch_b + dst_row_off;
+
+    for (int x = 0; x < fast_x0; ++x) {
+      const uint8_t* px =
+          src_row + static_cast<size_t>(left_sx[static_cast<size_t>(x)]) * 4u;
+      dst_r[x] = static_cast<float>(px[0]) * kInv255;
+      dst_g[x] = static_cast<float>(px[1]) * kInv255;
+      dst_b[x] = static_cast<float>(px[2]) * kInv255;
+    }
+
+    const uint8_t* interior_px =
+        src_row + static_cast<size_t>(x_origin + fast_x0) * 4u;
+    for (int x = fast_x0; x < fast_x1; ++x) {
+      dst_r[x] = static_cast<float>(interior_px[0]) * kInv255;
+      dst_g[x] = static_cast<float>(interior_px[1]) * kInv255;
+      dst_b[x] = static_cast<float>(interior_px[2]) * kInv255;
+      interior_px += 4;
+    }
+
+    for (int x = fast_x1; x < in_w; ++x) {
+      const uint8_t* px =
+          src_row +
+          static_cast<size_t>(right_sx[static_cast<size_t>(x - fast_x1)]) * 4u;
+      dst_r[x] = static_cast<float>(px[0]) * kInv255;
+      dst_g[x] = static_cast<float>(px[1]) * kInv255;
+      dst_b[x] = static_cast<float>(px[2]) * kInv255;
     }
   }
   return mat;
 }
 
-// Build a compact bilinear-downscaled RGB [0, 1] proxy for fast Real-CUGAN SE sync_gap.
+// Build a compact downscaled RGB [0, 1] proxy for fast Real-CUGAN SE sync_gap.
 ncnn::Mat buildGlobalProxyMat(const uint8_t* src_rgba,
                               int width,
                               int height,
@@ -199,22 +250,13 @@ bool hasAnyTransparency(const uint8_t* src_rgba, int width, int height) {
   return false;
 }
 
-void writeScaledAlpha(const uint8_t* src_rgba,
-                      int width,
-                      int height,
-                      uint8_t* dst_rgba,
-                      int scale,
-                      bool has_alpha) {
+void writeScaledAlphaChannel(const uint8_t* src_rgba,
+                             int width,
+                             int height,
+                             uint8_t* dst_rgba,
+                             int scale) {
   const int out_w = width * scale;
   const int out_h = height * scale;
-  if (!has_alpha) {
-    const size_t total = static_cast<size_t>(out_w) * static_cast<size_t>(out_h);
-    for (size_t i = 0; i < total; ++i) {
-      dst_rgba[i * 4u + 3u] = 255u;
-    }
-    return;
-  }
-
   const float inv_scale = 1.0f / static_cast<float>(scale);
   for (int oy = 0; oy < out_h; ++oy) {
     const float fy = (static_cast<float>(oy) + 0.5f) * inv_scale - 0.5f;
@@ -292,7 +334,7 @@ class Engine {
   Engine& operator=(const Engine&) = delete;
 
   bool init(int32_t use_gpu_mode, const char* cache_dir, std::string& err) {
-    cpu_threads_ = std::max(2, std::min(4, ncnn::get_big_cpu_count()));
+    cpu_threads_ = std::max(2, std::min(6, ncnn::get_big_cpu_count()));
     if (cache_dir && cache_dir[0] != '\0') {
       cache_path_ = std::string(cache_dir) + "/kira_ncnn_vk_pipeline.cache";
     }
@@ -308,13 +350,14 @@ class Engine {
           using_gpu_ = true;
           const ncnn::GpuInfo& info = vkdev_->info;
           backend_name_ = std::string("Vulkan (") + info.device_name() + ")";
-          heap_budget_mb_ =
-              static_cast<int32_t>(vkdev_->get_heap_budget());
+          heap_budget_mb_ = static_cast<int32_t>(vkdev_->get_heap_budget());
           pipeline_cache_ = std::make_unique<ncnn::PipelineCache>(vkdev_);
           if (!cache_path_.empty() &&
               !info.bug_corrupted_online_pipeline_cache()) {
             tryLoadPipelineCache(*pipeline_cache_, cache_path_.c_str());
           }
+          blob_vkallocator_ = vkdev_->acquire_blob_allocator();
+          staging_vkallocator_ = vkdev_->acquire_staging_allocator();
           return true;
         }
       }
@@ -330,6 +373,18 @@ class Engine {
     backend_name_ = "CPU (ARM/SIMD " + std::to_string(cpu_threads_) + "T)";
     (void)err;
     return true;
+  }
+
+  void trimMemory() {
+    std::lock_guard<std::mutex> lock(mu_);
+#if NCNN_VULKAN
+    if (blob_vkallocator_) {
+      blob_vkallocator_->clear();
+    }
+    if (staging_vkallocator_) {
+      staging_vkallocator_->clear();
+    }
+#endif
   }
 
   void savePipelineCache() {
@@ -356,6 +411,16 @@ class Engine {
     net_.clear();
     model_loaded_ = false;
 #if NCNN_VULKAN
+    if (vkdev_) {
+      if (blob_vkallocator_) {
+        vkdev_->reclaim_blob_allocator(blob_vkallocator_);
+        blob_vkallocator_ = nullptr;
+      }
+      if (staging_vkallocator_) {
+        vkdev_->reclaim_staging_allocator(staging_vkallocator_);
+        staging_vkallocator_ = nullptr;
+      }
+    }
     pipeline_cache_.reset();
     vkdev_ = nullptr;
     if (vk_instance_held_) {
@@ -423,7 +488,8 @@ class Engine {
       err = "No ncnn super-resolution model is loaded";
       return KIRA_NCNN_ERR;
     }
-    if (!src_rgba || !dst_rgba || width <= 0 || height <= 0 ||
+    if (!src_rgba || !dst_rgba || width < kMinSrDimension ||
+        height < kMinSrDimension ||
         static_cast<int64_t>(width) * scale_ > 16384 ||
         static_cast<int64_t>(height) * scale_ > 16384) {
       err = "Invalid image dimensions or buffers";
@@ -433,23 +499,88 @@ class Engine {
       return KIRA_NCNN_CANCELLED;
     }
 
-    int32_t effective_tile = tile_size > 0 ? tile_size : (using_gpu_ ? 128 : 112);
-    if (using_gpu_) {
-      if (heap_budget_mb_ > 0 && heap_budget_mb_ < 256) {
-        effective_tile = std::min<int32_t>(effective_tile, 96);
-      } else {
-        effective_tile = std::min<int32_t>(effective_tile, 160);
+    int32_t effective_tile = chooseEffectiveTileSize(tile_size);
+    const bool has_alpha = hasAnyTransparency(src_rgba, width, height);
+
+    // Retry automatically with halved tile size if a large tile hits Vulkan OOM.
+    while (true) {
+      last_tile_size_ = effective_tile;
+      std::string attempt_err;
+      const int32_t rc = runTiledInference(src_rgba, width, height, dst_rgba,
+                                           effective_tile, has_alpha,
+                                           cancel_gen_ptr, expected_gen,
+                                           attempt_err);
+      if (rc == KIRA_NCNN_OK || rc == KIRA_NCNN_CANCELLED) {
+        return rc;
       }
+#if NCNN_VULKAN
+      if (blob_vkallocator_) blob_vkallocator_->clear();
+      if (staging_vkallocator_) staging_vkallocator_->clear();
+#endif
+      if (using_gpu_ && effective_tile > 128) {
+        effective_tile = std::max<int32_t>(128, (effective_tile / 2) & ~1);
+        continue;
+      }
+      err = attempt_err;
+      return KIRA_NCNN_ERR;
+    }
+  }
+
+  const std::string& backendName() const { return backend_name_; }
+  bool isGpu() const { return using_gpu_; }
+  int32_t heapBudgetMb() const { return heap_budget_mb_; }
+  int32_t lastTileSize() const { return last_tile_size_; }
+
+ private:
+  int32_t chooseEffectiveTileSize(int32_t requested_tile) const {
+    int32_t effective_tile =
+        requested_tile > 0 ? requested_tile : (using_gpu_ ? 384 : 128);
+    if (using_gpu_) {
+      int32_t budget_cap = 512;
+      if (heap_budget_mb_ > 0 && heap_budget_mb_ < 256) {
+        budget_cap = 128;
+      } else if (heap_budget_mb_ > 0 && heap_budget_mb_ < 512) {
+        budget_cap = 256;
+      } else if (heap_budget_mb_ > 0 && heap_budget_mb_ < 1200) {
+        budget_cap = 384;
+      }
+      effective_tile = std::min<int32_t>(effective_tile, budget_cap);
     } else {
-      effective_tile = std::min<int32_t>(effective_tile, 128);
+      effective_tile = std::min<int32_t>(effective_tile, 192);
     }
     // Keep tile sizes even for Real-CUGAN UNet compatibility.
-    effective_tile = std::max<int32_t>(64, (effective_tile + 1) & ~1);
+    return std::max<int32_t>(64, (effective_tile + 1) & ~1);
+  }
 
+  void configureExtractorAllocators(ncnn::Extractor& ex) const {
+#if NCNN_VULKAN
+    if (using_gpu_) {
+      if (blob_vkallocator_) {
+        ex.set_blob_vkallocator(blob_vkallocator_);
+        ex.set_workspace_vkallocator(blob_vkallocator_);
+      }
+      if (staging_vkallocator_) {
+        ex.set_staging_vkallocator(staging_vkallocator_);
+      }
+    }
+#else
+    (void)ex;
+#endif
+  }
+
+  int32_t runTiledInference(const uint8_t* src_rgba,
+                            int32_t width,
+                            int32_t height,
+                            uint8_t* dst_rgba,
+                            int32_t effective_tile,
+                            bool has_alpha,
+                            const int32_t* cancel_gen_ptr,
+                            int32_t expected_gen,
+                            std::string& err) {
     const int xtiles = (width + effective_tile - 1) / effective_tile;
     const int ytiles = (height + effective_tile - 1) / effective_tile;
 
-    // Optional fast global SE pre-pass for Real-CUGAN when split across multiple tiles.
+    // Optional fast global SE pre-pass for Real-CUGAN when split across tiles.
     std::vector<ncnn::Mat> global_gaps;
     if (use_sync_gap_ && (xtiles * ytiles > 1)) {
       if (isCancelled(cancel_gen_ptr, expected_gen)) {
@@ -457,6 +588,7 @@ class Engine {
       }
       ncnn::Mat proxy = buildGlobalProxyMat(src_rgba, width, height, prepadding_);
       ncnn::Extractor ex = net_.create_extractor();
+      configureExtractorAllocators(ex);
       ex.input(input_blob_.c_str(), proxy);
       static const char* kGapNames[4] = {"gap0", "gap1", "gap2", "gap3"};
       global_gaps.resize(4);
@@ -474,7 +606,6 @@ class Engine {
     }
 
     const int out_full_w = width * scale_;
-    const bool has_alpha = hasAnyTransparency(src_rgba, width, height);
 
     for (int yi = 0; yi < ytiles; ++yi) {
       const int tile_y = yi * effective_tile;
@@ -502,6 +633,7 @@ class Engine {
         ncnn::Mat out_tile;
         {
           ncnn::Extractor ex = net_.create_extractor();
+          configureExtractorAllocators(ex);
           ex.input(input_blob_.c_str(), in_tile);
           if (global_gaps.size() == 4) {
             ex.input("gap0", global_gaps[0]);
@@ -547,16 +679,32 @@ class Engine {
               (static_cast<size_t>(dst_y0 + y) * static_cast<size_t>(out_full_w) +
                static_cast<size_t>(dst_x0)) *
                   4u;
-          for (int x = 0; x < out_tile_w; ++x) {
-            dst_row[static_cast<size_t>(x) * 4u + 0u] = clampToU8(out_r[src_row + x]);
-            dst_row[static_cast<size_t>(x) * 4u + 1u] = clampToU8(out_g[src_row + x]);
-            dst_row[static_cast<size_t>(x) * 4u + 2u] = clampToU8(out_b[src_row + x]);
+          const float* sr = out_r + src_row;
+          const float* sg = out_g + src_row;
+          const float* sb = out_b + src_row;
+          if (!has_alpha) {
+            for (int x = 0; x < out_tile_w; ++x) {
+              uint8_t* p = dst_row + static_cast<size_t>(x) * 4u;
+              p[0] = clampToU8(sr[x]);
+              p[1] = clampToU8(sg[x]);
+              p[2] = clampToU8(sb[x]);
+              p[3] = 255u;
+            }
+          } else {
+            for (int x = 0; x < out_tile_w; ++x) {
+              uint8_t* p = dst_row + static_cast<size_t>(x) * 4u;
+              p[0] = clampToU8(sr[x]);
+              p[1] = clampToU8(sg[x]);
+              p[2] = clampToU8(sb[x]);
+            }
           }
         }
       }
     }
 
-    writeScaledAlpha(src_rgba, width, height, dst_rgba, scale_, has_alpha);
+    if (has_alpha) {
+      writeScaledAlphaChannel(src_rgba, width, height, dst_rgba, scale_);
+    }
 
     if (using_gpu_) {
       had_successful_gpu_run_ = true;
@@ -568,10 +716,6 @@ class Engine {
     return KIRA_NCNN_OK;
   }
 
-  const std::string& backendName() const { return backend_name_; }
-  bool isGpu() const { return using_gpu_; }
-
- private:
   bool loadInternal(bool try_gpu, std::string& err) {
     net_.clear();
     model_loaded_ = false;
@@ -582,6 +726,8 @@ class Engine {
     opt.use_vulkan_compute = false;
     opt.use_fp16_packed = true;
     opt.use_fp16_storage = true;
+    // Match official realcugan-ncnn-vulkan: disable fp16_arithmetic to avoid
+    // Adreno/Mali driver crashes and NaN artifacts in SE / Deconv layers.
     opt.use_fp16_arithmetic = false;
     opt.use_int8_storage = false;
     opt.use_int8_arithmetic = false;
@@ -593,8 +739,7 @@ class Engine {
       opt.use_vulkan_compute = true;
       opt.use_fp16_packed = info.support_fp16_packed();
       opt.use_fp16_storage = info.support_fp16_storage();
-      opt.use_fp16_arithmetic =
-          info.support_fp16_arithmetic() && !info.bug_implicit_fp16_arithmetic();
+      opt.use_fp16_arithmetic = false;
       if (pipeline_cache_) {
         opt.pipeline_cache = pipeline_cache_.get();
       }
@@ -651,6 +796,7 @@ class Engine {
   bool had_successful_gpu_run_ = false;
   int32_t cpu_threads_ = 4;
   int32_t heap_budget_mb_ = 0;
+  int32_t last_tile_size_ = 0;
   std::string backend_name_;
   std::string cache_path_;
   bool pipeline_cache_saved_ = false;
@@ -671,6 +817,8 @@ class Engine {
   int gpu_index_ = -1;
   ncnn::VulkanDevice* vkdev_ = nullptr;
   std::unique_ptr<ncnn::PipelineCache> pipeline_cache_;
+  ncnn::VkAllocator* blob_vkallocator_ = nullptr;
+  ncnn::VkAllocator* staging_vkallocator_ = nullptr;
 #endif
 };
 
@@ -708,6 +856,29 @@ const char* kira_ncnn_backend_name(const KiraNcnnEngine* engine) {
 
 int32_t kira_ncnn_is_gpu(const KiraNcnnEngine* engine) {
   return (engine && engine->impl.isGpu()) ? 1 : 0;
+}
+
+int32_t kira_ncnn_heap_budget_mb(const KiraNcnnEngine* engine) {
+  return engine ? engine->impl.heapBudgetMb() : 0;
+}
+
+int32_t kira_ncnn_last_tile_size(const KiraNcnnEngine* engine) {
+  return engine ? engine->impl.lastTileSize() : 0;
+}
+
+int32_t kira_ncnn_bump_generation(void) {
+  return kira_ncnn::g_cancel_generation.fetch_add(1, std::memory_order_acq_rel) +
+         1;
+}
+
+int32_t kira_ncnn_current_generation(void) {
+  return kira_ncnn::g_cancel_generation.load(std::memory_order_acquire);
+}
+
+void kira_ncnn_trim_memory(KiraNcnnEngine* engine) {
+  if (engine) {
+    engine->impl.trimMemory();
+  }
 }
 
 int32_t kira_ncnn_load_model(KiraNcnnEngine* engine,

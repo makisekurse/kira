@@ -1,19 +1,27 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/sr_queue_models.dart';
 import '../models/user_manager.dart';
+import '../routing/app_router.dart';
+import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_status_colors.dart';
+import '../theme/app_typography.dart';
+import '../utils/download_foreground_controller.dart';
 import '../utils/download_manager.dart';
 import '../utils/novel_download_manager.dart';
+import '../utils/sr_diagnostics.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
 import '../widgets/download_settings_sheet.dart';
 import '../widgets/select_tile.dart';
+import '../widgets/sr_diagnostics_sheet.dart';
 import 'local_comics_page.dart';
 import 'local_novels_page.dart';
 
@@ -90,6 +98,13 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
     if (mounted) setState(() {});
   }
 
+  void _openOfflineTransfer() {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.pushNamed(AppRoutes.offlineTransfer);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -108,6 +123,14 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.downloadCenterTitle),
+        actions: [
+          IconButton(
+            key: const ValueKey('download-center-offline-transfer-btn'),
+            tooltip: '离线与超分资源包导入/导出',
+            onPressed: _openOfflineTransfer,
+            icon: const Icon(Icons.swap_horiz_rounded),
+          ),
+        ],
         bottom: TabBar(
           controller: controller,
           tabs: [
@@ -183,6 +206,9 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
                   setState(() => _queueSubIndex = v.first),
             ),
           ),
+        ),
+        _BackgroundKeepAliveBanner(
+          hasActiveWork: downloadCount > 0 || _srQueue.hasActiveBackgroundWork,
         ),
         if (_queueSubIndex == 0) ...[
           if (summary != null)

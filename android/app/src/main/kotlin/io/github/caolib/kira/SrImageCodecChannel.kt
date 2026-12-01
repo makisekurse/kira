@@ -7,28 +7,41 @@ import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Off-UI-thread native image codec bridge for super-resolution.
  *
- * Decodes source manga images directly from disk into temporary raw RGBA8888
- * files and encodes upscaled raw RGBA8888 output directly into lossy WebP
- * files using Android's native BitmapFactory / Bitmap.compress. This keeps
- * large pixel buffers completely out of Flutter's UI Isolate and avoids GPU
- * readback / main-thread PNG encoding stalls.
+ * Uses dedicated decode and encode thread pools so next-page decoding and
+ * previous-page JPEG/WebP encoding overlap with GPU inference without starving
+ * either side or spiking JVM heap / mmap address space.
  */
 internal object SrImageCodecChannel {
     private const val CHANNEL_NAME = "io.github.caolib.kira/sr_image_codec"
+    private const val MIN_SR_DIMENSION = 16
+    private const val ENCODE_STRIP_ROWS = 256
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val worker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "kira-sr-image-codec").apply {
+    private val decodeThreadIdx = AtomicInteger(1)
+    private val encodeThreadIdx = AtomicInteger(1)
+
+    private val decodePool: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "kira-sr-decode-${decodeThreadIdx.getAndIncrement()}").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+    }
+
+    private val encodePool: ExecutorService = Executors.newFixedThreadPool(
+        Runtime.getRuntime().availableProcessors().coerceIn(2, 3),
+    ) { runnable ->
+        Thread(runnable, "kira-sr-encode-${encodeThreadIdx.getAndIncrement()}").apply {
             isDaemon = true
             priority = Thread.NORM_PRIORITY - 1
         }
@@ -53,7 +66,7 @@ internal object SrImageCodecChannel {
                         result.error("bad_request", "Missing inputPath or rawOutPath", null)
                         return@setMethodCallHandler
                     }
-                    worker.execute {
+                    decodePool.execute {
                         val response = try {
                             decodeToRawFile(
                                 inputPath = inputPath,
@@ -75,24 +88,28 @@ internal object SrImageCodecChannel {
                     }
                 }
 
-                "encodeRawFileToWebp" -> {
+                "encodeRawFile", "encodeRawFileToWebp" -> {
                     val rawInPath = call.argument<String>("rawInPath")
                     val outputPath = call.argument<String>("outputPath")
                     val width = call.argument<Int>("width") ?: 0
                     val height = call.argument<Int>("height") ?: 0
-                    val quality = call.argument<Int>("quality") ?: 91
+                    val format = call.argument<String>("format")
+                        ?: if (call.method == "encodeRawFileToWebp") "webp" else "jpeg"
+                    val quality = call.argument<Int>("quality")
+                        ?: if (format == "jpeg") 92 else 90
                     val deleteRawAfter = call.argument<Boolean>("deleteRawAfter") ?: true
                     if (rawInPath.isNullOrEmpty() || outputPath.isNullOrEmpty() || width <= 0 || height <= 0) {
                         result.error("bad_request", "Invalid encode arguments", null)
                         return@setMethodCallHandler
                     }
-                    worker.execute {
+                    encodePool.execute {
                         val response = try {
-                            encodeRawFileToWebp(
+                            encodeRawFile(
                                 rawInPath = rawInPath,
                                 outputPath = outputPath,
                                 width = width,
                                 height = height,
+                                requestedFormat = format,
                                 quality = quality,
                                 deleteRawAfter = deleteRawAfter,
                             )
@@ -136,6 +153,15 @@ internal object SrImageCodecChannel {
             return mapOf("status" to "error", "error" to "Failed to decode image bounds")
         }
 
+        // Guard against tiny divider/banner strips that can shrink to 0 inside UNet downsampling.
+        if (origW < MIN_SR_DIMENSION || origH < MIN_SR_DIMENSION) {
+            return mapOf(
+                "status" to "too_small",
+                "width" to origW,
+                "height" to origH,
+            )
+        }
+
         if (onlyLowRes && scale > 1 && minOf(origW, origH) >= lowResThreshold) {
             return mapOf(
                 "status" to "skipped_high_res",
@@ -167,6 +193,7 @@ internal object SrImageCodecChannel {
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inScaled = false
             inMutable = false
+            inPremultiplied = false
         }
         val decoded = BitmapFactory.decodeFile(inputPath, decodeOpts)
             ?: return mapOf("status" to "error", "error" to "BitmapFactory returned null")
@@ -182,15 +209,20 @@ internal object SrImageCodecChannel {
             val width = rgbaBitmap.width
             val height = rgbaBitmap.height
             val byteCount = width * height * 4
-            val buffer = ByteBuffer.allocate(byteCount)
+            // Allocate direct off-heap buffer to avoid JVM heap spikes on large comic pages.
+            val buffer = ByteBuffer.allocateDirect(byteCount)
             rgbaBitmap.copyPixelsToBuffer(buffer)
+            buffer.flip()
 
             val outFile = File(rawOutPath)
             outFile.parentFile?.mkdirs()
             val tmpFile = File("$rawOutPath.${System.nanoTime()}.tmp")
             try {
                 FileOutputStream(tmpFile).use { fos ->
-                    fos.write(buffer.array(), 0, byteCount)
+                    val channel = fos.channel
+                    while (buffer.hasRemaining()) {
+                        channel.write(buffer)
+                    }
                 }
                 moveAtomically(tmpFile, outFile)
             } catch (t: Throwable) {
@@ -209,11 +241,12 @@ internal object SrImageCodecChannel {
         }
     }
 
-    private fun encodeRawFileToWebp(
+    private fun encodeRawFile(
         rawInPath: String,
         outputPath: String,
         width: Int,
         height: Int,
+        requestedFormat: String,
         quality: Int,
         deleteRawAfter: Boolean,
     ): Map<String, Any?> {
@@ -224,26 +257,77 @@ internal object SrImageCodecChannel {
         }
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val targetFile = File(outputPath)
+        var hasTransparency = false
+        var actualFormat = requestedFormat.lowercase()
+        var targetFile = File(outputPath)
         targetFile.parentFile?.mkdirs()
-        val tmpFile = File("$outputPath.${System.nanoTime()}.tmp")
+        var tmpFile = File("$outputPath.${System.nanoTime()}.tmp")
         try {
-            FileInputStream(rawFile).use { fis ->
-                val channel = fis.channel
-                val mapped = channel.map(FileChannel.MapMode.READ_ONLY, 0L, expectedBytes)
-                bitmap.copyPixelsFromBuffer(mapped)
+            // Stream raw RGBA in bounded horizontal strips (~2 MB working set instead of 48 MB mmap)
+            // while accurately detecting whether any pixel uses transparency.
+            val stripRows = minOf(ENCODE_STRIP_ROWS, height)
+            val rowBytes = width * 4
+            val stripBytes = ByteArray(stripRows * rowBytes)
+            val stripPixels = IntArray(stripRows * width)
+            BufferedInputStream(FileInputStream(rawFile), 128 * 1024).use { bis ->
+                var y = 0
+                while (y < height) {
+                    val rowsToRead = minOf(stripRows, height - y)
+                    val bytesToRead = rowsToRead * rowBytes
+                    readFully(bis, stripBytes, bytesToRead)
+                    val pixelCount = rowsToRead * width
+                    var bi = 0
+                    for (pi in 0 until pixelCount) {
+                        val r = stripBytes[bi].toInt() and 0xFF
+                        val g = stripBytes[bi + 1].toInt() and 0xFF
+                        val b = stripBytes[bi + 2].toInt() and 0xFF
+                        val a = stripBytes[bi + 3].toInt() and 0xFF
+                        bi += 4
+                        if (a != 255) {
+                            hasTransparency = true
+                        }
+                        stripPixels[pi] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                    bitmap.setPixels(stripPixels, 0, width, 0, y, width, rowsToRead)
+                    y += rowsToRead
+                }
             }
 
-            val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSY
+            // If JPEG was requested but image has alpha transparency, switch to WebP cleanly.
+            val useJpeg = (actualFormat == "jpeg" || actualFormat == "jpg") && !hasTransparency
+            val compressFormat: Bitmap.CompressFormat
+            val clampedQuality: Int
+            if (useJpeg) {
+                actualFormat = "jpeg"
+                compressFormat = Bitmap.CompressFormat.JPEG
+                clampedQuality = quality.coerceIn(80, 100)
+                if (outputPath.endsWith(".webp", ignoreCase = true)) {
+                    val jpgPath = outputPath.substring(0, outputPath.length - 5) + ".jpg"
+                    targetFile = File(jpgPath)
+                    tmpFile = File("$jpgPath.${System.nanoTime()}.tmp")
+                }
             } else {
-                @Suppress("DEPRECATION")
-                Bitmap.CompressFormat.WEBP
+                actualFormat = "webp"
+                compressFormat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                } else {
+                    @Suppress("DEPRECATION")
+                    Bitmap.CompressFormat.WEBP
+                }
+                clampedQuality = quality.coerceIn(75, 100)
+                if (outputPath.endsWith(".jpg", ignoreCase = true) ||
+                    outputPath.endsWith(".jpeg", ignoreCase = true)
+                ) {
+                    val base = outputPath.substringBeforeLast('.')
+                    val webpPath = "$base.webp"
+                    targetFile = File(webpPath)
+                    tmpFile = File("$webpPath.${System.nanoTime()}.tmp")
+                }
             }
-            val clampedQuality = quality.coerceIn(75, 100)
+
             FileOutputStream(tmpFile).use { fos ->
-                if (!bitmap.compress(format, clampedQuality, fos)) {
-                    throw IllegalStateException("Bitmap.compress(WEBP) returned false")
+                if (!bitmap.compress(compressFormat, clampedQuality, fos)) {
+                    throw IllegalStateException("Bitmap.compress($actualFormat) returned false")
                 }
                 fos.flush()
             }
@@ -251,6 +335,8 @@ internal object SrImageCodecChannel {
             return mapOf(
                 "status" to "ok",
                 "bytes" to targetFile.length().toInt(),
+                "format" to actualFormat,
+                "outputPath" to targetFile.absolutePath,
             )
         } catch (t: Throwable) {
             tmpFile.delete()
@@ -262,6 +348,17 @@ internal object SrImageCodecChannel {
             if (deleteRawAfter) {
                 rawFile.delete()
             }
+        }
+    }
+
+    private fun readFully(input: BufferedInputStream, dst: ByteArray, length: Int) {
+        var offset = 0
+        while (offset < length) {
+            val read = input.read(dst, offset, length - offset)
+            if (read <= 0) {
+                throw IllegalStateException("Unexpected EOF while reading raw RGBA buffer")
+            }
+            offset += read
         }
     }
 

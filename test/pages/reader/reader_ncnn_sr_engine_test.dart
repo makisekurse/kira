@@ -113,6 +113,9 @@ void main() {
         isFalse,
       ); // 3.6MP in > 3.5MP
       expect(isUpscaleImageSizeAllowed(0, 100), isFalse);
+      expect(isUpscaleImageSizeAllowed(15, 100), isFalse);
+      expect(isUpscaleImageSizeAllowed(100, 12), isFalse);
+      expect(isUpscaleImageSizeAllowed(16, 16), isTrue);
 
       expect(isLowResForUpscale(1199, 2000), isTrue);
       expect(isLowResForUpscale(2000, 1199), isTrue);

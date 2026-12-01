@@ -6,7 +6,6 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,6 +21,8 @@ import '../pages/reader/reader_restore_engine.dart';
 import '../pages/reader/reader_sr_model_manager.dart';
 import 'app_logger.dart';
 import 'download_manager.dart';
+import 'shared_reader_image_cache.dart';
+import 'sr_diagnostics.dart';
 import 'sr_disk_cache.dart';
 import 'sr_image_codec.dart';
 
@@ -40,11 +41,23 @@ class _QueuedPageJob {
   _QueuedPageJob(this.spec, this.completer);
 }
 
-/// 全局单例「三档优先级 + 在途复用」单通道超分调度器。
+class _PreDecodedPage {
+  final String rawInPath;
+  final SrDecodeResult decode;
+  final int decodeMs;
+
+  const _PreDecodedPage({
+    required this.rawInPath,
+    required this.decode,
+    required this.decodeMs,
+  });
+}
+
+/// 全局单例「三档优先级 + 三级流水线并行 + 在途复用」单通道超分调度器。
 ///
 /// 统一托管 L2 Vulkan（1×/2×）与 L3 ncnn AI（2×）推理引擎，脱离 `ReaderPage`
-/// 生命周期；单通道串行消除 GPU 并发争抢与 OOM，并通过 P0/P1/P2 三档调度与
-/// 持久化结构化 WebP 缓存实现无感首帧直出与后台多话续算。
+/// 生命周期；GPU 计算阶段单通道串行消除显存争抢，同时将「下页预解码 ‖ 当页 GPU 推理 ‖
+/// 上页异步编码落盘」三级重叠并行，充分释放旗舰机型性能。
 class SrQueueManager extends ChangeNotifier {
   SrQueueManager._({
     SrDiskCache? diskCache,
@@ -134,6 +147,7 @@ class SrQueueManager extends ChangeNotifier {
   static const String _keyQueueState = 'sr_queue_state_v1';
   static const int _queueStateVersion = 1;
   static const String _workDirName = 'kira_sr_work';
+  static const int _maxConcurrentEncodes = 2;
 
   final SrDiskCache diskCache;
   final SrImageCodec _codec;
@@ -157,6 +171,12 @@ class SrQueueManager extends ChangeNotifier {
   final List<_QueuedPageJob> _p1Queue = [];
   final List<SrChapterTask> _p2Tasks = [];
 
+  // 三级流水线并行状态：预解码槽 + 异步在途编码队列（限制并发上限避免临时磁盘膨胀）。
+  final Map<String, Future<_PreDecodedPage?>> _preDecodedInputs = {};
+  final Set<Future<void>> _pendingEncodeFutures = {};
+  final Map<String, Future<void>> _pendingEncodesByPageKey = {};
+  final Set<String> _encodingPageKeys = {};
+
   bool _initialized = false;
   Future<void>? _initFuture;
   bool _disposed = false;
@@ -177,7 +197,6 @@ class SrQueueManager extends ChangeNotifier {
   DateTime _lastBatteryCheckAt = DateTime.fromMillisecondsSinceEpoch(0);
   StreamSubscription<BatteryState>? _batterySub;
   Battery? _battery;
-  CacheManager? _sharedImageCache;
   final Set<String> _activeReadingChapterScopes = {};
 
   static Future<Uint8List> _defaultPackLoader(String assetPath) async {
@@ -193,15 +212,18 @@ class SrQueueManager extends ChangeNotifier {
   bool get isGlobalPaused => _globalPaused;
   SrGuardPauseReason get guardPauseReason => _guardPauseReason;
 
-  /// 是否存在活跃或排队的 P2 后台超分工作（用于 Android 前台服务保活与后台 GPU 保活）。
+  /// 是否存在活跃、排队中或等待下载衔接的 P2 后台超分工作（用于 Android 前台服务零断档保活）。
   bool get hasActiveBackgroundWork {
     if (_globalPaused || _guardPauseReason != SrGuardPauseReason.none) {
       return false;
     }
-    return _p2Tasks.any((t) => t.isRunnable);
+    return _p2Tasks.any(
+      (t) => t.isRunnable || t.status == SrChapterTaskStatus.waitingDownload,
+    );
   }
 
-  /// 供 Android 前台服务展示的超分进度文案（无活跃 P2 时返回 `null`）。
+  /// 供 Android 前台服务展示的超分进度文案（仅当已有可运行超分任务时返回文案；
+  /// 全部处于 `waitingDownload` 时返回 `null` 以便展示下载进度并保持同一前台服务不断开）。
   String? get foregroundNotificationText {
     if (!hasActiveBackgroundWork) return null;
     final activeTasks = _p2Tasks.where((t) => t.isRunnable).toList();
@@ -253,6 +275,7 @@ class SrQueueManager extends ChangeNotifier {
 
   Future<void> _doInit() async {
     await diskCache.ensureInitialized();
+    unawaited(SrDiagnostics.instance.init());
     await _sweepOrphanWorkFiles();
     if (_enablePersistence) {
       await _loadPersistedQueue();
@@ -266,6 +289,22 @@ class SrQueueManager extends ChangeNotifier {
     _schedulePump();
   }
 
+  /// 提前预热对应引擎的后台 Isolate（进章节加载元数据同时并发调用，减少首张等待）。
+  Future<void> warmUpForProfile(SrProfile? profile) async {
+    if (_disposed || profile == null) return;
+    if (profile.isAiNcnn) {
+      final backend = _superResBackend;
+      if (backend is NcnnSuperResBackend) {
+        await backend.warmUp();
+      }
+    } else {
+      final backend = _restoreBackend;
+      if (backend is VulkanRestoreBackend) {
+        await backend.warmUp();
+      }
+    }
+  }
+
   /// 标记当前阅读器正在阅读的章节范围，LRU 淘汰时绝对保护不删。
   void setActiveReadingChapters(Iterable<String> chapterScopeKeys) {
     _activeReadingChapterScopes
@@ -273,7 +312,7 @@ class SrQueueManager extends ChangeNotifier {
       ..addAll(chapterScopeKeys);
   }
 
-  /// 同步检查该页是否已在磁盘 WebP 缓存命中（0ms 首帧直出入口）。
+  /// 同步检查该页是否已在磁盘缓存命中（0ms 首帧直出入口）。
   File? peekCachedPageSync(
     String comicPathWord,
     String chapterUuid,
@@ -286,30 +325,62 @@ class SrQueueManager extends ChangeNotifier {
     pageIndex,
   );
 
+  /// 同步按优先级查找该页最佳可用超分缓存（支持跨模型直出，如平板导入的高清缓存直接供手机零重算展示）。
+  ({File file, String profileId, bool reusedOtherProfile})?
+  peekBestCachedPageSync(
+    String comicPathWord,
+    String chapterUuid,
+    int pageIndex, {
+    String? preferredProfileId,
+  }) => diskCache.peekBestCachedPageSync(
+    comicPathWord,
+    chapterUuid,
+    pageIndex,
+    preferredProfileId: preferredProfileId,
+    allowCrossProfile: _readerSettings.srReuseAnyProfile,
+  );
+
   /// P0：前台当前观看页请求。
-  ///
-  /// - 磁盘已命中 → 立即返回 `cacheHit`；
-  /// - 该页正在计算中（无论原本是 P0/P1/P2）→ **在途去重复用**，直接 await 同一结果，绝不杀掉重算；
-  /// - 正在算 P2 批量页 → 立即打断 P2 让出 GPU；
-  /// - 正在算另一页 P0/P1 → 延迟 [_cancelSettleDelay]（默认 200ms）确认停稳后再取消旧任务。
   Future<SrPageResult> requestForegroundPage(SrPageSpec spec) async {
     await init();
     if (_disposed) {
       return const SrPageResult(status: SrPageOutcomeStatus.cancelled);
     }
 
-    final cached = diskCache.peekCachedFileSync(
+    final bestHit = peekBestCachedPageSync(
       spec.comicPathWord,
       spec.chapterUuid,
-      spec.profile.id,
       spec.pageIndex,
+      preferredProfileId: spec.profile.id,
     );
-    if (cached != null && await cached.exists()) {
+    if (bestHit != null && await bestHit.file.exists()) {
       return SrPageResult(
         status: SrPageOutcomeStatus.cacheHit,
-        file: cached,
+        file: bestHit.file,
         backendName: spec.profile.isAiNcnn ? activeAiBackendName : null,
       );
+    }
+
+    // 0. 若该页刚完成 GPU 并处于后台异步编码落盘阶段，先等落盘完成即可 0ms 直出。
+    final pendingEncode = _pendingEncodesByPageKey[spec.pageKey];
+    if (pendingEncode != null) {
+      await pendingEncode;
+      if (_disposed) {
+        return const SrPageResult(status: SrPageOutcomeStatus.cancelled);
+      }
+      final hitAfterEncode = peekBestCachedPageSync(
+        spec.comicPathWord,
+        spec.chapterUuid,
+        spec.pageIndex,
+        preferredProfileId: spec.profile.id,
+      );
+      if (hitAfterEncode != null && await hitAfterEncode.file.exists()) {
+        return SrPageResult(
+          status: SrPageOutcomeStatus.cacheHit,
+          file: hitAfterEncode.file,
+          backendName: spec.profile.isAiNcnn ? activeAiBackendName : null,
+        );
+      }
     }
 
     // 1. 在途去重复用：同一页已在计算时直接复用，严禁取消重算。
@@ -339,7 +410,6 @@ class SrQueueManager extends ChangeNotifier {
     }
 
     final completer = Completer<SrPageResult>();
-    // 新请求的当前页放队首；保留最多 3 个 P0（兼容双页跨页与短时切页）。
     _p0Queue.insert(0, _QueuedPageJob(spec, completer));
     while (_p0Queue.length > 3) {
       final dropped = _p0Queue.removeLast();
@@ -376,16 +446,18 @@ class SrQueueManager extends ChangeNotifier {
       for (final j in _p0Queue) j.spec.pageKey,
       for (final j in _p1Queue) j.spec.pageKey,
       ?_inFlightPageKey,
+      ..._encodingPageKeys,
     };
 
     final ordered = <_QueuedPageJob>[];
     for (final spec in specs) {
-      if (diskCache.hasCachedPageSync(
+      final hit = peekBestCachedPageSync(
         spec.comicPathWord,
         spec.chapterUuid,
-        spec.profile.id,
         spec.pageIndex,
-      )) {
+        preferredProfileId: spec.profile.id,
+      );
+      if (hit != null) {
         continue;
       }
       final existingIdx = _p1Queue.indexWhere(
@@ -439,13 +511,11 @@ class SrQueueManager extends ChangeNotifier {
   void _handleForegroundPreemption(String targetPageKey) {
     if (_inFlightPageKey == null || _inFlightPageKey == targetPageKey) return;
     if (_inFlightPriority == SrPriority.p2Batch) {
-      // P0 绝对优先于 P2：立刻打断后台批处理页面并让出 GPU。
       _settleCancelTimer?.cancel();
       _settleCancelTimer = null;
       _bumpGeneration();
       return;
     }
-    // 正在算另一页 P0/P1：停稳 settleDelay 后若仍未完成再取消，避免快速滑页把快算完的页白白杀掉。
     _settleCancelTimer?.cancel();
     final staleKey = _inFlightPageKey;
     _settleCancelTimer = Timer(_cancelSettleDelay, () {
@@ -478,12 +548,21 @@ class SrQueueManager extends ChangeNotifier {
       while (!_disposed && _cacheLockDepth == 0) {
         if (_p0Queue.isNotEmpty) {
           final job = _p0Queue.removeAt(0);
-          await _runQueuedJob(job, SrPriority.p0Foreground);
+          final nextHint = _p0Queue.isNotEmpty
+              ? _p0Queue.first.spec
+              : (_p1Queue.isNotEmpty ? _p1Queue.first.spec : null);
+          await _runQueuedJob(job, SrPriority.p0Foreground, nextHint: nextHint);
           continue;
         }
         if (_p1Queue.isNotEmpty) {
           final job = _p1Queue.removeAt(0);
-          await _runQueuedJob(job, SrPriority.p1Prefetch);
+          final nextHint = _p1Queue.isNotEmpty ? _p1Queue.first.spec : null;
+          await _runQueuedJob(
+            job,
+            SrPriority.p1Prefetch,
+            nextHint: nextHint,
+            asyncEncode: true,
+          );
           continue;
         }
         final nextP2 = await _pickNextRunnableP2Task();
@@ -493,27 +572,114 @@ class SrQueueManager extends ChangeNotifier {
         }
         break;
       }
+      if (_preDecodedInputs.isNotEmpty) {
+        await _discardUnusedPreDecodes();
+      }
     } finally {
       _pumping = false;
+      final hasRunnableP2 =
+          !_globalPaused &&
+          _guardPauseReason == SrGuardPauseReason.none &&
+          _p2Tasks.any((t) => t.isRunnable);
       if (!_disposed &&
           _cacheLockDepth == 0 &&
-          (_p0Queue.isNotEmpty || _p1Queue.isNotEmpty)) {
+          (_p0Queue.isNotEmpty || _p1Queue.isNotEmpty || hasRunnableP2)) {
         _schedulePump();
       }
     }
   }
 
-  Future<void> _runQueuedJob(_QueuedPageJob job, SrPriority priority) async {
-    final result = await _computePage(job.spec, priority);
+  Future<void> _runQueuedJob(
+    _QueuedPageJob job,
+    SrPriority priority, {
+    SrPageSpec? nextHint,
+    bool asyncEncode = false,
+  }) async {
+    final result = await _computePage(
+      job.spec,
+      priority,
+      nextHint: nextHint,
+      asyncEncode: asyncEncode,
+    );
     if (!job.completer.isCompleted) {
       job.completer.complete(result);
     }
   }
 
+  void _schedulePreDecode(SrPageSpec nextSpec) {
+    if (_disposed || _cacheLockDepth > 0) return;
+    if (_preDecodedInputs.containsKey(nextSpec.pageKey)) return;
+    if (diskCache.hasCachedPageSync(
+      nextSpec.comicPathWord,
+      nextSpec.chapterUuid,
+      nextSpec.profile.id,
+      nextSpec.pageIndex,
+    )) {
+      return;
+    }
+    // 保持最多 1 份预解码在途，避免临时 raw 文件占满磁盘。
+    if (_preDecodedInputs.isNotEmpty) return;
+
+    final future = () async {
+      final sw = Stopwatch()..start();
+      final srcFile = await _resolveSourceFile(nextSpec);
+      if (srcFile == null || !await srcFile.exists() || _disposed) {
+        return null;
+      }
+      final seq = ++_workSeq;
+      final workDir = await _resolveWorkDir();
+      final rawInPath = p.join(workDir.path, 'in_$seq.raw');
+      final decode = await _codec.decodeToRawFile(
+        inputPath: srcFile.path,
+        rawOutPath: rawInPath,
+        scale: nextSpec.profile.scale,
+        onlyLowRes: nextSpec.onlyLowRes,
+      );
+      sw.stop();
+      if (!decode.isOk) {
+        _tryDeleteQuietly(rawInPath);
+      }
+      return _PreDecodedPage(
+        rawInPath: rawInPath,
+        decode: decode,
+        decodeMs: sw.elapsedMilliseconds,
+      );
+    }();
+    _preDecodedInputs[nextSpec.pageKey] = future;
+    unawaited(future.catchError((_) => null));
+  }
+
+  Future<void> _discardUnusedPreDecodes() async {
+    if (_preDecodedInputs.isEmpty) return;
+    final entries = List<Future<_PreDecodedPage?>>.of(_preDecodedInputs.values);
+    _preDecodedInputs.clear();
+    for (final fut in entries) {
+      try {
+        final pre = await fut;
+        if (pre != null) _tryDeleteQuietly(pre.rawInPath);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _waitEncodeSlot() async {
+    while (_pendingEncodeFutures.length >= _maxConcurrentEncodes) {
+      await Future.any(_pendingEncodeFutures);
+    }
+  }
+
+  Future<void> _drainPendingEncodes() async {
+    while (_pendingEncodeFutures.isNotEmpty) {
+      await Future.wait(List<Future<void>>.of(_pendingEncodeFutures));
+    }
+  }
+
   Future<SrPageResult> _computePage(
     SrPageSpec spec,
-    SrPriority priority,
-  ) async {
+    SrPriority priority, {
+    SrPageSpec? nextHint,
+    bool asyncEncode = false,
+    void Function(bool ok, String? error)? onAsyncEncodeDone,
+  }) async {
     final existingFile = diskCache.peekCachedFileSync(
       spec.comicPathWord,
       spec.chapterUuid,
@@ -528,11 +694,13 @@ class SrQueueManager extends ChangeNotifier {
       );
     }
 
+    final cacheFormat = _readerSettings.srCacheFormat;
     final targetPath = await diskCache.resolvePageFilePath(
       spec.comicPathWord,
       spec.chapterUuid,
       spec.profile.id,
       spec.pageIndex,
+      extension: cacheFormat.defaultExtension,
     );
     if (targetPath == null) {
       return const SrPageResult(
@@ -540,24 +708,37 @@ class SrQueueManager extends ChangeNotifier {
         error: '无法定位超分缓存目录',
       );
     }
-    final targetFile = File(targetPath);
-    if (await targetFile.exists() && await targetFile.length() > 0) {
-      await diskCache.markPageCached(
-        comicPathWord: spec.comicPathWord,
-        comicName: spec.comicName,
-        chapterUuid: spec.chapterUuid,
-        chapterName: spec.chapterName,
-        totalPages: spec.totalPages,
-        profile: spec.profile,
-        pageIndex: spec.pageIndex,
-        limitMb: _readerSettings.srCacheLimitMb,
-        protectedChapterKeys: _protectedChapterScopes,
+
+    // 兼容检查 .jpg 与 .webp 磁盘已有文件，避免重复算图。
+    for (final ext in <String>[cacheFormat.defaultExtension, 'webp', 'jpg']) {
+      final candidatePath = diskCache.pageFilePathSync(
+        spec.comicPathWord,
+        spec.chapterUuid,
+        spec.profile.id,
+        spec.pageIndex,
+        extension: ext,
       );
-      return SrPageResult(
-        status: SrPageOutcomeStatus.cacheHit,
-        file: targetFile,
-        backendName: spec.profile.isAiNcnn ? activeAiBackendName : null,
-      );
+      if (candidatePath == null) continue;
+      final candidateFile = File(candidatePath);
+      if (await candidateFile.exists() && await candidateFile.length() > 0) {
+        await diskCache.markPageCached(
+          comicPathWord: spec.comicPathWord,
+          comicName: spec.comicName,
+          chapterUuid: spec.chapterUuid,
+          chapterName: spec.chapterName,
+          totalPages: spec.totalPages,
+          profile: spec.profile,
+          pageIndex: spec.pageIndex,
+          actualFilePath: candidatePath,
+          limitMb: _readerSettings.srCacheLimitMb,
+          protectedChapterKeys: _protectedChapterScopes,
+        );
+        return SrPageResult(
+          status: SrPageOutcomeStatus.cacheHit,
+          file: candidateFile,
+          backendName: spec.profile.isAiNcnn ? activeAiBackendName : null,
+        );
+      }
     }
 
     final jobCompleter = Completer<SrPageResult>();
@@ -574,32 +755,59 @@ class SrQueueManager extends ChangeNotifier {
 
     final seq = ++_workSeq;
     final workDir = await _resolveWorkDir();
-    final rawInPath = p.join(workDir.path, 'in_$seq.raw');
+    var rawInPath = p.join(workDir.path, 'in_$seq.raw');
     final rawOutPath = p.join(workDir.path, 'out_$seq.raw');
-    final sw = Stopwatch()..start();
+    var rawOutTransferredToAsyncEncoder = false;
+    final totalSw = Stopwatch()..start();
 
     SrPageResult result;
     try {
-      // 1. 解析磁盘原图（离线直接读本地文件，在线复用 readerImageCache）。
-      final srcFile = await _resolveSourceFile(spec);
-      if (reqGen != _generation || _disposed) {
-        result = const SrPageResult(status: SrPageOutcomeStatus.cancelled);
-      } else if (srcFile == null || !await srcFile.exists()) {
-        result = const SrPageResult(
-          status: SrPageOutcomeStatus.failed,
-          error: '原图尚未下载或缓存缺失',
-        );
-      } else {
-        // 2. 离屏解码至临时 raw RGBA（带低清门槛与像素安全上限检查）。
-        final decode = await _codec.decodeToRawFile(
-          inputPath: srcFile.path,
-          rawOutPath: rawInPath,
-          scale: spec.profile.scale,
-          onlyLowRes: spec.onlyLowRes,
-        );
+      // 1. 尝试命中上一页计算期间并行完成的预解码结果；未命中则实时解码。
+      SrDecodeResult? decode;
+      var decodeMs = 0;
+      final preFuture = _preDecodedInputs.remove(spec.pageKey);
+      if (preFuture != null) {
+        final pre = await preFuture;
+        if (pre != null) {
+          rawInPath = pre.rawInPath;
+          decode = pre.decode;
+          decodeMs = pre.decodeMs;
+        }
+      }
+      // 清理无关的旧预解码残留，随后立即异步预解码下一页。
+      if (_preDecodedInputs.isNotEmpty &&
+          (nextHint == null ||
+              !_preDecodedInputs.containsKey(nextHint.pageKey))) {
+        unawaited(_discardUnusedPreDecodes());
+      }
+
+      if (decode == null) {
+        final decodeSw = Stopwatch()..start();
+        final srcFile = await _resolveSourceFile(spec);
         if (reqGen != _generation || _disposed) {
           result = const SrPageResult(status: SrPageOutcomeStatus.cancelled);
-        } else if (decode.status == SrDecodeStatus.skippedHighRes) {
+        } else if (srcFile == null || !await srcFile.exists()) {
+          result = const SrPageResult(
+            status: SrPageOutcomeStatus.failed,
+            error: '原图尚未下载或缓存缺失',
+          );
+        } else {
+          decode = await _codec.decodeToRawFile(
+            inputPath: srcFile.path,
+            rawOutPath: rawInPath,
+            scale: spec.profile.scale,
+            onlyLowRes: spec.onlyLowRes,
+          );
+          decodeSw.stop();
+          decodeMs = decodeSw.elapsedMilliseconds;
+        }
+      }
+
+      if (decode != null) {
+        if (reqGen != _generation || _disposed) {
+          result = const SrPageResult(status: SrPageOutcomeStatus.cancelled);
+        } else if (decode.status == SrDecodeStatus.skippedHighRes ||
+            decode.status == SrDecodeStatus.tooSmall) {
           result = const SrPageResult(
             status: SrPageOutcomeStatus.skippedHighRes,
           );
@@ -611,18 +819,36 @@ class SrQueueManager extends ChangeNotifier {
             error: decode.error ?? '原图解码失败',
           );
         } else {
-          // 3. 执行原生 L3 ncnn 或 L2 Vulkan 推理（Worker 直接读写 raw 文件）。
-          result = await _runNativeInferenceAndEncode(
+          // 在 GPU 计算当页的同时，并行让 decodePool 预解码下一页！
+          if (nextHint != null && nextHint.pageKey != spec.pageKey) {
+            _schedulePreDecode(nextHint);
+          }
+
+          final runOutcome = await _runNativeInferenceAndEncode(
             spec: spec,
             rawInPath: rawInPath,
             rawOutPath: rawOutPath,
             targetPath: targetPath,
+            cacheFormat: cacheFormat,
             srcWidth: decode.width,
             srcHeight: decode.height,
+            decodeMs: decodeMs,
             reqGen: reqGen,
-            stopwatch: sw,
+            totalStopwatch: totalSw,
+            asyncEncode: asyncEncode,
+            onAsyncEncodeDone: onAsyncEncodeDone,
           );
+          result = runOutcome.result;
+          rawOutTransferredToAsyncEncoder = runOutcome.asyncEncodeHandedOff;
         }
+      } else {
+        // 已在上方被置为 cancelled / failed
+        result = reqGen != _generation || _disposed
+            ? const SrPageResult(status: SrPageOutcomeStatus.cancelled)
+            : const SrPageResult(
+                status: SrPageOutcomeStatus.failed,
+                error: '原图尚未下载或缓存缺失',
+              );
       }
     } on ReaderRestoreCancelledException {
       result = const SrPageResult(status: SrPageOutcomeStatus.cancelled);
@@ -645,7 +871,9 @@ class SrQueueManager extends ChangeNotifier {
       );
     } finally {
       _tryDeleteQuietly(rawInPath);
-      _tryDeleteQuietly(rawOutPath);
+      if (!rawOutTransferredToAsyncEncoder) {
+        _tryDeleteQuietly(rawOutPath);
+      }
       _settleCancelTimer?.cancel();
       _settleCancelTimer = null;
       _inFlightPageKey = null;
@@ -664,39 +892,66 @@ class SrQueueManager extends ChangeNotifier {
     return result;
   }
 
-  Future<SrPageResult> _runNativeInferenceAndEncode({
+  Future<({SrPageResult result, bool asyncEncodeHandedOff})>
+  _runNativeInferenceAndEncode({
     required SrPageSpec spec,
     required String rawInPath,
     required String rawOutPath,
     required String targetPath,
+    required SrCacheFormat cacheFormat,
     required int srcWidth,
     required int srcHeight,
+    required int decodeMs,
     required int reqGen,
-    required Stopwatch stopwatch,
+    required Stopwatch totalStopwatch,
+    required bool asyncEncode,
+    void Function(bool ok, String? error)? onAsyncEncodeDone,
   }) async {
     late int outW;
     late int outH;
     String? backendName;
+    var actualTileSize = 0;
+
+    final perfMode = _readerSettings.srPerformanceMode;
+    final gpuSw = Stopwatch()..start();
 
     if (spec.profile.isAiNcnn) {
       final unavailable = _superResBackend.unavailableReason;
       if (unavailable != null) {
-        return SrPageResult(
-          status: SrPageOutcomeStatus.unavailable,
-          error: unavailable,
+        return (
+          result: SrPageResult(
+            status: SrPageOutcomeStatus.unavailable,
+            error: unavailable,
+          ),
+          asyncEncodeHandedOff: false,
         );
       }
       final modelId = spec.profile.aiModelId ?? '';
       final installed = await _modelResolver(modelId);
       if (installed == null) {
-        return const SrPageResult(
-          status: SrPageOutcomeStatus.unavailable,
-          error: 'AI 超分模型未安装或已被移除',
+        return (
+          result: const SrPageResult(
+            status: SrPageOutcomeStatus.unavailable,
+            error: 'AI 超分模型未安装或已被移除',
+          ),
+          asyncEncodeHandedOff: false,
         );
       }
       if (reqGen != _generation) {
-        return const SrPageResult(status: SrPageOutcomeStatus.cancelled);
+        return (
+          result: const SrPageResult(status: SrPageOutcomeStatus.cancelled),
+          asyncEncodeHandedOff: false,
+        );
       }
+      final requestedTile = perfMode.maxNcnnTileSize;
+      SrDiagnostics.instance.markNativeStageStarted(
+        stage: 'ncnn_upscale',
+        profileName: spec.profile.displayName,
+        backendName: activeAiBackendName ?? 'ncnn',
+        width: srcWidth,
+        height: srcHeight,
+        tileSize: requestedTile,
+      );
       final backend = _superResBackend;
       if (backend is ReaderSuperResFileBackend) {
         final out = await backend.upscaleRawFile(
@@ -706,10 +961,17 @@ class SrQueueManager extends ChangeNotifier {
           width: srcWidth,
           height: srcHeight,
           requestGeneration: reqGen,
+          tileSize: requestedTile,
         );
         outW = out.width;
         outH = out.height;
         backendName = out.backendName;
+        actualTileSize = out.tileSize > 0 ? out.tileSize : requestedTile;
+        SrDiagnostics.instance.updateEngineMetadata(
+          backendName: out.backendName,
+          tileSize: actualTileSize,
+          heapBudgetMb: out.heapBudgetMb,
+        );
       } else {
         final srcBytes = await File(rawInPath).readAsBytes();
         _tryDeleteQuietly(rawInPath);
@@ -723,26 +985,53 @@ class SrQueueManager extends ChangeNotifier {
         outW = out.width;
         outH = out.height;
         backendName = out.backendName;
+        actualTileSize = requestedTile;
         await File(rawOutPath).writeAsBytes(out.rgba);
       }
+      SrDiagnostics.instance.markNativeStageCompleted(
+        stage: 'ncnn_upscale',
+        profileName: spec.profile.displayName,
+        backendName: backendName,
+        width: srcWidth,
+        height: srcHeight,
+        tileSize: actualTileSize,
+      );
     } else {
       final unavailable = _restoreBackend.unavailableReason;
       if (unavailable != null) {
-        return SrPageResult(
-          status: SrPageOutcomeStatus.unavailable,
-          error: unavailable,
+        return (
+          result: SrPageResult(
+            status: SrPageOutcomeStatus.unavailable,
+            error: unavailable,
+          ),
+          asyncEncodeHandedOff: false,
         );
       }
       final selection = spec.profile.restoreSelection;
       if (selection == null || !selection.isActive) {
-        return const SrPageResult(status: SrPageOutcomeStatus.cancelled);
+        return (
+          result: const SrPageResult(status: SrPageOutcomeStatus.cancelled),
+          asyncEncodeHandedOff: false,
+        );
       }
       final packBytes = _packCache[selection.assetPath] ??= await _packLoader(
         selection.assetPath,
       );
       if (reqGen != _generation) {
-        return const SrPageResult(status: SrPageOutcomeStatus.cancelled);
+        return (
+          result: const SrPageResult(status: SrPageOutcomeStatus.cancelled),
+          asyncEncodeHandedOff: false,
+        );
       }
+      final requestedTile = perfMode.maxRestoreTileSize;
+      SrDiagnostics.instance.markNativeStageStarted(
+        stage: 'vulkan_restore',
+        profileName: spec.profile.displayName,
+        backendName: 'Vulkan',
+        width: srcWidth,
+        height: srcHeight,
+        tileSize: requestedTile,
+      );
       final backend = _restoreBackend;
       if (backend is ReaderRestoreFileBackend) {
         final out = await backend.processRawFile(
@@ -753,9 +1042,12 @@ class SrQueueManager extends ChangeNotifier {
           width: srcWidth,
           height: srcHeight,
           requestGeneration: reqGen,
+          tileSize: requestedTile,
         );
         outW = out.width;
         outH = out.height;
+        backendName = out.backendName;
+        actualTileSize = requestedTile;
       } else {
         final srcBytes = await File(rawInPath).readAsBytes();
         _tryDeleteQuietly(rawInPath);
@@ -769,48 +1061,181 @@ class SrQueueManager extends ChangeNotifier {
         );
         outW = srcWidth * selection.scale;
         outH = srcHeight * selection.scale;
+        backendName = 'Vulkan';
+        actualTileSize = requestedTile;
         await File(rawOutPath).writeAsBytes(outRgba);
       }
-    }
-
-    if (reqGen != _generation || _disposed) {
-      return const SrPageResult(status: SrPageOutcomeStatus.cancelled);
-    }
-
-    // 4. 离屏原生 WebP 原子编码落盘（严禁写回已取消或被缓存清理锁拦截的任务）。
-    if (_cacheLockDepth > 0) {
-      return const SrPageResult(status: SrPageOutcomeStatus.cancelled);
-    }
-    final encode = await _codec.encodeRawFileToWebp(
-      rawInPath: rawOutPath,
-      outputPath: targetPath,
-      width: outW,
-      height: outH,
-    );
-    if (!encode.ok) {
-      return SrPageResult(
-        status: SrPageOutcomeStatus.failed,
-        error: encode.error ?? 'WebP 编码落盘失败',
+      SrDiagnostics.instance.markNativeStageCompleted(
+        stage: 'vulkan_restore',
+        profileName: spec.profile.displayName,
+        backendName: backendName,
+        width: srcWidth,
+        height: srcHeight,
+        tileSize: actualTileSize,
       );
     }
 
-    stopwatch.stop();
-    await diskCache.markPageCached(
-      comicPathWord: spec.comicPathWord,
-      comicName: spec.comicName,
-      chapterUuid: spec.chapterUuid,
-      chapterName: spec.chapterName,
-      totalPages: spec.totalPages,
-      profile: spec.profile,
-      pageIndex: spec.pageIndex,
-      limitMb: _readerSettings.srCacheLimitMb,
-      protectedChapterKeys: _protectedChapterScopes,
-    );
-    return SrPageResult(
-      status: SrPageOutcomeStatus.computed,
-      file: File(targetPath),
-      elapsedMs: stopwatch.elapsedMilliseconds,
-      backendName: backendName,
+    gpuSw.stop();
+    final gpuMs = gpuSw.elapsedMilliseconds;
+
+    if (reqGen != _generation || _disposed || _cacheLockDepth > 0) {
+      return (
+        result: const SrPageResult(status: SrPageOutcomeStatus.cancelled),
+        asyncEncodeHandedOff: false,
+      );
+    }
+
+    // 4. 编码落盘：前台 P0 同步等待以便立刻渲染；P1 预热与 P2 后台批处理走异步并发编码，
+    //    让 GPU 零空等直接推进下一页。
+    Future<
+      ({
+        bool ok,
+        String? actualPath,
+        String format,
+        int encodeMs,
+        String? error,
+      })
+    >
+    performEncodeAndCommit() async {
+      final encodeSw = Stopwatch()..start();
+      final encode = await _codec.encodeRawFile(
+        rawInPath: rawOutPath,
+        outputPath: targetPath,
+        width: outW,
+        height: outH,
+        format: cacheFormat.nativeCodecFormat,
+        quality: cacheFormat.defaultQuality,
+      );
+      encodeSw.stop();
+      final encodeMs = encodeSw.elapsedMilliseconds;
+      if (!encode.ok) {
+        SrDiagnostics.instance.recordPage(
+          SrPageTimingRecord(
+            at: DateTime.now(),
+            comicName: spec.comicName,
+            chapterName: spec.chapterName,
+            pageIndex: spec.pageIndex,
+            profileName: spec.profile.displayName,
+            backendName: backendName ?? '',
+            inputWidth: srcWidth,
+            inputHeight: srcHeight,
+            outputWidth: outW,
+            outputHeight: outH,
+            tileSize: actualTileSize,
+            cacheFormat: encode.format,
+            decodeMs: decodeMs,
+            gpuMs: gpuMs,
+            encodeMs: encodeMs,
+            totalMs: decodeMs + gpuMs + encodeMs,
+            status: 'error',
+            error: encode.error,
+          ),
+        );
+        return (
+          ok: false,
+          actualPath: null,
+          format: encode.format,
+          encodeMs: encodeMs,
+          error: encode.error,
+        );
+      }
+      final writtenPath = encode.outputPath ?? targetPath;
+      if (!_disposed && _cacheLockDepth == 0) {
+        await diskCache.markPageCached(
+          comicPathWord: spec.comicPathWord,
+          comicName: spec.comicName,
+          chapterUuid: spec.chapterUuid,
+          chapterName: spec.chapterName,
+          totalPages: spec.totalPages,
+          profile: spec.profile,
+          pageIndex: spec.pageIndex,
+          actualFilePath: writtenPath,
+          limitMb: _readerSettings.srCacheLimitMb,
+          protectedChapterKeys: _protectedChapterScopes,
+        );
+      }
+      SrDiagnostics.instance.recordPage(
+        SrPageTimingRecord(
+          at: DateTime.now(),
+          comicName: spec.comicName,
+          chapterName: spec.chapterName,
+          pageIndex: spec.pageIndex,
+          profileName: spec.profile.displayName,
+          backendName: backendName ?? '',
+          inputWidth: srcWidth,
+          inputHeight: srcHeight,
+          outputWidth: outW,
+          outputHeight: outH,
+          tileSize: actualTileSize,
+          cacheFormat: encode.format,
+          decodeMs: decodeMs,
+          gpuMs: gpuMs,
+          encodeMs: encodeMs,
+          totalMs: decodeMs + gpuMs + encodeMs,
+          status: 'ok',
+        ),
+      );
+      return (
+        ok: true,
+        actualPath: writtenPath,
+        format: encode.format,
+        encodeMs: encodeMs,
+        error: null,
+      );
+    }
+
+    if (asyncEncode && _inFlightPriority != SrPriority.p0Foreground) {
+      await _waitEncodeSlot();
+      _encodingPageKeys.add(spec.pageKey);
+      late final Future<void> taskFuture;
+      taskFuture = () async {
+        try {
+          final outcome = await performEncodeAndCommit();
+          onAsyncEncodeDone?.call(outcome.ok, outcome.error);
+        } catch (e) {
+          onAsyncEncodeDone?.call(false, '$e');
+        } finally {
+          _tryDeleteQuietly(rawOutPath);
+          _encodingPageKeys.remove(spec.pageKey);
+          _pendingEncodeFutures.remove(taskFuture);
+          if (identical(_pendingEncodesByPageKey[spec.pageKey], taskFuture)) {
+            unawaited(_pendingEncodesByPageKey.remove(spec.pageKey));
+          }
+        }
+      }();
+      _pendingEncodeFutures.add(taskFuture);
+      _pendingEncodesByPageKey[spec.pageKey] = taskFuture;
+      totalStopwatch.stop();
+      return (
+        result: SrPageResult(
+          status: SrPageOutcomeStatus.computed,
+          file: File(targetPath),
+          elapsedMs: totalStopwatch.elapsedMilliseconds,
+          backendName: backendName,
+        ),
+        asyncEncodeHandedOff: true,
+      );
+    }
+
+    final encOutcome = await performEncodeAndCommit();
+    if (!encOutcome.ok) {
+      return (
+        result: SrPageResult(
+          status: SrPageOutcomeStatus.failed,
+          error: encOutcome.error ?? '超分图编码落盘失败',
+        ),
+        asyncEncodeHandedOff: false,
+      );
+    }
+    totalStopwatch.stop();
+    return (
+      result: SrPageResult(
+        status: SrPageOutcomeStatus.computed,
+        file: File(encOutcome.actualPath ?? targetPath),
+        elapsedMs: totalStopwatch.elapsedMilliseconds,
+        backendName: backendName,
+      ),
+      asyncEncodeHandedOff: false,
     );
   }
 
@@ -824,8 +1249,8 @@ class SrQueueManager extends ChangeNotifier {
     }
     if (spec.imageSource.isEmpty) return null;
     try {
-      final cache = _sharedImageCache ??= CacheManager(
-        Config('readerImageCache'),
+      final cache = SharedReaderImageCache.obtain(
+        timeoutSeconds: _readerSettings.imageLoadTimeout,
       );
       return await cache.getSingleFile(spec.imageSource);
     } catch (_) {
@@ -869,7 +1294,7 @@ class SrQueueManager extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// 当前受 LRU 保护的章节作用域集合（正在阅读或仍在排队/下载中的章节）。
+  /// 当前受 LRU 保护的章节作用域集合（在读、在队，以及用户开启保护后的全部已下载/已导入离线章节）。
   Set<String> get protectedChapterKeys => _protectedChapterScopes;
 
   Set<String> get _protectedChapterScopes => <String>{
@@ -877,9 +1302,11 @@ class SrQueueManager extends ChangeNotifier {
     for (final task in _p2Tasks)
       if (task.isRunnable || task.status == SrChapterTaskStatus.waitingDownload)
         task.chapterScopeKey,
+    if (_readerSettings.srProtectDownloadedCache)
+      ..._downloadManager.allDownloadedChapterScopeKeys(),
   };
 
-  /// 供 `CacheManagementPage` 清理超分缓存前串行化加锁，防止在途任务写回脏文件。
+  /// 供 `CacheManagementPage` 与导入服务清理/修改超分缓存前串行化加锁，防止在途任务写回脏文件。
   Future<T> runWithCacheLock<T>(Future<T> Function() action) async {
     _cacheLockDepth++;
     try {
@@ -890,6 +1317,8 @@ class SrQueueManager extends ChangeNotifier {
           onTimeout: () {},
         );
       }
+      await _discardUnusedPreDecodes();
+      await _drainPendingEncodes();
       return await action();
     } finally {
       _cacheLockDepth = (_cacheLockDepth - 1).clamp(0, 999);
@@ -899,18 +1328,40 @@ class SrQueueManager extends ChangeNotifier {
     }
   }
 
-  /// 应用退后台/恢复时的 GPU 生命周期管理：有活跃 P2 后台超分时保持存活，否则及时释放。
+  /// 应用退后台/恢复时的 GPU 生命周期管理：
+  /// - 有活跃 P2 后台超分或等待下载衔接时保持引擎全速运行；
+  /// - 空闲切后台只修剪临时显存池（不频繁销毁重建 Vulkan 设备，彻底避免重启驱动崩溃）；
+  /// - 仅在系统内存紧张 [onMemoryPressure] 或删除模型时释放全部原生句柄。
   Future<void> onAppLifecycleChanged(AppLifecycleState state) async {
     if (_disposed) return;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       clearForegroundQueue();
       if (!hasActiveBackgroundWork) {
-        await releaseIdleResources();
+        await _trimIdleMemory();
       }
     } else if (state == AppLifecycleState.resumed) {
       await _refreshBatteryGuard(force: true);
       _schedulePump();
+    }
+  }
+
+  /// 系统发出内存告警时安全回收闲置 GPU 资源。
+  Future<void> onMemoryPressure() async {
+    if (_disposed) return;
+    if (!hasActiveBackgroundWork && _inFlightPageKey == null) {
+      await releaseIdleResources();
+    } else {
+      await _trimIdleMemory();
+    }
+  }
+
+  Future<void> _trimIdleMemory() async {
+    await _discardUnusedPreDecodes();
+    await _drainPendingEncodes();
+    final backend = _superResBackend;
+    if (backend is NcnnSuperResBackend) {
+      backend.trimMemory();
     }
   }
 
@@ -940,8 +1391,11 @@ class SrQueueManager extends ChangeNotifier {
   }
 
   Future<void> releaseIdleResources() async {
+    await _discardUnusedPreDecodes();
+    await _drainPendingEncodes();
     if (_inFlightPageKey != null) return;
     await _restoreBackend.releaseGpuResources();
+    if (_inFlightPageKey != null) return;
     await _superResBackend.releaseResources();
   }
 
@@ -954,6 +1408,8 @@ class SrQueueManager extends ChangeNotifier {
     await _batterySub?.cancel();
     _batterySub = null;
     _bumpGeneration();
+    await _discardUnusedPreDecodes();
+    await _drainPendingEncodes();
     await _restoreBackend.dispose();
     await _superResBackend.dispose();
     super.dispose();

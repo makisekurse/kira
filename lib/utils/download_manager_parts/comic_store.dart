@@ -254,4 +254,41 @@ extension DownloadManagerComicStorePart on DownloadManager {
       ]),
     );
   }
+
+  /// 返回漫画离线下载目录（调用前须确保已完成 [init]）。
+  Directory comicDirectoryFor(String pathWord) => _comicDirectory(pathWord);
+
+  /// 返回章节离线下载目录（调用前须确保已完成 [init]）。
+  Directory chapterDirectoryFor(String pathWord, String chapterUuid) =>
+      _chapterDirectory(pathWord, chapterUuid);
+
+  /// 原子登记跨设备离线资源包导入的漫画元数据与章节索引。
+  Future<void> registerImportedComicAndChapters({
+    required String pathWord,
+    LocalComicInfo? comicInfo,
+    required List<DownloadedChapterSummary> chapters,
+    required bool overwriteExisting,
+  }) async {
+    await init();
+    if (comicInfo != null) {
+      final existingInfo = _readLocalComicInfo(pathWord);
+      if (overwriteExisting || existingInfo == null) {
+        await _comicDirectory(pathWord).create(recursive: true);
+        await _writeComicMetadata(pathWord, comicInfo);
+      }
+    }
+    if (chapters.isNotEmpty) {
+      final bucket = _manifest.putIfAbsent(
+        pathWord,
+        () => <String, DownloadedChapterSummary>{},
+      );
+      for (final summary in chapters) {
+        if (overwriteExisting || !bucket.containsKey(summary.chapterUuid)) {
+          bucket[summary.chapterUuid] = summary;
+        }
+      }
+      await _persistManifest();
+    }
+    _notifyListeners();
+  }
 }

@@ -37,6 +37,13 @@ class _FakeCodec implements SrImageCodec {
       );
     }
     final dims = dimensionsByPath[inputPath] ?? (width: 400, height: 600);
+    if (dims.width < 16 || dims.height < 16) {
+      return SrDecodeResult(
+        status: SrDecodeStatus.tooSmall,
+        width: dims.width,
+        height: dims.height,
+      );
+    }
     final shortEdge = dims.width < dims.height ? dims.width : dims.height;
     if (onlyLowRes && scale > 1 && shortEdge >= lowResThreshold) {
       return SrDecodeResult(
@@ -56,12 +63,13 @@ class _FakeCodec implements SrImageCodec {
   }
 
   @override
-  Future<SrEncodeResult> encodeRawFileToWebp({
+  Future<SrEncodeResult> encodeRawFile({
     required String rawInPath,
     required String outputPath,
     required int width,
     required int height,
-    int quality = 91,
+    String format = 'jpeg',
+    int quality = 92,
     bool deleteRawAfter = true,
   }) async {
     final outFile = File(outputPath);
@@ -79,12 +87,36 @@ class _FakeCodec implements SrImageCodec {
       final raw = File(rawInPath);
       if (await raw.exists()) await raw.delete();
     }
-    return SrEncodeResult(ok: true, bytes: payload.length);
+    return SrEncodeResult(
+      ok: true,
+      bytes: payload.length,
+      format: format,
+      outputPath: outputPath,
+    );
   }
+
+  @override
+  Future<SrEncodeResult> encodeRawFileToWebp({
+    required String rawInPath,
+    required String outputPath,
+    required int width,
+    required int height,
+    int quality = 91,
+    bool deleteRawAfter = true,
+  }) => encodeRawFile(
+    rawInPath: rawInPath,
+    outputPath: outputPath,
+    width: width,
+    height: height,
+    format: 'webp',
+    quality: quality,
+    deleteRawAfter: deleteRawAfter,
+  );
 }
 
 class _FakeRestoreBackend implements ReaderRestoreFileBackend {
   int callCount = 0;
+  int lastTileSize = 0;
   int currentGen = 0;
   Completer<void>? gate;
   void Function()? onCallStarted;
@@ -106,9 +138,11 @@ class _FakeRestoreBackend implements ReaderRestoreFileBackend {
     required int width,
     required int height,
     required int requestGeneration,
+    int tileSize = 384,
     bool deleteRawInAfter = true,
   }) async {
     callCount++;
+    lastTileSize = tileSize;
     onCallStarted?.call();
     final activeGate = gate;
     if (activeGate != null && !activeGate.isCompleted) {
@@ -423,5 +457,64 @@ void main() {
       diskCache.peekCachedFileSync('comic-lock', 'ch-lock', profile2x.id, 0),
       isNull,
     );
+  });
+
+  test('高速 JPEG 落盘与极小图 (<16px) 安全跳过不触发原生推理', () async {
+    final normalImg = createSourceFile('normal_jpeg.jpg');
+    final tinyImg = createSourceFile('tiny_icon.jpg');
+    await settings.setSrCacheFormat(SrCacheFormat.autoJpeg);
+    await settings.setSrPerformanceMode(SrPerformanceMode.ultra);
+
+    final backend = _FakeRestoreBackend();
+    final manager = SrQueueManager.forTesting(
+      diskCache: diskCache,
+      codec: _FakeCodec({
+        normalImg.path: (width: 400, height: 600),
+        tinyImg.path: (width: 8, height: 8),
+      }),
+      restoreBackend: backend,
+      packLoader: (_) async => Uint8List.fromList([1]),
+      sourceFileResolver: (spec) async => File(spec.imageSource),
+      batteryReader: () async => (level: 95, charging: true),
+      readerSettings: settings,
+      workDir: workDir,
+    );
+    addTearDown(manager.dispose);
+
+    final tinyRes = await manager.requestForegroundPage(
+      SrPageSpec(
+        comicPathWord: 'comic-fmt',
+        comicName: 'Fmt',
+        chapterUuid: 'ch-1',
+        chapterName: '第 1 话',
+        pageIndex: 0,
+        totalPages: 2,
+        imageSource: tinyImg.path,
+        isDownloaded: true,
+        profile: profile2x,
+        onlyLowRes: true,
+      ),
+    );
+    expect(tinyRes.status, SrPageOutcomeStatus.skippedHighRes);
+    expect(backend.callCount, 0);
+
+    final okRes = await manager.requestForegroundPage(
+      SrPageSpec(
+        comicPathWord: 'comic-fmt',
+        comicName: 'Fmt',
+        chapterUuid: 'ch-1',
+        chapterName: '第 1 话',
+        pageIndex: 1,
+        totalPages: 2,
+        imageSource: normalImg.path,
+        isDownloaded: true,
+        profile: profile2x,
+        onlyLowRes: true,
+      ),
+    );
+    expect(okRes.isReady, isTrue);
+    expect(okRes.file, isNotNull);
+    expect(okRes.file!.path.endsWith('1.jpg'), isTrue);
+    expect(backend.lastTileSize, SrPerformanceMode.ultra.maxRestoreTileSize);
   });
 }

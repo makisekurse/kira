@@ -90,6 +90,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   };
 
   bool _loading = true;
+  bool _refreshing = false;
   String? _error;
   List<_CacheSection> _sections = const [];
   List<_FileCacheSection> _imageCacheSections = const [];
@@ -102,6 +103,10 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   final Set<String> _revealedSensitiveKeys = {};
   bool _selectionMode = false;
   final Set<String> _selectedSectionIds = {};
+  bool _srBatchSelecting = false;
+  final Set<String> _selectedSrChapterPaths = {};
+  bool _skipSrDeleteConfirmInSession = false;
+  final ScrollController _scrollController = ScrollController();
   final TextEditingController _kvSearchController = TextEditingController();
   String _kvQuery = '';
   _KvSortMode _kvSortMode = _KvSortMode.name;
@@ -118,13 +123,18 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _kvSearchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadEntries() async {
+  Future<void> _loadEntries({bool showLoading = true}) async {
     setState(() {
-      _loading = true;
+      if (showLoading) {
+        _loading = true;
+      } else {
+        _refreshing = true;
+      }
       _error = null;
     });
 
@@ -217,15 +227,41 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
         if (sectionIds.isEmpty) {
           _selectionMode = false;
         }
+        _pruneSelectedSrChapters(srDiskInventory);
         _loading = false;
+        _refreshing = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        if (showLoading) {
+          _error = e.toString();
+        }
         _loading = false;
+        _refreshing = false;
       });
     }
+  }
+
+  void _pruneSelectedSrChapters(SrCacheInventory inventory) {
+    final validPaths = <String>{
+      for (final comic in inventory.comics)
+        for (final chapter in comic.chapters) chapter.dirPath,
+    };
+    _selectedSrChapterPaths.removeWhere((path) => !validPaths.contains(path));
+    if (validPaths.isEmpty) {
+      _srBatchSelecting = false;
+    }
+  }
+
+  /// 仅原地重扫超分磁盘缓存清点结果，保持列表滚动位置与所有展开状态纹丝不动。
+  Future<void> _refreshSrDiskInventory() async {
+    final srDiskInventory = await _loadSrDiskInventory();
+    if (!mounted) return;
+    setState(() {
+      _srDiskInventory = srDiskInventory;
+      _pruneSelectedSrChapters(srDiskInventory);
+    });
   }
 
   Future<void> _deleteEntry(_CacheEntry entry) async {
@@ -257,8 +293,8 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
       // 删除的可能是用户偏好(如 download_*),内存单例需一并刷新。
       await reloadRuntimeSettings();
       _revealedSensitiveKeys.remove(entry.key);
+      await _loadEntries(showLoading: false);
       if (mounted) showToast(context, l10n.cacheEntryDeletedToast(entry.key));
-      await _loadEntries();
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheDeleteFailedToast('$e'), isError: true);
@@ -374,7 +410,9 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
           ),
           IconButton(
             tooltip: l10n.refreshButton,
-            onPressed: _loading ? null : _loadEntries,
+            onPressed: _loading || _refreshing
+                ? null
+                : () => _loadEntries(showLoading: false),
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -384,6 +422,8 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
           : _error != null
           ? _ErrorView(error: _error!, onRetry: _loadEntries)
           : ListView(
+              key: const PageStorageKey<String>('cache-management-list'),
+              controller: _scrollController,
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
                 _StorageOverviewCard(
@@ -459,11 +499,20 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     inventory: _srDiskInventory,
                     limitMb: UserManager().reader.srCacheLimitMb,
                     formatBytes: _formatBytes,
+                    srBatchSelecting: _srBatchSelecting,
+                    selectedChapterPaths: _selectedSrChapterPaths,
+                    skipConfirmInSession: _skipSrDeleteConfirmInSession,
                     onLimitChanged: _updateSrDiskLimitMb,
                     onClearAll: _clearAllSrDiskCache,
                     onDeleteComic: _deleteSrComic,
                     onDeleteChapter: _deleteSrChapter,
                     onDeleteProfile: _deleteSrProfile,
+                    onToggleBatchSelecting: _toggleSrBatchSelecting,
+                    onToggleComicSelected: _toggleSrComicSelected,
+                    onToggleChapterSelected: _toggleSrChapterSelected,
+                    onDeleteSelectedChapters: _deleteSelectedSrChapters,
+                    onResetSkipConfirm: () =>
+                        setState(() => _skipSrDeleteConfirmInSession = false),
                   ),
                 ),
                 if (_otherTempItems.isNotEmpty)
@@ -662,6 +711,9 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                                 trailing: Icon(section.category.icon),
                               )
                             : ExpansionTile(
+                                key: PageStorageKey<String>(
+                                  'cache-kv-${section.id}',
+                                ),
                                 shape: const Border(),
                                 collapsedShape: const Border(),
                                 leading: Icon(section.category.icon),
@@ -680,6 +732,9 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                                       maxHeight: maxSectionEntriesHeight,
                                     ),
                                     child: ListView.builder(
+                                      key: PageStorageKey<String>(
+                                        'cache-kv-list-${section.id}',
+                                      ),
                                       primary: false,
                                       shrinkWrap: true,
                                       padding: EdgeInsets.zero,

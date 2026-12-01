@@ -7,9 +7,11 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29"/>
-    <!-- 漫画下载前台服务：Android 14+ 要求声明 dataSync 类型；FOREGROUND_SERVICE、
+    <!-- 漫画下载与离线超分前台服务：Android 14+ 要求声明 dataSync 类型；FOREGROUND_SERVICE、
          WAKE_LOCK、POST_NOTIFICATIONS 由 flutter_foreground_task 插件清单自动合并。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <!-- 引导用户豁免系统后台冻结/电池优化，确保锁屏与切后台期间持续下载与超分。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- 关闭系统自动备份：账号凭据以明文保存在应用私有 SharedPreferences，
          不应随系统备份导出。迁移使用应用自带的本地/WebDAV 分类备份，
          敏感分类需显式选择，并保留备份文件加密能力。 -->
@@ -17,6 +19,7 @@
         android:label="kira"
         android:name="${applicationName}"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

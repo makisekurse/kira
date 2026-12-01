@@ -49,11 +49,48 @@ class SrDiskCache extends ChangeNotifier {
   bool _pruning = false;
   DateTime _lastPruneAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// 内存章节已超分页索引：`"$comicPathWord|$chapterUuid|$profileId"` -> 已落盘页码集合。
-  final Map<String, Set<int>> _chapterIndex = {};
+  /// 内存章节已超分页索引：`"$comicPathWord|$chapterUuid|$profileId"` -> `{pageIndex: fileName}`。
+  final Map<String, Map<int, String>> _chapterIndex = {};
+
+  /// 章节下已扫描到的所有可用 `profileId`（按画质优先级降序），供跨模型零重算直出复用。
+  final Map<String, List<String>> _chapterProfilesIndex = {};
 
   /// 已写入过 `_meta.json` 的键缓存，避免逐页重复覆写元数据文件。
   final Set<String> _writtenMetaKeys = {};
+
+  static int? parseCachedPageIndex(String fileName) {
+    final lower = fileName.toLowerCase();
+    String stem;
+    if (lower.endsWith('.webp')) {
+      stem = fileName.substring(0, fileName.length - 5);
+    } else if (lower.endsWith('.jpg')) {
+      stem = fileName.substring(0, fileName.length - 4);
+    } else if (lower.endsWith('.jpeg')) {
+      stem = fileName.substring(0, fileName.length - 5);
+    } else {
+      return null;
+    }
+    final index = int.tryParse(stem);
+    return (index != null && index >= 0) ? index : null;
+  }
+
+  static bool isCachedPageFileName(String fileName) =>
+      parseCachedPageIndex(fileName) != null;
+
+  /// 画质优先级分数（高分优先，供跨模型零重算复用）。
+  static int profilePriorityScore(String profileId) {
+    final lower = profileId.toLowerCase();
+    if (lower.contains('realcugan') && lower.contains('pro')) return 100;
+    if (lower.contains('realcugan')) return 90;
+    if (lower.contains('realesrgan')) return 85;
+    if (lower.contains('waifu2x')) return 75;
+    if (lower.startsWith('ai:')) return 70;
+    if (lower.contains('artcnn')) return 60;
+    if (lower.contains('anime4k_x2_l')) return 55;
+    if (lower.contains('anime4k_x2_m')) return 50;
+    if (lower.startsWith('fast:')) return 45;
+    return 30;
+  }
 
   /// 将任意标识转为文件系统安全的目录段，同时避免长名或特殊字符碰撞。
   static String safeSegment(String raw) {
@@ -105,9 +142,18 @@ class SrDiskCache extends ChangeNotifier {
     if (next != _resolvedRootPath) {
       _resolvedRootPath = next;
       _chapterIndex.clear();
+      _chapterProfilesIndex.clear();
       _writtenMetaKeys.clear();
     }
     return _resolvedRootPath;
+  }
+
+  /// 清空内存索引并广播变更（用于跨设备资源包导入后立即生效）。
+  void invalidateAllIndices() {
+    _chapterIndex.clear();
+    _chapterProfilesIndex.clear();
+    _writtenMetaKeys.clear();
+    notifyListeners();
   }
 
   Future<String?> _resolveRootPath() async {
@@ -146,28 +192,39 @@ class SrDiskCache extends ChangeNotifier {
     String comicPathWord,
     String chapterUuid,
     String profileId,
-    int pageIndex,
-  ) {
+    int pageIndex, {
+    String extension = 'webp',
+  }) {
     final profileDir = profileDirPathSync(
       comicPathWord,
       chapterUuid,
       profileId,
     );
     if (profileDir == null) return null;
-    return p.join(profileDir, '$pageIndex.webp');
+    final cleanExt = extension.startsWith('.')
+        ? extension.substring(1)
+        : extension;
+    return p.join(profileDir, '$pageIndex.$cleanExt');
   }
 
   Future<String?> resolvePageFilePath(
     String comicPathWord,
     String chapterUuid,
     String profileId,
-    int pageIndex,
-  ) async {
+    int pageIndex, {
+    String extension = 'webp',
+  }) async {
     await ensureInitialized();
-    return pageFilePathSync(comicPathWord, chapterUuid, profileId, pageIndex);
+    return pageFilePathSync(
+      comicPathWord,
+      chapterUuid,
+      profileId,
+      pageIndex,
+      extension: extension,
+    );
   }
 
-  /// 一次性扫描章节指定 `profileId` 目录并刷新内存索引。
+  /// 一次性扫描章节指定 `profileId` 目录并刷新内存索引（同时兼容 `.jpg` 与 `.webp`）。
   Future<Set<int>> loadChapterIndex(
     String comicPathWord,
     String chapterUuid,
@@ -176,31 +233,96 @@ class SrDiskCache extends ChangeNotifier {
     final root = await ensureInitialized();
     final key = _indexKey(comicPathWord, chapterUuid, profileId);
     if (root == null) {
-      _chapterIndex[key] = <int>{};
+      _chapterIndex[key] = <int, String>{};
       return const <int>{};
     }
     final dirPath = profileDirPathSync(comicPathWord, chapterUuid, profileId)!;
     final dir = Directory(dirPath);
-    final pages = <int>{};
+    final pages = <int, String>{};
     try {
       if (await dir.exists()) {
         await for (final entity in dir.list(followLinks: false)) {
           if (entity is! File) continue;
           final name = p.basename(entity.path);
-          if (!name.endsWith('.webp')) continue;
-          final stem = name.substring(0, name.length - 5);
-          final pageIndex = int.tryParse(stem);
-          if (pageIndex != null && pageIndex >= 0) {
-            pages.add(pageIndex);
+          final pageIndex = parseCachedPageIndex(name);
+          if (pageIndex != null) {
+            pages[pageIndex] = name;
           }
         }
       }
     } catch (_) {}
     _chapterIndex[key] = pages;
-    return Set<int>.unmodifiable(pages);
+    if (pages.isNotEmpty) {
+      _registerChapterProfile(comicPathWord, chapterUuid, profileId);
+    }
+    return Set<int>.unmodifiable(pages.keys);
   }
 
-  /// 同步检查该页是否命中磁盘 WebP 缓存；命中时返回对应 `File` 供首帧 `FileImage` 直出。
+  /// 扫描章节目录下所有已存在的超分模型缓存（支持跨模型零重算复用，通常 < 2ms）。
+  Future<List<String>> loadChapterAllProfiles(
+    String comicPathWord,
+    String chapterUuid,
+  ) async {
+    final root = await ensureInitialized();
+    final scope = chapterScopeKey(comicPathWord, chapterUuid);
+    if (root == null) {
+      _chapterProfilesIndex[scope] = const <String>[];
+      return const <String>[];
+    }
+    final chapterDir = Directory(
+      chapterDirPathSync(comicPathWord, chapterUuid)!,
+    );
+    final foundProfiles = <String>[];
+    try {
+      if (await chapterDir.exists()) {
+        await for (final entity in chapterDir.list(followLinks: false)) {
+          if (entity is! Directory) continue;
+          final meta = await _readMeta(entity.path);
+          final profileId =
+              (meta?['profileId'] as String?)?.trim() ??
+              p.basename(entity.path);
+          final pages = <int, String>{};
+          await for (final pageEntity in entity.list(followLinks: false)) {
+            if (pageEntity is! File) continue;
+            final name = p.basename(pageEntity.path);
+            final idx = parseCachedPageIndex(name);
+            if (idx != null) {
+              pages[idx] = name;
+            }
+          }
+          final key = _indexKey(comicPathWord, chapterUuid, profileId);
+          _chapterIndex[key] = pages;
+          if (pages.isNotEmpty) {
+            foundProfiles.add(profileId);
+          }
+        }
+      }
+    } catch (_) {}
+
+    foundProfiles.sort(
+      (a, b) => profilePriorityScore(b).compareTo(profilePriorityScore(a)),
+    );
+    _chapterProfilesIndex[scope] = foundProfiles;
+    return List<String>.unmodifiable(foundProfiles);
+  }
+
+  void _registerChapterProfile(
+    String comicPathWord,
+    String chapterUuid,
+    String profileId,
+  ) {
+    final scope = chapterScopeKey(comicPathWord, chapterUuid);
+    final list = List<String>.from(_chapterProfilesIndex[scope] ?? const []);
+    if (!list.contains(profileId)) {
+      list.add(profileId);
+      list.sort(
+        (a, b) => profilePriorityScore(b).compareTo(profilePriorityScore(a)),
+      );
+      _chapterProfilesIndex[scope] = list;
+    }
+  }
+
+  /// 同步检查该页是否命中指定模型磁盘缓存；命中时返回对应 `File` 供首帧 `FileImage` 直出。
   File? peekCachedFileSync(
     String comicPathWord,
     String chapterUuid,
@@ -208,16 +330,60 @@ class SrDiskCache extends ChangeNotifier {
     int pageIndex,
   ) {
     final key = _indexKey(comicPathWord, chapterUuid, profileId);
-    final indexed = _chapterIndex[key];
-    if (indexed == null || !indexed.contains(pageIndex)) return null;
-    final path = pageFilePathSync(
+    final fileName = _chapterIndex[key]?[pageIndex];
+    if (fileName == null) return null;
+    final profileDir = profileDirPathSync(
       comicPathWord,
       chapterUuid,
       profileId,
-      pageIndex,
     );
-    if (path == null) return null;
-    return File(path);
+    if (profileDir == null) return null;
+    return File(p.join(profileDir, fileName));
+  }
+
+  /// 同步按优先级查找该页的最佳可用超分缓存：
+  /// 先查 [preferredProfileId]，若未命中且允许 [allowCrossProfile]，
+  /// 自动复用同章节已落盘的高画质缓存（平板导入到手机时 0ms 零重算直出）。
+  ({File file, String profileId, bool reusedOtherProfile})?
+  peekBestCachedPageSync(
+    String comicPathWord,
+    String chapterUuid,
+    int pageIndex, {
+    String? preferredProfileId,
+    bool allowCrossProfile = true,
+  }) {
+    if (preferredProfileId != null && preferredProfileId.isNotEmpty) {
+      final exact = peekCachedFileSync(
+        comicPathWord,
+        chapterUuid,
+        preferredProfileId,
+        pageIndex,
+      );
+      if (exact != null) {
+        return (
+          file: exact,
+          profileId: preferredProfileId,
+          reusedOtherProfile: false,
+        );
+      }
+    }
+    if (!allowCrossProfile) return null;
+    final scope = chapterScopeKey(comicPathWord, chapterUuid);
+    final profiles = _chapterProfilesIndex[scope];
+    if (profiles == null || profiles.isEmpty) return null;
+    for (final pid in profiles) {
+      if (pid == preferredProfileId) continue;
+      final file = peekCachedFileSync(
+        comicPathWord,
+        chapterUuid,
+        pid,
+        pageIndex,
+      );
+      if (file != null) {
+        return (file: file, profileId: pid, reusedOtherProfile: true);
+      }
+    }
+    return null;
   }
 
   bool hasCachedPageSync(
@@ -227,7 +393,7 @@ class SrDiskCache extends ChangeNotifier {
     int pageIndex,
   ) {
     final key = _indexKey(comicPathWord, chapterUuid, profileId);
-    return _chapterIndex[key]?.contains(pageIndex) ?? false;
+    return _chapterIndex[key]?.containsKey(pageIndex) ?? false;
   }
 
   int cachedPageCountSync(
@@ -263,7 +429,8 @@ class SrDiskCache extends ChangeNotifier {
           await for (final pageEntity in profileEntity.list(
             followLinks: false,
           )) {
-            if (pageEntity is File && pageEntity.path.endsWith('.webp')) {
+            if (pageEntity is File &&
+                isCachedPageFileName(p.basename(pageEntity.path))) {
               count++;
             }
           }
@@ -277,7 +444,7 @@ class SrDiskCache extends ChangeNotifier {
     return result;
   }
 
-  /// 页面新落盘后调用：更新内存索引、懒写元数据、驱逐旧图片缓存并触发节流 LRU 清理。
+  /// 页面新落盘后调用：更新内存索引、清理旧扩展名冗余、懒写元数据并触发节流 LRU 清理。
   Future<void> markPageCached({
     required String comicPathWord,
     String? comicName,
@@ -286,23 +453,36 @@ class SrDiskCache extends ChangeNotifier {
     int? totalPages,
     required SrProfile profile,
     required int pageIndex,
+    String? actualFilePath,
     int limitMb = 512,
     Set<String> protectedChapterKeys = const {},
   }) async {
     final root = await ensureInitialized();
     if (root == null) return;
     final key = _indexKey(comicPathWord, chapterUuid, profile.id);
-    final set = _chapterIndex.putIfAbsent(key, () => <int>{});
-    set.add(pageIndex);
+    final map = _chapterIndex.putIfAbsent(key, () => <int, String>{});
+    final prevFileName = map[pageIndex];
+    final fileName = actualFilePath != null && actualFilePath.isNotEmpty
+        ? p.basename(actualFilePath)
+        : '$pageIndex.webp';
+    map[pageIndex] = fileName;
+    _registerChapterProfile(comicPathWord, chapterUuid, profile.id);
 
-    final filePath = pageFilePathSync(
+    final profileDir = profileDirPathSync(
       comicPathWord,
       chapterUuid,
       profile.id,
-      pageIndex,
     );
-    if (filePath != null) {
-      _evictFileFromImageCache(File(filePath));
+    if (profileDir != null) {
+      final newFile = File(p.join(profileDir, fileName));
+      _evictFileFromImageCache(newFile);
+      if (prevFileName != null && prevFileName != fileName) {
+        final stale = File(p.join(profileDir, prevFileName));
+        _evictFileFromImageCache(stale);
+        try {
+          if (await stale.exists()) await stale.delete();
+        } catch (_) {}
+      }
     }
 
     await _ensureMetadata(
@@ -505,6 +685,7 @@ class SrDiskCache extends ChangeNotifier {
   void _invalidateChapterIndex(String comicPathWord, String chapterUuid) {
     final prefix = '$comicPathWord|$chapterUuid|';
     _chapterIndex.removeWhere((k, _) => k.startsWith(prefix));
+    _chapterProfilesIndex.remove(chapterScopeKey(comicPathWord, chapterUuid));
     _writtenMetaKeys.removeWhere(
       (k) => k.contains('|$comicPathWord|$chapterUuid|'),
     );
@@ -513,6 +694,7 @@ class SrDiskCache extends ChangeNotifier {
   void _invalidateComicIndex(String comicPathWord) {
     final prefix = '$comicPathWord|';
     _chapterIndex.removeWhere((k, _) => k.startsWith(prefix));
+    _chapterProfilesIndex.removeWhere((k, _) => k.startsWith(prefix));
     _writtenMetaKeys.removeWhere((k) => k.contains('|$comicPathWord|'));
   }
 
@@ -531,7 +713,7 @@ class SrDiskCache extends ChangeNotifier {
         recursive: true,
         followLinks: false,
       )) {
-        if (entity is File && entity.path.endsWith('.webp')) {
+        if (entity is File && isCachedPageFileName(p.basename(entity.path))) {
           _evictFileFromImageCache(entity);
         }
       }

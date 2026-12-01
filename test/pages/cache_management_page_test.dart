@@ -566,6 +566,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
         if (!srPageFile.existsSync() &&
+            !ncnnShaderFile.existsSync() &&
             find.byType(ExpressiveLoadingIndicator).evaluate().isEmpty) {
           break;
         }
@@ -604,5 +605,134 @@ void main() {
     await _expandSection(tester, '其他数据');
     expect(find.text('alpha_unique_key'), findsOneWidget);
     expect(find.text('beta_other_key'), findsNothing);
+  });
+
+  testWidgets('删除单个漫画单章节超分缓存原地刷新不折叠且支持本次会话免确认连续删与批量删', (tester) async {
+    await _setUpPaths(tester);
+    addTearDown(_tearDownPaths);
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+
+    final comicDir = Directory('${_supportDir.path}/sr_cache/comic_keep')
+      ..createSync(recursive: true);
+    File('${comicDir.path}/_meta.json').writeAsStringSync(
+      jsonEncode({'comicPathWord': 'comic_keep', 'comicName': '测试长连载漫画'}),
+    );
+    for (final ch in ['ch_1', 'ch_2', 'ch_3', 'ch_4']) {
+      final chapterDir = Directory('${comicDir.path}/$ch')
+        ..createSync(recursive: true);
+      File('${chapterDir.path}/_meta.json').writeAsStringSync(
+        jsonEncode({'chapterUuid': ch, 'chapterName': '第 $ch 话'}),
+      );
+      final f = File('${chapterDir.path}/vk_artcnn_dn/0.jpg')
+        ..createSync(recursive: true);
+      f.writeAsBytesSync(List<int>.filled(2048, 5));
+      File('${f.parent.path}/_meta.json').writeAsStringSync(
+        jsonEncode({'profileId': 'vk_artcnn_dn', 'displayName': 'ArtCNN 2×'}),
+      );
+    }
+
+    await _pumpPage(tester);
+
+    // 1. 展开「超分磁盘缓存」和漫画「测试长连载漫画」
+    final srTile = find.byKey(const ValueKey('cache-sr-disk-tile'));
+    await tester.ensureVisible(srTile);
+    await tester.tap(srTile);
+    await tester.pumpAndSettle();
+
+    final comicTitle = find.text('测试长连载漫画');
+    await tester.ensureVisible(comicTitle);
+    await tester.tap(comicTitle);
+    await tester.pumpAndSettle();
+
+    expect(find.text('第 ch_1 话'), findsOneWidget);
+    expect(find.text('第 ch_2 话'), findsOneWidget);
+    expect(find.text('第 ch_3 话'), findsOneWidget);
+    expect(find.text('第 ch_4 话'), findsOneWidget);
+
+    // 2. 删除第 ch_1 话，同时勾选「本次会话连续删除不再确认」
+    await tester.runAsync(() async {
+      await tester.tap(
+        find.byKey(const ValueKey('cache-sr-delete-chapter-comic_keep-ch_1')),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(
+        find.byKey(const ValueKey('cache-sr-skip-confirm-checkbox')),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(FilledButton, '删除'),
+        ),
+      );
+      for (var i = 0; i < 150; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (find.text('第 ch_1 话').evaluate().isEmpty) break;
+      }
+    });
+    await tester.pumpAndSettle();
+
+    // 关键验证：漫画节点仍然保持展开，其余章节直接可见，无需重新翻找！
+    expect(find.text('第 ch_1 话'), findsNothing);
+    expect(find.text('第 ch_2 话'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('cache-sr-skip-confirm-chip')),
+      findsOneWidget,
+    );
+
+    // 3. 连续删除第 ch_2 话：免弹窗直接原地删除！
+    await tester.runAsync(() async {
+      await tester.tap(
+        find.byKey(const ValueKey('cache-sr-delete-chapter-comic_keep-ch_2')),
+      );
+      for (var i = 0; i < 150; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (find.text('第 ch_2 话').evaluate().isEmpty) break;
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('第 ch_2 话'), findsNothing);
+    expect(find.text('第 ch_3 话'), findsOneWidget);
+    expect(find.text('第 ch_4 话'), findsOneWidget);
+
+    // 4. 开启批量删除章节模式，同时勾选 ch_3 和 ch_4 一键批量删除
+    await tester.tap(find.byKey(const ValueKey('cache-sr-batch-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('cache-sr-select-chapter-comic_keep-ch_3')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('cache-sr-select-chapter-comic_keep-ch_4')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('cache-sr-batch-delete-btn')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(FilledButton, '删除'),
+        ),
+      );
+      for (var i = 0; i < 150; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (find.text('第 ch_3 话').evaluate().isEmpty &&
+            find.text('第 ch_4 话').evaluate().isEmpty) {
+          break;
+        }
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('第 ch_3 话'), findsNothing);
+    expect(find.text('第 ch_4 话'), findsNothing);
   });
 }

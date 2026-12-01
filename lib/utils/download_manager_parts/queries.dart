@@ -10,6 +10,18 @@ extension DownloadManagerQueriesPart on DownloadManager {
   Set<String> downloadedChapterIds(String pathWord) =>
       _manifest[pathWord]?.keys.toSet() ?? const <String>{};
 
+  /// 返回全部已下载章节的 `"pathWord|chapterUuid"` 作用域集合，供超分 LRU 保护使用。
+  Set<String> allDownloadedChapterScopeKeys() {
+    final result = <String>{};
+    for (final entry in _manifest.entries) {
+      final pathWord = entry.key;
+      for (final uuid in entry.value.keys) {
+        result.add('$pathWord|$uuid');
+      }
+    }
+    return result;
+  }
+
   List<LocalComicEntry> localComics() {
     final items = _manifest.entries
         .map((entry) {

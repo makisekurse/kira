@@ -11,8 +11,51 @@ import '../models/user_manager.dart';
 import 'app_logger.dart';
 import 'download_manager.dart';
 
+/// 后台保活与前台服务运行状态快照（供下载中心与超分队列页直观诊断）。
+class BackgroundKeepAliveStatus {
+  final bool supported;
+  final bool serviceRunning;
+  final bool notificationGranted;
+  final bool ignoringBatteryOptimizations;
+  final String? lastError;
+
+  const BackgroundKeepAliveStatus({
+    required this.supported,
+    required this.serviceRunning,
+    required this.notificationGranted,
+    required this.ignoringBatteryOptimizations,
+    this.lastError,
+  });
+
+  bool get needsAttention =>
+      supported && (!ignoringBatteryOptimizations || !notificationGranted);
+}
+
+@pragma('vm:entry-point')
+void _kiraForegroundTaskCallback() {
+  FlutterForegroundTask.setTaskHandler(_KiraForegroundTaskHandler());
+}
+
+class _KiraForegroundTaskHandler extends TaskHandler {
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+
+  @override
+  void onRepeatEvent(DateTime timestamp) {}
+
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+
+  @override
+  void onNotificationButtonPressed(String id) {
+    FlutterForegroundTask.sendDataToMain(id);
+  }
+}
+
 /// 漫画、轻小说下载与后台超分队列共享同一个 Android 前台服务。
-class DownloadForegroundController {
+class DownloadForegroundController extends ChangeNotifier {
+  static DownloadForegroundController? activeInstance;
+
   DownloadForegroundController({
     Listenable? listenable,
     List<ComicDownloadTaskInfo> Function()? tasks,
@@ -21,6 +64,7 @@ class DownloadForegroundController {
     String? Function(AppLocalizations)? customText,
     String Function(AppLocalizations)? title,
     String Function(AppLocalizations)? channelName,
+    VoidCallback? onPauseAllRequested,
     DownloadForegroundGateway? gateway,
     bool? supported,
   }) : _listenable = listenable ?? DownloadManager(),
@@ -32,11 +76,13 @@ class DownloadForegroundController {
        _titleOf = title ?? ((l10n) => l10n.downloadForegroundTitle),
        _channelNameOf =
            channelName ?? ((l10n) => l10n.downloadForegroundChannel),
+       _onPauseAllRequested = onPauseAllRequested,
        _gateway = gateway ?? FlutterForegroundTaskGateway(),
        _supported = supported ?? Platform.isAndroid;
 
   static List<ComicDownloadTaskInfo> _defaultTasks() => DownloadManager().tasks;
   static const Duration _minUpdateInterval = Duration(milliseconds: 800);
+  static const String actionPauseAll = 'kira_pause_all';
 
   final Listenable _listenable;
   final DownloadActivitySnapshot Function() _activityOf;
@@ -45,17 +91,30 @@ class DownloadForegroundController {
   final bool _genericActivity;
   final String Function(AppLocalizations) _titleOf;
   final String Function(AppLocalizations) _channelNameOf;
+  final VoidCallback? _onPauseAllRequested;
   final DownloadForegroundGateway _gateway;
   final bool _supported;
+
   bool _attached = false;
   bool _alignChecked = false;
   bool _serviceWanted = false;
   bool _serviceRunning = false;
+  bool _notificationGranted = true;
+  bool _ignoringBatteryOptimizations = true;
+  String? _lastError;
   String? _lastText;
   String? _pendingText;
   DateTime _lastUpdateAt = DateTime.fromMillisecondsSinceEpoch(0);
   Timer? _trailing;
   Future<void> _tail = Future<void>.value();
+
+  BackgroundKeepAliveStatus get keepAliveStatus => BackgroundKeepAliveStatus(
+    supported: _supported,
+    serviceRunning: _serviceRunning,
+    notificationGranted: _notificationGranted,
+    ignoringBatteryOptimizations: _ignoringBatteryOptimizations,
+    lastError: _lastError,
+  );
 
   @visibleForTesting
   static bool serviceShouldRun(List<ComicDownloadTaskInfo> tasks) =>
@@ -132,7 +191,11 @@ class DownloadForegroundController {
   void attach() {
     if (_attached || !_supported) return;
     _attached = true;
+    activeInstance = this;
+    final diag = _diagnosticsGateway;
+    diag?.setTaskDataCallback(_handleTaskData);
     _listenable.addListener(_onChanged);
+    unawaited(refreshDiagnostics());
     unawaited(sync());
   }
 
@@ -140,9 +203,70 @@ class DownloadForegroundController {
   void detach() {
     if (!_attached) return;
     _attached = false;
+    if (identical(activeInstance, this)) {
+      activeInstance = null;
+    }
     _trailing?.cancel();
     _trailing = null;
+    _diagnosticsGateway?.removeTaskDataCallback(_handleTaskData);
     _listenable.removeListener(_onChanged);
+  }
+
+  DownloadForegroundDiagnosticsGateway? get _diagnosticsGateway =>
+      _gateway is DownloadForegroundDiagnosticsGateway ? _gateway : null;
+
+  void _handleTaskData(Object data) {
+    if (data == actionPauseAll) {
+      _onPauseAllRequested?.call();
+    }
+  }
+
+  /// 刷新通知权限与系统电池优化白名单状态。
+  Future<void> refreshDiagnostics() async {
+    if (!_supported) return;
+    try {
+      final running = await _gateway.isRunning();
+      final diag = _diagnosticsGateway;
+      final notif = diag != null
+          ? await diag.isNotificationPermissionGranted()
+          : true;
+      final battery = diag != null
+          ? await diag.isIgnoringBatteryOptimizations()
+          : true;
+      _serviceRunning = running;
+      _notificationGranted = notif;
+      _ignoringBatteryOptimizations = battery;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// 引导用户授予通知权限（展示后台进度条与快捷暂停按钮）。
+  Future<bool> requestNotificationPermission() async {
+    if (!_supported) return true;
+    try {
+      await _gateway.ensureNotificationPermission();
+    } catch (_) {}
+    await refreshDiagnostics();
+    await sync();
+    return _notificationGranted;
+  }
+
+  /// 引导用户豁免系统电池优化（防止锁屏/切后台后被系统冻结）。
+  Future<bool> requestIgnoreBatteryOptimization() async {
+    if (!_supported) return true;
+    try {
+      await _diagnosticsGateway?.requestIgnoreBatteryOptimization();
+    } catch (_) {}
+    await refreshDiagnostics();
+    await sync();
+    return _ignoringBatteryOptimizations;
+  }
+
+  /// 应用回到前台时复查保活状态：若之前冷启动因 Activity 未就绪导致启动失败，立刻补拉服务。
+  Future<void> onAppResumed() async {
+    if (!_supported) return;
+    await refreshDiagnostics();
+    await sync();
   }
 
   @visibleForTesting
@@ -161,7 +285,7 @@ class DownloadForegroundController {
     if (hasWork) {
       final text =
           _customTextOf?.call(l10n) ?? _composeActivityText(l10n, activity);
-      if (!_serviceWanted) {
+      if (!_serviceWanted || !_serviceRunning) {
         _serviceWanted = true;
         _pendingText = null;
         _trailing?.cancel();
@@ -173,7 +297,7 @@ class DownloadForegroundController {
       }
       return;
     }
-    if (_serviceWanted) {
+    if (_serviceWanted || _serviceRunning) {
       _serviceWanted = false;
       _pendingText = null;
       _trailing?.cancel();
@@ -190,19 +314,40 @@ class DownloadForegroundController {
     try {
       if (await _gateway.isRunning()) {
         _serviceRunning = true;
+        _lastError = null;
         _lastText = text;
         await _gateway.update(title: title, text: text);
       } else {
-        await _gateway.ensureNotificationPermission();
+        // 通知权限检查/请求绝不阻断前台服务拉起：即使尚未授予通知权限或冷启动
+        // 尚未绑定 Activity，Android 仍允许以前台服务 + WakeLock 提升进程保活级别。
+        try {
+          await _gateway.ensureNotificationPermission();
+        } catch (permErr, permStack) {
+          _log('通知权限检查异常（继续拉起保活服务）', permErr, permStack);
+        }
         if (!_serviceWanted) return;
         await _gateway.start(title: title, text: text, channelName: channel);
         _serviceRunning = true;
+        _lastError = null;
         _lastText = text;
       }
       _lastUpdateAt = clock.now();
+      try {
+        final diag = _diagnosticsGateway;
+        if (diag != null) {
+          _notificationGranted = await diag.isNotificationPermissionGranted();
+          _ignoringBatteryOptimizations = await diag
+              .isIgnoringBatteryOptimizations();
+        }
+      } catch (_) {}
+      notifyListeners();
     } catch (error, stack) {
       _serviceRunning = false;
+      // 关键修复：启动失败必须复位 _serviceWanted，避免进入永久死锁再也不拉起前台服务。
+      _serviceWanted = false;
+      _lastError = '$error';
       _log('启动失败', error, stack);
+      notifyListeners();
     }
   }
 
@@ -244,6 +389,7 @@ class DownloadForegroundController {
     } catch (error, stack) {
       _log('停止失败', error, stack);
     }
+    notifyListeners();
   }
 
   Future<void> _stopZombie() async {
@@ -314,12 +460,23 @@ abstract interface class DownloadForegroundGateway {
   Future<void> stop();
 }
 
-class FlutterForegroundTaskGateway implements DownloadForegroundGateway {
+abstract interface class DownloadForegroundDiagnosticsGateway
+    implements DownloadForegroundGateway {
+  Future<bool> isNotificationPermissionGranted();
+  Future<bool> isIgnoringBatteryOptimizations();
+  Future<bool> requestIgnoreBatteryOptimization();
+  void setTaskDataCallback(void Function(Object data) callback);
+  void removeTaskDataCallback(void Function(Object data) callback);
+}
+
+class FlutterForegroundTaskGateway
+    implements DownloadForegroundDiagnosticsGateway {
   static const int _serviceId = 420435;
   bool _optionsReady = false;
 
   void _ensureOptions(String channelName) {
     if (_optionsReady) return;
+    FlutterForegroundTask.initCommunicationPort();
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'kira_comic_download',
@@ -329,6 +486,7 @@ class FlutterForegroundTaskGateway implements DownloadForegroundGateway {
       iosNotificationOptions: const IOSNotificationOptions(),
       foregroundTaskOptions: ForegroundTaskOptions(
         eventAction: ForegroundTaskEventAction.nothing(),
+        // allowWakeLock 默认即为 true，再显式开启 WiFi Lock 以防止锁屏断网。
         allowWifiLock: true,
       ),
     );
@@ -348,6 +506,30 @@ class FlutterForegroundTaskGateway implements DownloadForegroundGateway {
   }
 
   @override
+  Future<bool> isNotificationPermissionGranted() async {
+    final status = await FlutterForegroundTask.checkNotificationPermission();
+    return status == NotificationPermission.granted;
+  }
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() =>
+      FlutterForegroundTask.isIgnoringBatteryOptimizations;
+
+  @override
+  Future<bool> requestIgnoreBatteryOptimization() =>
+      FlutterForegroundTask.requestIgnoreBatteryOptimization();
+
+  @override
+  void setTaskDataCallback(void Function(Object data) callback) {
+    FlutterForegroundTask.addTaskDataCallback(callback);
+  }
+
+  @override
+  void removeTaskDataCallback(void Function(Object data) callback) {
+    FlutterForegroundTask.removeTaskDataCallback(callback);
+  }
+
+  @override
   Future<void> start({
     required String title,
     required String text,
@@ -359,6 +541,13 @@ class FlutterForegroundTaskGateway implements DownloadForegroundGateway {
       serviceTypes: const [ForegroundServiceTypes.dataSync],
       notificationTitle: title,
       notificationText: text,
+      notificationButtons: const [
+        NotificationButton(
+          id: DownloadForegroundController.actionPauseAll,
+          text: '暂停全部',
+        ),
+      ],
+      callback: _kiraForegroundTaskCallback,
     );
     if (result is ServiceRequestFailure) throw result.error;
   }
@@ -368,6 +557,12 @@ class FlutterForegroundTaskGateway implements DownloadForegroundGateway {
     final result = await FlutterForegroundTask.updateService(
       notificationTitle: title,
       notificationText: text,
+      notificationButtons: const [
+        NotificationButton(
+          id: DownloadForegroundController.actionPauseAll,
+          text: '暂停全部',
+        ),
+      ],
     );
     if (result is ServiceRequestFailure) throw result.error;
   }

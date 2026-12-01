@@ -281,5 +281,97 @@ void main() {
       expect(gateway.starts, isEmpty);
       expect(gateway.stops, isEmpty);
     });
+
+    test('通知权限检查抛异常不阻断启动，启动失败会复位状态并在恢复前台后重试', () async {
+      final gateway = _FlakyDiagnosticsGateway(
+        throwOnPermission: true,
+        failStartCount: 1,
+      );
+      final notifier = ChangeNotifier();
+      addTearDown(notifier.dispose);
+      var pauseAllTriggered = false;
+      final controller = DownloadForegroundController(
+        listenable: notifier,
+        tasks: () => [_task()],
+        gateway: gateway,
+        supported: true,
+        onPauseAllRequested: () => pauseAllTriggered = true,
+      );
+      controller.attach();
+      addTearDown(controller.detach);
+      await controller.flush();
+
+      // 首次启动失败，但不应永久死锁；记录错误且 serviceRunning 为 false。
+      expect(gateway.startAttempts, 1);
+      expect(controller.keepAliveStatus.serviceRunning, isFalse);
+      expect(controller.keepAliveStatus.lastError, isNotNull);
+
+      // 回到前台或下次状态变更后必须能重新拉起前台服务。
+      await controller.onAppResumed();
+      await controller.flush();
+      expect(gateway.startAttempts, 2);
+      expect(controller.keepAliveStatus.serviceRunning, isTrue);
+      expect(controller.keepAliveStatus.lastError, isNull);
+
+      // 通知栏「暂停全部」按钮触发回调。
+      gateway.emitTaskData(DownloadForegroundController.actionPauseAll);
+      expect(pauseAllTriggered, isTrue);
+    });
   });
+}
+
+class _FlakyDiagnosticsGateway extends _RecordingGateway
+    implements DownloadForegroundDiagnosticsGateway {
+  _FlakyDiagnosticsGateway({
+    this.throwOnPermission = false,
+    this.failStartCount = 0,
+  });
+
+  final bool throwOnPermission;
+  int failStartCount;
+  int startAttempts = 0;
+  void Function(Object data)? _callback;
+
+  @override
+  Future<void> ensureNotificationPermission() async {
+    permissionRequests++;
+    if (throwOnPermission) {
+      throw StateError('Activity not attached');
+    }
+  }
+
+  @override
+  Future<void> start({
+    required String title,
+    required String text,
+    required String channelName,
+  }) async {
+    startAttempts++;
+    if (failStartCount > 0) {
+      failStartCount--;
+      throw StateError('Transient start failure');
+    }
+    await super.start(title: title, text: text, channelName: channelName);
+  }
+
+  @override
+  Future<bool> isNotificationPermissionGranted() async => !throwOnPermission;
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async => false;
+
+  @override
+  Future<bool> requestIgnoreBatteryOptimization() async => true;
+
+  @override
+  void setTaskDataCallback(void Function(Object data) callback) {
+    _callback = callback;
+  }
+
+  @override
+  void removeTaskDataCallback(void Function(Object data) callback) {
+    if (identical(_callback, callback)) _callback = null;
+  }
+
+  void emitTaskData(Object data) => _callback?.call(data);
 }

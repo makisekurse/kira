@@ -118,7 +118,7 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
         if (entity is! File) continue;
         final stat = await entity.stat();
         bytes += stat.size;
-        if (entity.path.endsWith('.webp')) {
+        if (SrDiskCache.isCachedPageFileName(p.basename(entity.path))) {
           webpCount++;
         }
         if (stat.modified.isAfter(latest)) {
@@ -277,6 +277,14 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
     _chapterIndex.remove(
       SrDiskCache._indexKey(comicPathWord, chapterUuid, profileId),
     );
+    final scope = SrDiskCache.chapterScopeKey(comicPathWord, chapterUuid);
+    final profiles = _chapterProfilesIndex[scope];
+    if (profiles != null) {
+      profiles.remove(profileId);
+      if (profiles.isEmpty) {
+        _chapterProfilesIndex.remove(scope);
+      }
+    }
     _writtenMetaKeys.remove('p|$comicPathWord|$chapterUuid|$profileId');
     _notifyChanged();
   }
@@ -331,6 +339,7 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
       } catch (_) {}
     }
     _chapterIndex.clear();
+    _chapterProfilesIndex.clear();
     _writtenMetaKeys.clear();
     _notifyChanged();
   }

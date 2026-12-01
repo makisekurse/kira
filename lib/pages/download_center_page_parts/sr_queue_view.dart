@@ -1,9 +1,183 @@
 part of '../download_center_page.dart';
 
-class _SrQueueView extends StatelessWidget {
+class _BackgroundKeepAliveBanner extends StatelessWidget {
+  final bool hasActiveWork;
+
+  const _BackgroundKeepAliveBanner({required this.hasActiveWork});
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = DownloadForegroundController.activeInstance;
+    if (controller == null) return const SizedBox.shrink();
+
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final status = controller.keepAliveStatus;
+        if (!status.supported) return const SizedBox.shrink();
+
+        final needsAttention =
+            status.needsAttention ||
+            (status.lastError != null && status.lastError!.isNotEmpty);
+        if (!needsAttention && !status.serviceRunning && !hasActiveWork) {
+          return const SizedBox.shrink();
+        }
+
+        final cs = Theme.of(context).colorScheme;
+        final tt = Theme.of(context).textTheme;
+        final accent = needsAttention
+            ? AppStatusColors.warning(cs)
+            : AppStatusColors.success(cs);
+
+        final String message;
+        if (status.lastError != null && status.lastError!.isNotEmpty) {
+          message = '后台保活服务异常：${status.lastError}';
+        } else if (!status.ignoringBatteryOptimizations &&
+            !status.notificationGranted) {
+          message = '建议开启通知权限并关闭电池优化，防止切后台或锁屏后超分/下载暂停';
+        } else if (!status.ignoringBatteryOptimizations) {
+          message = '未关闭电池优化，锁屏或切后台后系统可能冻结下载与超分任务';
+        } else if (!status.notificationGranted) {
+          message = '未开启通知权限，建议授权以在通知栏查看常驻进度与快捷暂停';
+        } else if (status.serviceRunning) {
+          message = '后台保活运行中 · 切后台/锁屏可继续执行（通知栏支持一键暂停）';
+        } else {
+          message = '后台保活已就绪 · 电池优化已豁免';
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.xs,
+            AppSpacing.lg,
+            AppSpacing.xs,
+          ),
+          child: Container(
+            key: const ValueKey('download-center-keep-alive-banner'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: AppStatusColors.fill(accent),
+              borderRadius: AppRadius.mdR,
+              border: Border.all(color: accent.withValues(alpha: 0.3)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      needsAttention
+                          ? Icons.shield_outlined
+                          : Icons.verified_user_outlined,
+                      size: AppIconSize.md,
+                      color: accent,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        message,
+                        style: tt.bodySmall?.copyWith(color: cs.onSurface),
+                      ),
+                    ),
+                  ],
+                ),
+                if (needsAttention) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      if (!status.ignoringBatteryOptimizations)
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('keep-alive-battery-btn'),
+                          onPressed: () => unawaited(
+                            controller.requestIgnoreBatteryOptimization(),
+                          ),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(
+                            Icons.battery_saver_rounded,
+                            size: AppIconSize.sm,
+                          ),
+                          label: const Text('关闭电池优化'),
+                        ),
+                      if (!status.notificationGranted)
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('keep-alive-notif-btn'),
+                          onPressed: () => unawaited(
+                            controller.requestNotificationPermission(),
+                          ),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(
+                            Icons.notifications_active_outlined,
+                            size: AppIconSize.sm,
+                          ),
+                          label: const Text('开启通知权限'),
+                        ),
+                      if (status.lastError != null &&
+                          status.lastError!.isNotEmpty)
+                        OutlinedButton.icon(
+                          key: const ValueKey('keep-alive-retry-btn'),
+                          onPressed: () => unawaited(controller.onAppResumed()),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(
+                            Icons.refresh_rounded,
+                            size: AppIconSize.sm,
+                          ),
+                          label: const Text('重新保活'),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SrQueueView extends StatefulWidget {
   final SrQueueManager srQueue;
 
   const _SrQueueView({required this.srQueue});
+
+  @override
+  State<_SrQueueView> createState() => _SrQueueViewState();
+}
+
+class _SrQueueViewState extends State<_SrQueueView> {
+  bool _keepScreenOn = false;
+
+  SrQueueManager get srQueue => widget.srQueue;
+
+  @override
+  void dispose() {
+    if (_keepScreenOn) {
+      unawaited(_setWakelock(false));
+    }
+    super.dispose();
+  }
+
+  Future<void> _setWakelock(bool enable) async {
+    try {
+      await WakelockPlus.toggle(enable: enable);
+    } catch (_) {}
+  }
+
+  void _toggleKeepScreenOn(bool value) {
+    setState(() => _keepScreenOn = value);
+    unawaited(_setWakelock(value));
+  }
 
   String _statusLabel(SrChapterTaskStatus status) => switch (status) {
     SrChapterTaskStatus.waitingDownload => '等待下载',
@@ -42,6 +216,69 @@ class _SrQueueView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
       children: [
+        // 实时吞吐与三阶段耗时诊断条
+        ListenableBuilder(
+          listenable: SrDiagnostics.instance,
+          builder: (context, _) {
+            final diag = SrDiagnostics.instance;
+            final hasCrumb = diag.previousInterruptedBreadcrumb != null;
+            final summary = diag.avgTotalMs > 0
+                ? '${diag.pagesPerSecond.toStringAsFixed(2)} 页/秒 · '
+                      '解${diag.avgDecodeMs}/GPU${diag.avgGpuMs}/编${diag.avgEncodeMs}ms'
+                      '${diag.lastTileSize > 0 ? ' · T${diag.lastTileSize}' : ''}'
+                : (hasCrumb ? '检测到上次原生推理中断，点击查看详情' : '超分三阶段流水线就绪，点击查看耗时诊断');
+            return Card(
+              margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: InkWell(
+                key: const ValueKey('sr-queue-diagnostics-card'),
+                borderRadius: AppRadius.lgR,
+                onTap: () => showSrDiagnosticsSheet(context),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        hasCrumb
+                            ? Icons.warning_amber_rounded
+                            : Icons.speed_rounded,
+                        size: AppIconSize.md,
+                        color: hasCrumb
+                            ? AppStatusColors.warning(cs)
+                            : cs.primary,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          summary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.meta(tt)?.copyWith(
+                            color: hasCrumb
+                                ? AppStatusColors.warning(cs)
+                                : cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Text(
+                        '诊断',
+                        style: tt.labelMedium?.copyWith(color: cs.primary),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: AppIconSize.md,
+                        color: cs.primary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
         // 护机与电量约束卡（仅约束 P2 后台批处理，不影响前台阅读）
         Card(
           margin: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -104,6 +341,15 @@ class _SrQueueView extends StatelessWidget {
                   title: const Text('电量低于 20% 自动暂停后台超分'),
                   value: reader.srBgPauseLowBattery,
                   onChanged: (v) => reader.setSrBgPauseLowBattery(v),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('sr-queue-keep-screen-on-switch'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('停留此页时保持屏幕常亮'),
+                  subtitle: const Text('离开队列页后自动恢复熄屏'),
+                  value: _keepScreenOn,
+                  onChanged: _toggleKeepScreenOn,
                 ),
               ],
             ),

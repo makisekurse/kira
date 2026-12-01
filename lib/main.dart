@@ -224,6 +224,11 @@ Future<void> _bootstrap() async {
       },
       title: (l10n) => l10n.downloadForegroundGenericTitle,
       channelName: (l10n) => l10n.downloadForegroundGenericChannel,
+      onPauseAllRequested: () {
+        comicDownloads.pauseDownloads();
+        unawaited(novelDownloads.pauseDownloads());
+        srQueue.pauseAll();
+      },
     ).attach(),
   );
   // 启动时若 COPY 高级设置过时（>1天），后台自动更新；失败静默。
@@ -436,10 +441,17 @@ class _KiraAppState extends ConsumerState<KiraApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     unawaited(SrQueueManager.instance.onAppLifecycleChanged(state));
     if (state == AppLifecycleState.resumed) {
+      unawaited(DownloadForegroundController.activeInstance?.onAppResumed());
       ref.read(networkAutoTestSchedulerProvider).poke();
       ref.read(backupSchedulerProvider).poke();
       unawaited(_checkSharedLinkClipboard());
     }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    super.didHaveMemoryPressure();
+    unawaited(SrQueueManager.instance.onMemoryPressure());
   }
 
   /// 剪贴板里有漫画分享链接时弹 SnackBar，点击「打开」跳转对应详情页。
