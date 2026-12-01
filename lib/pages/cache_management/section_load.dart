@@ -58,6 +58,16 @@ extension _CacheSectionLoad on _CacheManagementPageState {
     }
   }
 
+  Future<Set<String>> _loadDownloadedChapterScopes() async {
+    try {
+      final dm = DownloadManager();
+      await dm.init();
+      return dm.allDownloadedChapterScopeKeys();
+    } catch (_) {
+      return const <String>{};
+    }
+  }
+
   /// 统计旧版临时超分、ncnn 着色器缓存、运行日志与更新安装包临时文件。
   Future<List<_TempDiagnosticItem>> _loadOtherTempItems() async {
     final l10n = AppLocalizations.of(context)!;

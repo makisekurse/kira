@@ -50,15 +50,35 @@ class OfflinePackService {
   static Future<String> defaultExportPath({String? suggestedBaseName}) async {
     final exportDir = await defaultExportDirectory();
     await exportDir.create(recursive: true);
-    final now = DateTime.now();
+    final fileName = buildExportFileName(suggestedBaseName: suggestedBaseName);
+    return p.join(exportDir.path, fileName);
+  }
+
+  /// 生成安全、长度受控（适配 Android/FAT/FUSE 255 字节上限）的 `.kirapack` 文件名。
+  static String buildExportFileName({
+    String? suggestedBaseName,
+    DateTime? now,
+  }) {
+    final ts = now ?? DateTime.now();
     final stamp =
-        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_'
-        '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
+        '${ts.year}${ts.month.toString().padLeft(2, '0')}${ts.day.toString().padLeft(2, '0')}_'
+        '${ts.hour.toString().padLeft(2, '0')}${ts.minute.toString().padLeft(2, '0')}${ts.second.toString().padLeft(2, '0')}';
     final rawName = (suggestedBaseName ?? '').trim();
-    final safeName = rawName.isEmpty
-        ? 'kira_pack_$stamp'
-        : '${DownloadManager.safePathSegment(rawName)}_$stamp';
-    return p.join(exportDir.path, '$safeName$fileExtension');
+    if (rawName.isEmpty) {
+      return 'kira_pack_$stamp$fileExtension';
+    }
+    var safe = DownloadManager.safePathSegment(rawName)
+        .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '_')
+        .replaceAll(RegExp(r'^\.+'), '');
+    safe = safe.trim();
+    if (safe.isEmpty) {
+      return 'kira_pack_$stamp$fileExtension';
+    }
+    final runes = safe.runes.toList(growable: false);
+    if (runes.length > 40) {
+      safe = String.fromCharCodes(runes.take(40)).trim();
+    }
+    return '${safe}_$stamp$fileExtension';
   }
 
   /// 列出默认导出目录中已生成的 `.kirapack` 资源包（按修改时间倒序），方便用完一键删除释放空间。
@@ -516,7 +536,14 @@ class OfflinePackService {
       if (await outFile.exists()) {
         await outFile.delete();
       }
-      await tmpFile.rename(outputPath);
+      try {
+        await tmpFile.rename(outputPath);
+      } on FileSystemException {
+        await tmpFile.copy(outputPath);
+        try {
+          if (await tmpFile.exists()) await tmpFile.delete();
+        } catch (_) {}
+      }
       final finalSize = await _safeLength(outFile);
       return OfflinePackExportResult(
         outputPath: outputPath,
@@ -792,19 +819,7 @@ class OfflinePackService {
               ch.chapterUuid,
             );
             if (chapterSrPath != null) {
-              final chapterSrDir = Directory(chapterSrPath);
-              await chapterSrDir.create(recursive: true);
-              final chapterSrMeta = File(
-                p.join(chapterSrDir.path, '_meta.json'),
-              );
-              if (overwrite || !await chapterSrMeta.exists()) {
-                await chapterSrMeta.writeAsString(
-                  jsonEncode({
-                    'chapterUuid': ch.chapterUuid,
-                    'chapterName': ch.chapterName,
-                  }),
-                );
-              }
+              await Directory(chapterSrPath).create(recursive: true);
             }
 
             final srPrefixSlash = '$srPrefix/';
@@ -903,6 +918,16 @@ class OfflinePackService {
                   await _extractArchiveFile(metaArchiveFile, metaDest);
                 }
               }
+            }
+
+            if (chapterWroteAny || chapterSkippedAny) {
+              await srCache.markChapterImported(
+                comicPathWord: comic.pathWord,
+                comicName: comic.comicName,
+                chapterUuid: ch.chapterUuid,
+                chapterName: ch.chapterName,
+                totalPages: ch.summary?.pageCount,
+              );
             }
 
             if (chapterWroteAny) {

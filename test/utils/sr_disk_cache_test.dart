@@ -322,4 +322,158 @@ void main() {
     expect(best!.profileId, profileB.id);
     expect(best.file.path.endsWith('2.jpg'), isTrue);
   });
+
+  test('章节完成星标判定：部分超分不标星，整话页数达标或 batchCompleted 才标星', () async {
+    // 1. 仅缓存 2/5 页（在线浏览或半途中断）→ 不应判定完成
+    for (var i = 0; i < 2; i++) {
+      await writeCachedPage(
+        comic: 'c-star',
+        comicName: '星标测试',
+        chapter: 'ch-partial',
+        chapterName: '第 1 话',
+        profile: profileA,
+        pageIndex: i,
+        sizeBytes: 512,
+      );
+    }
+    // 2. 缓存全部 3/3 页 → 应判定完成
+    for (var i = 0; i < 3; i++) {
+      await writeCachedPage(
+        comic: 'c-star',
+        comicName: '星标测试',
+        chapter: 'ch-full',
+        chapterName: '第 2 话',
+        profile: profileA,
+        pageIndex: i,
+        sizeBytes: 512,
+      );
+    }
+    // 3. 缓存 2/5 页（其余页高清跳过）但 batchCompleted=true → 应判定完成
+    for (var i = 0; i < 2; i++) {
+      await writeCachedPage(
+        comic: 'c-star',
+        comicName: '星标测试',
+        chapter: 'ch-batch',
+        chapterName: '第 3 话',
+        profile: profileA,
+        pageIndex: i,
+        sizeBytes: 512,
+      );
+    }
+    await cache.markChapterBatchCompleted(
+      comicPathWord: 'c-star',
+      chapterUuid: 'ch-batch',
+      chapterName: '第 3 话',
+      totalPages: 5,
+    );
+
+    final infoMap = await cache.scanComicChapterCacheInfo('c-star');
+    expect(infoMap['ch-partial']!.isCompleteFor(5), isFalse);
+    expect(infoMap['ch-partial']!.isCompleteFor(0), isFalse);
+    expect(infoMap['ch-full']!.isCompleteFor(3), isTrue);
+    expect(infoMap['ch-batch']!.batchCompleted, isTrue);
+    expect(infoMap['ch-batch']!.isCompleteFor(5), isTrue);
+  });
+
+  test('跨设备导入章节自动标记 imported=true，免于 LRU 淘汰与 clearRegenerable 误删', () async {
+    // 1. 跨设备导入章节（未下载、未在 protectedChapterKeys）
+    await writeCachedPage(
+      comic: 'c-prot',
+      comicName: '保护测试',
+      chapter: 'ch-imported',
+      chapterName: '平板导入第 1 话',
+      profile: profileB,
+      pageIndex: 0,
+      sizeBytes: 700 * 1024,
+    );
+    await cache.markChapterImported(
+      comicPathWord: 'c-prot',
+      comicName: '保护测试',
+      chapterUuid: 'ch-imported',
+      chapterName: '平板导入第 1 话',
+      totalPages: 10,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    // 2. 本机已下载章节（在 protectedChapterKeys 中）
+    await writeCachedPage(
+      comic: 'c-prot',
+      comicName: '保护测试',
+      chapter: 'ch-downloaded',
+      chapterName: '本机下载第 2 话',
+      profile: profileA,
+      pageIndex: 0,
+      sizeBytes: 300 * 1024,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    // 3. 纯在线浏览章节（应可被淘汰与清理）
+    await writeCachedPage(
+      comic: 'c-prot',
+      comicName: '保护测试',
+      chapter: 'ch-online',
+      chapterName: '在线看第 3 话',
+      profile: profileA,
+      pageIndex: 0,
+      sizeBytes: 600 * 1024,
+    );
+
+    final invBefore = await cache.inspectInventory();
+    final importedEntry = invBefore.comics.single.chapters.firstWhere(
+      (c) => c.chapterUuid == 'ch-imported',
+    );
+    final onlineEntry = invBefore.comics.single.chapters.firstWhere(
+      (c) => c.chapterUuid == 'ch-online',
+    );
+    expect(importedEntry.imported, isTrue);
+    expect(onlineEntry.imported, isFalse);
+
+    // LRU 淘汰超限时，即使不把 ch-imported 放进 protectedChapterKeys，也绝不淘汰它
+    final pruned = await cache.pruneIfNeeded(
+      limitMb: 1,
+      protectedChapterKeys: {
+        SrDiskCache.chapterScopeKey('c-prot', 'ch-downloaded'),
+      },
+    );
+    expect(pruned.deletedChapters, 1);
+    final afterPrune = await cache.inspectInventory();
+    final remainingAfterPrune = afterPrune.comics.single.chapters
+        .map((c) => c.chapterUuid)
+        .toSet();
+    expect(remainingAfterPrune, containsAll(['ch-imported', 'ch-downloaded']));
+    expect(remainingAfterPrune, isNot(contains('ch-online')));
+
+    // 再写一个在线浏览章节，验证 clearRegenerable 只清在线章节、保留导入与已下载章节
+    await writeCachedPage(
+      comic: 'c-prot',
+      comicName: '保护测试',
+      chapter: 'ch-online-2',
+      chapterName: '在线看第 4 话',
+      profile: profileA,
+      pageIndex: 0,
+      sizeBytes: 1024,
+    );
+    final cleared = await cache.clearRegenerable(
+      protectedChapterKeys: {
+        SrDiskCache.chapterScopeKey('c-prot', 'ch-downloaded'),
+      },
+    );
+    expect(cleared.deletedChapters, 1);
+    expect(cleared.preservedChapters, 2);
+
+    final afterClearRegen = await cache.inspectInventory();
+    final remainingIds = afterClearRegen.comics.single.chapters
+        .map((c) => c.chapterUuid)
+        .toSet();
+    expect(remainingIds, {'ch-imported', 'ch-downloaded'});
+
+    // 显式调用 clearProtected 才清理受保护章节
+    final clearedProt = await cache.clearProtected(
+      protectedChapterKeys: {
+        SrDiskCache.chapterScopeKey('c-prot', 'ch-downloaded'),
+      },
+    );
+    expect(clearedProt.deletedChapters, 2);
+    expect((await cache.inspectInventory()).comics, isEmpty);
+  });
 }

@@ -27,41 +27,259 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
     return confirmed == true;
   }
 
-  /// 一键安全清理可再生缓存（图片缓存 + 轻小说正文缓存 + 结构化超分磁盘缓存 +
-  /// 其他临时/诊断缓存）。绝不触碰偏好设置、凭据、历史/书签、字体、AI 模型与离线下载。
-  Future<void> _safeCleanRegenerableCaches(int regenerableBytes) async {
+  /// 一键清理弹窗：按分项勾选与精确体积展示清理范围，默认仅勾选真正可再生项，
+  /// 自动跳过跨设备导入/已下载章节超分成果与已导出的 `.kirapack` 暂存资源包。
+  Future<void> _safeCleanRegenerableCaches() async {
     final l10n = AppLocalizations.of(context)!;
-    if (regenerableBytes <= 0) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    final imageBytes = _imageCacheSections.fold<int>(
+      0,
+      (sum, section) => sum + section.sizeBytes,
+    );
+    final novelText = _novelTextSection;
+    final novelTextBytes = novelText?.sizeBytes ?? 0;
+    final srSplit = _splitSrDiskInventory();
+    final regenerableTempItems = _otherTempItems
+        .where(
+          (item) =>
+              item.kind != _TempDiagnosticKind.exportedPacks && !item.isEmpty,
+        )
+        .toList();
+    final regenerableTempBytes = regenerableTempItems.fold<int>(
+      0,
+      (sum, item) => sum + item.sizeBytes,
+    );
+    final exportedPackItems = _otherTempItems
+        .where(
+          (item) =>
+              item.kind == _TempDiagnosticKind.exportedPacks && !item.isEmpty,
+        )
+        .toList();
+    final exportedPacksBytes = exportedPackItems.fold<int>(
+      0,
+      (sum, item) => sum + item.sizeBytes,
+    );
+
+    final hasAnyCleanable =
+        imageBytes > 0 ||
+        novelTextBytes > 0 ||
+        srSplit.regenerableBytes > 0 ||
+        regenerableTempBytes > 0 ||
+        srSplit.protectedBytes > 0 ||
+        exportedPacksBytes > 0;
+    if (!hasAnyCleanable) {
       showToast(context, l10n.cacheSafeCleanNothingToast);
       return;
     }
-    final ok = await _confirmDialog(
-      title: l10n.cacheSafeCleanConfirmTitle,
-      content: l10n.cacheSafeCleanConfirmContent(
-        _formatBytes(regenerableBytes),
+
+    var cleanImages = imageBytes > 0;
+    var cleanNovelText = novelTextBytes > 0;
+    var cleanRegenerableSr = srSplit.regenerableBytes > 0;
+    var cleanRegenerableTemp = regenerableTempBytes > 0;
+    // 用户跨设备导入/已下载超分成果与已导出 .kirapack 文件默认不勾选，避免误删。
+    var cleanProtectedSr = false;
+    var cleanExportedPacks = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final selectedBytes =
+              (cleanImages ? imageBytes : 0) +
+              (cleanNovelText ? novelTextBytes : 0) +
+              (cleanRegenerableSr ? srSplit.regenerableBytes : 0) +
+              (cleanRegenerableTemp ? regenerableTempBytes : 0) +
+              (cleanProtectedSr ? srSplit.protectedBytes : 0) +
+              (cleanExportedPacks ? exportedPacksBytes : 0);
+          final hasProtectedSection =
+              srSplit.protectedBytes > 0 || exportedPacksBytes > 0;
+
+          return AlertDialog(
+            key: const ValueKey('cache-safe-clean-dialog'),
+            title: Text(l10n.cacheSafeCleanConfirmTitle),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '勾选需要清理的项目（已选 ${_formatBytes(selectedBytes)}），绝不触碰偏好设置、凭据、历史/书签、字体/AI 模型与离线原图。',
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  if (imageBytes > 0)
+                    CheckboxListTile(
+                      key: const ValueKey('safe-clean-option-image'),
+                      value: cleanImages,
+                      onChanged: (v) =>
+                          setDialogState(() => cleanImages = v == true),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text('图片缓存 · ${_formatBytes(imageBytes)}'),
+                      subtitle: const Text('漫画页图、封面与插画缓存，重新浏览时自动加载'),
+                    ),
+                  if (novelTextBytes > 0)
+                    CheckboxListTile(
+                      key: const ValueKey('safe-clean-option-novel-text'),
+                      value: cleanNovelText,
+                      onChanged: (v) =>
+                          setDialogState(() => cleanNovelText = v == true),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text('轻小说正文缓存 · ${_formatBytes(novelTextBytes)}'),
+                      subtitle: const Text('在线阅读缓存，不影响已离线下载的轻小说'),
+                    ),
+                  if (srSplit.regenerableBytes > 0)
+                    CheckboxListTile(
+                      key: const ValueKey('safe-clean-option-regenerable-sr'),
+                      value: cleanRegenerableSr,
+                      onChanged: (v) =>
+                          setDialogState(() => cleanRegenerableSr = v == true),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        '在线浏览超分缓存 · ${_formatBytes(srSplit.regenerableBytes)}',
+                      ),
+                      subtitle: Text(
+                        '${srSplit.regenerableChapters} 话在线浏览生成的超分图，自动跳过导入与已下载章节',
+                      ),
+                    ),
+                  if (regenerableTempBytes > 0)
+                    CheckboxListTile(
+                      key: const ValueKey('safe-clean-option-other-temp'),
+                      value: cleanRegenerableTemp,
+                      onChanged: (v) => setDialogState(
+                        () => cleanRegenerableTemp = v == true,
+                      ),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        '临时与诊断缓存 · ${_formatBytes(regenerableTempBytes)}',
+                      ),
+                      subtitle: const Text('旧版超分残留、着色器缓存、运行日志与更新安装包'),
+                    ),
+                  if (hasProtectedSection) ...[
+                    const Divider(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: AppStatusColors.warning(
+                          cs,
+                        ).withValues(alpha: 0.12),
+                        borderRadius: AppRadius.smR,
+                      ),
+                      child: Text(
+                        '以下为用户成果文件，默认不勾选；勾选删除后无法直接恢复。',
+                        style: tt.labelSmall?.copyWith(
+                          color: AppStatusColors.warning(cs),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    if (srSplit.protectedBytes > 0)
+                      CheckboxListTile(
+                        key: const ValueKey('safe-clean-option-protected-sr'),
+                        value: cleanProtectedSr,
+                        onChanged: (v) =>
+                            setDialogState(() => cleanProtectedSr = v == true),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: Text(
+                          '导入 / 已下载超分成果 · ${_formatBytes(srSplit.protectedBytes)}',
+                        ),
+                        subtitle: Text(
+                          '${srSplit.protectedChapters} 话（含跨设备导入 ${srSplit.importedChapters} 话），删除后需重新耗时计算',
+                        ),
+                      ),
+                    if (exportedPacksBytes > 0)
+                      CheckboxListTile(
+                        key: const ValueKey('safe-clean-option-exported-packs'),
+                        value: cleanExportedPacks,
+                        onChanged: (v) => setDialogState(
+                          () => cleanExportedPacks = v == true,
+                        ),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: Text(
+                          '已导出的暂存资源包 (.kirapack) · ${_formatBytes(exportedPacksBytes)}',
+                        ),
+                        subtitle: const Text('请确认已发送至目标设备后再勾选删除'),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l10n.cancelButton),
+              ),
+              FilledButton(
+                onPressed: selectedBytes > 0
+                    ? () => Navigator.pop(ctx, true)
+                    : null,
+                child: Text(l10n.cacheClearButton),
+              ),
+            ],
+          );
+        },
       ),
-      actionLabel: l10n.cacheClearButton,
     );
-    if (!ok) return;
+    if (confirmed != true) return;
+
+    final freedBytes =
+        (cleanImages ? imageBytes : 0) +
+        (cleanNovelText ? novelTextBytes : 0) +
+        (cleanRegenerableSr ? srSplit.regenerableBytes : 0) +
+        (cleanRegenerableTemp ? regenerableTempBytes : 0) +
+        (cleanProtectedSr ? srSplit.protectedBytes : 0) +
+        (cleanExportedPacks ? exportedPacksBytes : 0);
 
     try {
-      for (final section in _imageCacheSections) {
-        if (!section.isEmpty) {
-          await _clearImageCacheSection(section);
+      if (cleanImages) {
+        for (final section in _imageCacheSections) {
+          if (!section.isEmpty) {
+            await _clearImageCacheSection(section);
+          }
         }
       }
-      final novelText = _novelTextSection;
-      if (novelText != null && !novelText.isEmpty) {
+      if (cleanNovelText && novelText != null && !novelText.isEmpty) {
         await _clearNovelTextSection(novelText);
       }
-      if (_srDiskInventory.totalBytes > 0 ||
-          _srDiskInventory.comics.isNotEmpty) {
+      if (cleanRegenerableSr && cleanProtectedSr) {
         await SrQueueManager.instance.runWithCacheLock(
           () => SrDiskCache.instance.clearAll(),
         );
+      } else if (cleanRegenerableSr) {
+        final protectedScopes = _protectedSrChapterScopes;
+        await SrQueueManager.instance.runWithCacheLock(
+          () => SrDiskCache.instance.clearRegenerable(
+            protectedChapterKeys: protectedScopes,
+          ),
+        );
+      } else if (cleanProtectedSr) {
+        final protectedScopes = _protectedSrChapterScopes;
+        await SrQueueManager.instance.runWithCacheLock(
+          () => SrDiskCache.instance.clearProtected(
+            protectedChapterKeys: protectedScopes,
+          ),
+        );
       }
-      for (final item in _otherTempItems) {
-        if (!item.isEmpty) {
+      if (cleanRegenerableTemp) {
+        for (final item in regenerableTempItems) {
+          await _clearTempDiagnosticRaw(item);
+        }
+      }
+      if (cleanExportedPacks) {
+        for (final item in exportedPackItems) {
           await _clearTempDiagnosticRaw(item);
         }
       }
@@ -69,7 +287,7 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
       if (mounted) {
         showToast(
           context,
-          l10n.cacheSafeCleanDoneToast(_formatBytes(regenerableBytes)),
+          l10n.cacheSafeCleanDoneToast(_formatBytes(freedBytes)),
         );
       }
     } catch (e) {
@@ -298,19 +516,99 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
 
   Future<void> _clearAllSrDiskCache() async {
     final l10n = AppLocalizations.of(context)!;
-    final ok = await _confirmDialog(
-      title: l10n.cacheSrDiskClearAll,
-      content:
-          '${_srDiskInventory.totalPages} 页 · ${_formatBytes(_srDiskInventory.totalBytes)}',
-      actionLabel: l10n.cacheClearButton,
+    final srSplit = _splitSrDiskInventory();
+
+    if (srSplit.protectedChapters == 0) {
+      final ok = await _confirmDialog(
+        title: l10n.cacheSrDiskClearAll,
+        content:
+            '${_srDiskInventory.totalPages} 页 · ${_formatBytes(_srDiskInventory.totalBytes)}',
+        actionLabel: l10n.cacheClearButton,
+      );
+      if (!ok) return;
+      try {
+        await SrQueueManager.instance.runWithCacheLock(
+          () => SrDiskCache.instance.clearAll(),
+        );
+        await _refreshSrDiskInventory();
+        if (mounted) showToast(context, l10n.cacheSrDiskClearedToast);
+      } catch (e) {
+        if (mounted) {
+          showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);
+        }
+      }
+      return;
+    }
+
+    var includeProtected = false;
+    final hasRegenerable = srSplit.regenerableChapters > 0;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final canConfirm = hasRegenerable || includeProtected;
+          return AlertDialog(
+            key: const ValueKey('cache-sr-clear-dialog'),
+            title: Text(l10n.cacheSrDiskClearAll),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  hasRegenerable
+                      ? '默认仅清理在线浏览产生的超分缓存（${srSplit.regenerableChapters} 话 · ${_formatBytes(srSplit.regenerableBytes)}），自动保留 ${srSplit.protectedChapters} 话导入/已下载超分成果。'
+                      : '当前全部 ${srSplit.protectedChapters} 话超分数据（${_formatBytes(srSplit.protectedBytes)}）均为跨设备导入或已下载章节成果，删除后需重新耗时计算。',
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                CheckboxListTile(
+                  key: const ValueKey('cache-sr-clear-include-protected'),
+                  value: includeProtected,
+                  onChanged: (v) =>
+                      setDialogState(() => includeProtected = v == true),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    hasRegenerable
+                        ? '同时删除导入与已下载章节超分成果（${srSplit.protectedChapters} 话 · ${_formatBytes(srSplit.protectedBytes)}）'
+                        : '确认删除全部导入与已下载章节超分成果',
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l10n.cancelButton),
+              ),
+              FilledButton(
+                onPressed: canConfirm ? () => Navigator.pop(ctx, true) : null,
+                child: Text(l10n.cacheClearButton),
+              ),
+            ],
+          );
+        },
+      ),
     );
-    if (!ok) return;
+    if (confirmed != true) return;
     try {
+      final protectedScopes = _protectedSrChapterScopes;
       await SrQueueManager.instance.runWithCacheLock(
-        () => SrDiskCache.instance.clearAll(),
+        () => includeProtected
+            ? SrDiskCache.instance.clearAll()
+            : SrDiskCache.instance.clearRegenerable(
+                protectedChapterKeys: protectedScopes,
+              ),
       );
       await _refreshSrDiskInventory();
-      if (mounted) showToast(context, l10n.cacheSrDiskClearedToast);
+      if (mounted) {
+        showToast(
+          context,
+          includeProtected
+              ? l10n.cacheSrDiskClearedToast
+              : '已清理在线浏览超分缓存，保留了 ${srSplit.protectedChapters} 话导入/已下载成果',
+        );
+      }
     } catch (e) {
       if (mounted) {
         showToast(context, l10n.cacheCleanFailedToast('$e'), isError: true);

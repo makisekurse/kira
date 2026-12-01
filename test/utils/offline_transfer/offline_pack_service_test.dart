@@ -10,6 +10,7 @@ import 'package:kira/utils/offline_transfer/offline_pack_service.dart';
 import 'package:kira/utils/offline_transfer/offline_transfer_models.dart';
 import 'package:kira/utils/sr_disk_cache.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -285,4 +286,111 @@ void main() {
     expect(hit, isNotNull);
     expect(hit!.file.path.endsWith('0.jpg'), isTrue);
   });
+
+  test('导入的超分数据自动标记 imported=true，clearRegenerable 绝不误删', () async {
+    await seedTabletChapter(
+      pathWord: 'frieren',
+      comicName: '葬送的芙莉莲',
+      chapterUuid: 'ch-010',
+      chapterName: '第 10 话',
+      pageCount: 2,
+    );
+    final tabletService = OfflinePackService(
+      downloads: tabletDownloads,
+      srCache: tabletSrCache,
+    );
+    final catalog = await tabletService.loadExportableCatalog();
+    final packPath = p.join(tempRoot.path, 'frieren.kirapack');
+    await tabletService.exportPack(
+      chapters: catalog.single.chapters,
+      outputPath: packPath,
+    );
+
+    final phoneService = OfflinePackService(
+      downloads: phoneDownloads,
+      srCache: phoneSrCache,
+    );
+    await phoneService.importPack(packPath: packPath, importOriginals: false);
+
+    final inv = await phoneSrCache.inspectInventory();
+    expect(inv.comics, hasLength(1));
+    expect(inv.comics.single.chapters.single.imported, isTrue);
+
+    // 即使手机上没有下载原图，clearRegenerable 也必须保留从平板导入的超分成果。
+    final cleared = await phoneSrCache.clearRegenerable();
+    expect(cleared.deletedChapters, 0);
+    expect(cleared.preservedChapters, 1);
+
+    final after = await phoneSrCache.inspectInventory();
+    expect(after.comics, hasLength(1));
+    expect(after.totalPages, 2);
+  });
+
+  test('buildExportFileName 正确处理非 ASCII/超长/前导点漫画名并满足文件系统字节上限', () {
+    final ts = DateTime(2026, 12, 1, 9, 5, 3);
+    final cjk = OfflinePackService.buildExportFileName(
+      suggestedBaseName: '廟不可言:第一卷/测试',
+      now: ts,
+    );
+    expect(cjk, '廟不可言_第一卷_测试_20261201_090503.kirapack');
+
+    final leadingDots = OfflinePackService.buildExportFileName(
+      suggestedBaseName: '...hidden',
+      now: ts,
+    );
+    expect(leadingDots.startsWith('.'), isFalse);
+    expect(leadingDots, 'hidden_20261201_090503.kirapack');
+
+    final longCjk = OfflinePackService.buildExportFileName(
+      suggestedBaseName: '超' * 120,
+      now: ts,
+    );
+    expect(utf8.encode(longCjk).length, lessThanOrEqualTo(200));
+    expect(longCjk.endsWith('.kirapack'), isTrue);
+  });
+
+  test(
+    'listExportedPacks / deleteExportedPack / clearExportedPacks 完整管理暂存资源包',
+    () async {
+      final prevPathProvider = PathProviderPlatform.instance;
+      final fakeTmp = Directory(p.join(tempRoot.path, 'fake_tmp'))
+        ..createSync();
+      PathProviderPlatform.instance = _FakeTempPathProvider(fakeTmp.path);
+      addTearDown(() => PathProviderPlatform.instance = prevPathProvider);
+
+      final path1 = await OfflinePackService.defaultExportPath(
+        suggestedBaseName: '漫画甲',
+      );
+      await File(path1).writeAsBytes([1, 2, 3, 4]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final path2 = await OfflinePackService.defaultExportPath(
+        suggestedBaseName: '漫画乙',
+      );
+      await File(path2).writeAsBytes([5, 6, 7, 8, 9, 10]);
+
+      final listed = await OfflinePackService.listExportedPacks();
+      expect(listed, hasLength(2));
+      expect(listed.map((f) => f.path).toSet(), {path1, path2});
+
+      expect(await OfflinePackService.deleteExportedPack(path1), isTrue);
+      expect(File(path1).existsSync(), isFalse);
+      expect(await OfflinePackService.deleteExportedPack(path1), isFalse);
+
+      final remaining = await OfflinePackService.listExportedPacks();
+      expect(remaining, hasLength(1));
+      expect(remaining.single.path, path2);
+
+      final cleared = await OfflinePackService.clearExportedPacks();
+      expect(cleared, 1);
+      expect(await OfflinePackService.listExportedPacks(), isEmpty);
+    },
+  );
+}
+
+class _FakeTempPathProvider extends PathProviderPlatform {
+  final String tmpPath;
+  _FakeTempPathProvider(this.tmpPath);
+
+  @override
+  Future<String?> getTemporaryPath() async => tmpPath;
 }

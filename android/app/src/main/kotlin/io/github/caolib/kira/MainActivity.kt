@@ -1,5 +1,6 @@
 package io.github.caolib.kira
 
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,10 +30,14 @@ class MainActivity : FlutterActivity() {
     private var displayModeChannel: MethodChannel? = null
     private var iconChannel: MethodChannel? = null
     private var installChannel: MethodChannel? = null
+    private var safExportChannel: MethodChannel? = null
+    private var pendingSafSourcePath: String? = null
+    private var pendingSafResult: MethodChannel.Result? = null
     private var interceptVolume = false
 
     companion object {
         private const val TAG = "KiraMainActivity"
+        private const val REQUEST_CODE_SAF_EXPORT = 9042
         private val LAUNCHER_ALIASES = listOf(
             ".LauncherDefault",
             ".LauncherAlt1",
@@ -216,6 +221,94 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        safExportChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "io.github.caolib.kira/saf_export"
+        )
+        safExportChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "saveFileToSaf" -> {
+                    val sourcePath = call.argument<String>("sourcePath")
+                    val suggestedName = call.argument<String>("suggestedName") ?: "export.kirapack"
+                    val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                    if (sourcePath.isNullOrEmpty()) {
+                        result.error("bad_request", "Missing sourcePath", null)
+                        return@setMethodCallHandler
+                    }
+                    val srcFile = File(sourcePath)
+                    if (!srcFile.exists() || !srcFile.isFile) {
+                        result.error("not_found", "Source file not found: $sourcePath", null)
+                        return@setMethodCallHandler
+                    }
+                    if (pendingSafResult != null) {
+                        result.error("busy", "Another SAF export is already in progress", null)
+                        return@setMethodCallHandler
+                    }
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = mimeType
+                        putExtra(Intent.EXTRA_TITLE, suggestedName)
+                    }
+                    try {
+                        pendingSafSourcePath = sourcePath
+                        pendingSafResult = result
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQUEST_CODE_SAF_EXPORT)
+                    } catch (e: Exception) {
+                        pendingSafSourcePath = null
+                        pendingSafResult = null
+                        result.error(
+                            "saf_unavailable",
+                            "${e.javaClass.simpleName}: ${e.message}",
+                            null
+                        )
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_CODE_SAF_EXPORT) {
+            val pendingResult = pendingSafResult
+            val sourcePath = pendingSafSourcePath
+            pendingSafResult = null
+            pendingSafSourcePath = null
+            if (pendingResult == null) return
+            val targetUri = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (targetUri == null || sourcePath.isNullOrEmpty()) {
+                pendingResult.success(null)
+                return
+            }
+            Thread {
+                try {
+                    val srcFile = File(sourcePath)
+                    val outStream = contentResolver.openOutputStream(targetUri, "w")
+                        ?: throw IllegalStateException("Cannot open output stream for $targetUri")
+                    outStream.use { output ->
+                        srcFile.inputStream().use { input ->
+                            input.copyTo(output, bufferSize = 256 * 1024)
+                        }
+                        output.flush()
+                    }
+                    runOnUiThread { pendingResult.success(targetUri.toString()) }
+                } catch (e: Exception) {
+                    Log.e(TAG, "saveFileToSaf stream copy failed", e)
+                    runOnUiThread {
+                        pendingResult.error(
+                            "saf_write_failed",
+                            "${e.javaClass.simpleName}: ${e.message}",
+                            null
+                        )
+                    }
+                }
+            }.start()
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun installApk(path: String) {

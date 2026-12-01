@@ -96,6 +96,7 @@ class _ProfilePageState extends State<ProfilePage> {
         Directory('${tempDir.path}$sep${DefaultCacheManager.key}'),
         Directory('${tempDir.path}$sep${ReaderSrDiskCache.dirName}'),
         Directory('${tempDir.path}${sep}kira_ncnn_cache'),
+        Directory('${tempDir.path}${sep}kira_exports'),
         Directory('${supportDir.path}$sep${FileNovelCacheStore.directoryName}'),
         Directory('${supportDir.path}$sep${SrDiskCache.rootDirName}'),
         Directory('${supportDir.path}${sep}logs'),

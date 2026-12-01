@@ -164,12 +164,77 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
 
   Future<void> _pickOutputDirectory() async {
     try {
-      final dir = await FilePicker.getDirectoryPath(dialogTitle: '选择资源包导出目录');
+      final dir = await pickDownloadDirectory(dialogTitle: '选择资源包导出目录');
       if (!mounted || dir == null || dir.trim().isEmpty) return;
       setState(() => _customOutputDir = dir.trim());
-    } catch (e) {
+    } on DownloadDirectoryException catch (e) {
+      if (!mounted) return;
+      switch (e.reason) {
+        case DownloadDirectoryError.permissionDenied:
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('需要文件访问权限'),
+              content: const Text(
+                '直接导出到手机公共目录需要授予「所有文件访问权限」。\n\n'
+                '如果不想开启该权限，保持「默认暂存目录」即可正常导出；'
+                '导出完成后点击「保存到手机目录」或「一键分享」就能免权限存入任意文件夹。',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('知道了'),
+                ),
+              ],
+            ),
+          );
+        case DownloadDirectoryError.notWritable:
+          showToast(
+            context,
+            '所选目录不可写入（系统受限目录或只读卷），请更换其他目录或使用默认目录后「保存到手机目录」',
+            isError: true,
+          );
+      }
+    } on UnsupportedError {
+      if (mounted) {
+        showToast(context, '当前平台仅支持默认目录导出后分享');
+      }
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'offline_transfer.pick_output_dir',
+        ),
+      );
       if (mounted) {
         showToast(context, '选择目录失败：$e', isError: true);
+      }
+    }
+  }
+
+  Future<void> _saveFileToDevice(String path) async {
+    if (!SafFileExporter.isSupported) return;
+    try {
+      showToast(context, '请在系统选择器中选择保存位置...');
+      final savedUri = await SafFileExporter.saveFileToSaf(
+        sourcePath: path,
+        suggestedName: p.basename(path),
+      );
+      if (!mounted) return;
+      if (savedUri != null) {
+        showToast(context, '已保存到手机目录');
+      }
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'offline_transfer.saf_save',
+        ),
+      );
+      if (mounted) {
+        showToast(context, '保存到手机目录失败：$e', isError: true);
       }
     }
   }
@@ -183,6 +248,40 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
     if (!_includeOriginals && !_includeSrCache) {
       showToast(context, '请至少保留「离线原图」或「超分缓存」中的一项');
       return;
+    }
+
+    var targetCustomDir = _customOutputDir;
+    if (targetCustomDir != null && targetCustomDir.isNotEmpty) {
+      final writable = await DownloadManager.isDirectoryWritable(
+        Directory(targetCustomDir),
+      );
+      if (!mounted) return;
+      if (!writable) {
+        final fallback = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('自定义导出目录不可写'),
+            content: Text(
+              '当前目录无直接写入权限（可能未授予所有文件访问权限，或所选媒体目录受系统限制）：\n'
+              '$targetCustomDir\n\n'
+              '是否改为导出到默认暂存目录？（生成后可直接「保存到手机目录」或「一键分享」）',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('改用默认目录导出'),
+              ),
+            ],
+          ),
+        );
+        if (fallback != true || !mounted) return;
+        setState(() => _customOutputDir = null);
+        targetCustomDir = null;
+      }
     }
 
     setState(() {
@@ -199,9 +298,8 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
       final defaultPath = await OfflinePackService.defaultExportPath(
         suggestedBaseName: suggested,
       );
-      final outputPath =
-          (_customOutputDir != null && _customOutputDir!.isNotEmpty)
-          ? p.join(_customOutputDir!, p.basename(defaultPath))
+      final outputPath = (targetCustomDir != null && targetCustomDir.isNotEmpty)
+          ? p.join(targetCustomDir, p.basename(defaultPath))
           : defaultPath;
 
       final result = await widget.service.exportPack(
@@ -264,12 +362,13 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
     }
   }
 
-  Future<void> _shareExportedFile(OfflinePackExportResult result) =>
-      _shareFilePath(
-        result.outputPath,
-        text:
-            'Kira 离线资源包（${result.manifest.totalComics} 部漫画 · ${result.manifest.totalChapters} 话）',
-      );
+  Future<void> _shareExportedFile(
+    OfflinePackExportResult result,
+  ) => _shareFilePath(
+    result.outputPath,
+    text:
+        'Kira 离线资源包（${result.manifest.totalComics} 部漫画 · ${result.manifest.totalChapters} 话）',
+  );
 
   Widget _buildExportedPacksCard(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -308,7 +407,7 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
               ],
             ),
             Text(
-              '发送完成后可随时在此删除（或在「缓存管理 → 其他临时缓存」一键清理），不会影响本地漫画与超分缓存。',
+              '发送或另存完成后可随时在此删除（或在「缓存管理 → 其他临时缓存」中单独清理），不会影响本地漫画与超分缓存。',
               style: AppTypography.meta(
                 tt,
               )?.copyWith(color: cs.onSurfaceVariant),
@@ -332,6 +431,12 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (SafFileExporter.isSupported)
+                      IconButton(
+                        tooltip: '保存到手机目录',
+                        icon: const Icon(Icons.save_alt_rounded, size: 18),
+                        onPressed: () => _saveFileToDevice(pack.path),
+                      ),
                     IconButton(
                       tooltip: '分享',
                       icon: const Icon(Icons.share_outlined, size: 18),
@@ -446,6 +551,9 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
                 _ExportDoneCard(
                   result: _lastResult!,
                   onShare: () => _shareExportedFile(_lastResult!),
+                  onSaveToDevice: SafFileExporter.isSupported
+                      ? () => _saveFileToDevice(_lastResult!.outputPath)
+                      : null,
                   onDelete: () =>
                       _deleteSingleExportedPack(_lastResult!.outputPath),
                 ),
@@ -497,7 +605,7 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
                           Expanded(
                             child: Text(
                               _customOutputDir == null
-                                  ? '导出位置：默认暂存目录（完成后一键分享，用完可原地删除）'
+                                  ? '导出位置：默认暂存目录（免权限，生成后可一键分享或另存到手机任意目录）'
                                   : '导出位置：$_customOutputDir',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -506,8 +614,18 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
                               )?.copyWith(color: cs.onSurfaceVariant),
                             ),
                           ),
-                          const SizedBox(width: AppSpacing.sm),
+                          const SizedBox(width: AppSpacing.xs),
+                          if (_customOutputDir != null)
+                            TextButton(
+                              key: const ValueKey('pack-export-reset-dir-btn'),
+                              onPressed: _exporting
+                                  ? null
+                                  : () =>
+                                        setState(() => _customOutputDir = null),
+                              child: const Text('恢复默认'),
+                            ),
                           TextButton(
+                            key: const ValueKey('pack-export-pick-dir-btn'),
                             onPressed: _exporting ? null : _pickOutputDirectory,
                             child: const Text('选目录'),
                           ),
@@ -685,11 +803,13 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
 class _ExportDoneCard extends StatelessWidget {
   final OfflinePackExportResult result;
   final VoidCallback onShare;
+  final VoidCallback? onSaveToDevice;
   final VoidCallback onDelete;
 
   const _ExportDoneCard({
     required this.result,
     required this.onShare,
+    this.onSaveToDevice,
     required this.onDelete,
   });
 
@@ -747,6 +867,16 @@ class _ExportDoneCard extends StatelessWidget {
                 ),
                 label: const Text('用完删除此包'),
               ),
+              if (onSaveToDevice != null)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('pack-export-save-saf-btn'),
+                  onPressed: onSaveToDevice,
+                  icon: const Icon(
+                    Icons.save_alt_rounded,
+                    size: AppIconSize.md,
+                  ),
+                  label: const Text('保存到手机目录'),
+                ),
               FilledButton.icon(
                 key: const ValueKey('pack-export-share-btn'),
                 onPressed: onShare,

@@ -279,7 +279,7 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
           final hasCompletedSr =
               !chapter.isPartial &&
               srInfo != null &&
-              srInfo.isCompleteFor(chapter.totalPages);
+              srInfo.isCompleteFor(chapter.pageCount);
           return _LocalChapterCard(
             summary: chapter,
             selected: selected,
@@ -634,6 +634,20 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
                 style: tt.titleSmall?.copyWith(fontWeight: FontWeight.bold),
               ),
               const Spacer(),
+              TextButton.icon(
+                key: const ValueKey('local-comic-export-pack-btn'),
+                onPressed: () {
+                  final router = GoRouter.maybeOf(context);
+                  if (router != null) {
+                    router.pushNamed(AppRoutes.offlineTransfer);
+                  }
+                },
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                label: const Text('资源包导入/导出'),
+              ),
               IconButton(
                 onPressed: () => setState(() => _reversed = !_reversed),
                 icon: Icon(

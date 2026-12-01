@@ -22,6 +22,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_status_colors.dart';
 import '../utils/app_logger.dart';
 import '../utils/app_storage.dart';
+import '../utils/download_manager.dart';
 import '../utils/font_manager.dart';
 import '../utils/novel_download_manager.dart';
 import '../utils/novel_download_store.dart';
@@ -96,6 +97,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   List<_FileCacheSection> _imageCacheSections = const [];
   _FileCacheSection? _novelTextSection;
   SrCacheInventory _srDiskInventory = SrCacheInventory.empty;
+  Set<String> _downloadedChapterScopes = const {};
   List<_TempDiagnosticItem> _otherTempItems = const [];
   _OfflineDownloadsSummary _offlineDownloads = const _OfflineDownloadsSummary();
   _FontCacheSection? _fontSection;
@@ -203,6 +205,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
       final imageCacheSections = await _loadImageCacheSections();
       final novelTextSection = await _loadNovelTextSection();
       final srDiskInventory = await _loadSrDiskInventory();
+      final downloadedChapterScopes = await _loadDownloadedChapterScopes();
       final otherTempItems = await _loadOtherTempItems();
       final offlineDownloads = await _loadOfflineDownloadsSummary();
       final fontSection = await _loadFontSection();
@@ -214,6 +217,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
         _imageCacheSections = imageCacheSections;
         _novelTextSection = novelTextSection;
         _srDiskInventory = srDiskInventory;
+        _downloadedChapterScopes = downloadedChapterScopes;
         _otherTempItems = otherTempItems;
         _offlineDownloads = offlineDownloads;
         _fontSection = fontSection;
@@ -372,10 +376,62 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
     return result;
   }
 
+  Set<String> get _protectedSrChapterScopes => <String>{
+    ..._downloadedChapterScopes,
+    ...SrQueueManager.instance.protectedChapterKeys,
+  };
+
+  ({
+    int regenerableBytes,
+    int regenerableChapters,
+    int protectedBytes,
+    int protectedChapters,
+    int importedChapters,
+  })
+  _splitSrDiskInventory() {
+    final protectedScopes = _protectedSrChapterScopes;
+    var regenerableBytes = 0;
+    var regenerableChapters = 0;
+    var protectedBytes = 0;
+    var protectedChapters = 0;
+    var importedChapters = 0;
+    for (final comic in _srDiskInventory.comics) {
+      for (final ch in comic.chapters) {
+        final scope = SrDiskCache.chapterScopeKey(
+          ch.comicPathWord,
+          ch.chapterUuid,
+        );
+        final isProtected = ch.imported || protectedScopes.contains(scope);
+        if (isProtected) {
+          protectedBytes += ch.bytes;
+          protectedChapters++;
+          if (ch.imported) importedChapters++;
+        } else {
+          regenerableBytes += ch.bytes;
+          regenerableChapters++;
+        }
+      }
+    }
+    return (
+      regenerableBytes: regenerableBytes,
+      regenerableChapters: regenerableChapters,
+      protectedBytes: protectedBytes,
+      protectedChapters: protectedChapters,
+      importedChapters: importedChapters,
+    );
+  }
+
   void _openDownloadCenter() {
     final router = GoRouter.maybeOf(context);
     if (router != null) {
       router.pushNamed(AppRoutes.downloadCenter);
+    }
+  }
+
+  void _openOfflineTransfer() {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.pushNamed(AppRoutes.offlineTransfer);
     }
   }
 
@@ -398,13 +454,19 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
     );
     final novelTextSection = _novelTextSection;
     final novelTextBytes = novelTextSection?.sizeBytes ?? 0;
-    final srDiskBytes = _srDiskInventory.totalBytes;
-    final otherTempBytes = _otherTempItems.fold<int>(
-      0,
-      (sum, item) => sum + item.sizeBytes,
-    );
+    final srSplit = _splitSrDiskInventory();
+    final regenerableTempBytes = _otherTempItems
+        .where((item) => item.kind != _TempDiagnosticKind.exportedPacks)
+        .fold<int>(0, (sum, item) => sum + item.sizeBytes);
+    final exportedPacksBytes = _otherTempItems
+        .where((item) => item.kind == _TempDiagnosticKind.exportedPacks)
+        .fold<int>(0, (sum, item) => sum + item.sizeBytes);
     final regenerableBytes =
-        imageCacheBytes + novelTextBytes + srDiskBytes + otherTempBytes;
+        imageCacheBytes +
+        novelTextBytes +
+        srSplit.regenerableBytes +
+        regenerableTempBytes;
+    final protectedAssetsBytes = srSplit.protectedBytes + exportedPacksBytes;
     final fontBytes = _fontSection?.sizeBytes ?? 0;
     final srModelBytes = _srModelSection?.sizeBytes ?? 0;
     final modelsAndFontsBytes = fontBytes + srModelBytes;
@@ -468,13 +530,13 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
               children: [
                 _StorageOverviewCard(
                   regenerableBytes: regenerableBytes,
+                  protectedAssetsBytes: protectedAssetsBytes,
                   modelsAndFontsBytes: modelsAndFontsBytes,
                   offlineDownloadsBytes: offlineDownloadsBytes,
                   localPrefsBytes: localBytes,
                   localEntryCount: localTotal,
                   formatBytes: _formatBytes,
-                  onSafeClean: () =>
-                      _safeCleanRegenerableCaches(regenerableBytes),
+                  onSafeClean: _safeCleanRegenerableCaches,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 if (_imageCacheSections.isNotEmpty) ...[
@@ -537,6 +599,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _SrDiskCacheSectionCard(
                     inventory: _srDiskInventory,
+                    downloadedChapterScopes: _downloadedChapterScopes,
                     limitMb: UserManager().reader.srCacheLimitMb,
                     maxEntriesHeight: maxSrEntriesHeight,
                     expanded: _srSectionExpanded,
@@ -559,6 +622,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     onToggleComicSelected: _toggleSrComicSelected,
                     onToggleChapterSelected: _toggleSrChapterSelected,
                     onDeleteSelectedChapters: _deleteSelectedSrChapters,
+                    onOpenOfflineTransfer: _openOfflineTransfer,
                     onResetSkipConfirm: () =>
                         setState(() => _skipSrDeleteConfirmInSession = false),
                   ),
@@ -578,6 +642,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     summary: _offlineDownloads,
                     formatBytes: _formatBytes,
                     onOpenDownloadCenter: _openDownloadCenter,
+                    onOpenOfflineTransfer: _openOfflineTransfer,
                   ),
                 ),
                 if (fontSection != null) ...[

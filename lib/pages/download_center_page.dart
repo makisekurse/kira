@@ -124,11 +124,15 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
       appBar: AppBar(
         title: Text(l10n.downloadCenterTitle),
         actions: [
-          IconButton(
-            key: const ValueKey('download-center-offline-transfer-btn'),
-            tooltip: '离线与超分资源包导入/导出',
-            onPressed: _openOfflineTransfer,
-            icon: const Icon(Icons.swap_horiz_rounded),
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.xs),
+            child: TextButton.icon(
+              key: const ValueKey('download-center-offline-transfer-btn'),
+              onPressed: _openOfflineTransfer,
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+              label: const Text('导入/导出'),
+            ),
           ),
         ],
         bottom: TabBar(

@@ -27,6 +27,20 @@ class SrPruneResult {
   });
 }
 
+class SrSafeClearResult {
+  final int deletedChapters;
+  final int freedBytes;
+  final int preservedChapters;
+  final int preservedBytes;
+
+  const SrSafeClearResult({
+    required this.deletedChapters,
+    required this.freedBytes,
+    required this.preservedChapters,
+    required this.preservedBytes,
+  });
+}
+
 class SrCacheProfileEntry {
   final String comicPathWord;
   final String chapterUuid;
@@ -56,6 +70,7 @@ class SrCacheChapterEntry {
   final int bytes;
   final DateTime updatedAt;
   final String dirPath;
+  final bool imported;
   final List<SrCacheProfileEntry> profiles;
 
   const SrCacheChapterEntry({
@@ -67,6 +82,7 @@ class SrCacheChapterEntry {
     required this.bytes,
     required this.updatedAt,
     required this.dirPath,
+    this.imported = false,
     required this.profiles,
   });
 }
@@ -187,6 +203,7 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
               (chapterMeta?['chapterName'] as String?)?.trim() ?? chapterUuid;
           final chapterTotalPages = (chapterMeta?['totalPages'] as num?)
               ?.toInt();
+          final imported = chapterMeta?['imported'] == true;
 
           final profiles = <SrCacheProfileEntry>[];
           var chapterBytes = 0;
@@ -242,6 +259,7 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
               bytes: chapterBytes,
               updatedAt: updatedAt,
               dirPath: chapterEntity.path,
+              imported: imported,
               profiles: profiles,
             ),
           );
@@ -345,7 +363,104 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
     _notifyChanged();
   }
 
-  /// 清空全部持久化结构化超分缓存。
+  /// 仅清理可再生的在线浏览超分缓存：默认跳过跨设备导入（`imported: true`）
+  /// 以及 [protectedChapterKeys] 中的已下载/受保护章节。
+  Future<SrSafeClearResult> clearRegenerable({
+    Set<String> protectedChapterKeys = const {},
+  }) => _clearByProtection(
+    protectedChapterKeys: protectedChapterKeys,
+    deleteProtected: false,
+  );
+
+  /// 仅清理受保护的超分成果（跨设备导入或位于 [protectedChapterKeys] 的章节），
+  /// 用于用户在清理确认弹窗中显式勾选删除导入/已下载超分成果的场景。
+  Future<SrSafeClearResult> clearProtected({
+    Set<String> protectedChapterKeys = const {},
+  }) => _clearByProtection(
+    protectedChapterKeys: protectedChapterKeys,
+    deleteProtected: true,
+  );
+
+  Future<SrSafeClearResult> _clearByProtection({
+    required Set<String> protectedChapterKeys,
+    required bool deleteProtected,
+  }) async {
+    final root = await ensureInitialized();
+    if (root == null) {
+      return const SrSafeClearResult(
+        deletedChapters: 0,
+        freedBytes: 0,
+        preservedChapters: 0,
+        preservedBytes: 0,
+      );
+    }
+    final rootDir = Directory(root);
+    if (!await rootDir.exists()) {
+      return const SrSafeClearResult(
+        deletedChapters: 0,
+        freedBytes: 0,
+        preservedChapters: 0,
+        preservedBytes: 0,
+      );
+    }
+
+    var deletedChapters = 0;
+    var freedBytes = 0;
+    var preservedChapters = 0;
+    var preservedBytes = 0;
+
+    try {
+      await for (final comicEntity in rootDir.list(followLinks: false)) {
+        if (comicEntity is! Directory) continue;
+        final comicMeta = await SrDiskCache._readMeta(comicEntity.path);
+        final comicKey =
+            (comicMeta?['comicPathWord'] as String?)?.trim() ??
+            p.basename(comicEntity.path);
+
+        await for (final chapterEntity in comicEntity.list(
+          followLinks: false,
+        )) {
+          if (chapterEntity is! Directory) continue;
+          final chapterMeta = await SrDiskCache._readMeta(chapterEntity.path);
+          final chapterKey =
+              (chapterMeta?['chapterUuid'] as String?)?.trim() ??
+              p.basename(chapterEntity.path);
+          final imported = chapterMeta?['imported'] == true;
+          final scope = SrDiskCache.chapterScopeKey(comicKey, chapterKey);
+          final isProtected = imported || protectedChapterKeys.contains(scope);
+          final measure = await _measureDir(chapterEntity);
+
+          final shouldDelete = deleteProtected ? isProtected : !isProtected;
+          if (!shouldDelete) {
+            preservedChapters++;
+            preservedBytes += measure.bytes;
+            continue;
+          }
+
+          await SrDiskCache._evictDirectoryImages(chapterEntity);
+          try {
+            await chapterEntity.delete(recursive: true);
+          } catch (_) {}
+          _invalidateChapterIndex(comicKey, chapterKey);
+          deletedChapters++;
+          freedBytes += measure.bytes;
+        }
+        await SrDiskCache._pruneEmptyParentDir(comicEntity);
+      }
+    } catch (_) {}
+
+    if (deletedChapters > 0) {
+      _notifyChanged();
+    }
+    return SrSafeClearResult(
+      deletedChapters: deletedChapters,
+      freedBytes: freedBytes,
+      preservedChapters: preservedChapters,
+      preservedBytes: preservedBytes,
+    );
+  }
+
+  /// 清空全部持久化结构化超分缓存（含导入与已下载章节）。
   Future<void> clearAll() async {
     final root = await ensureInitialized();
     if (root != null) {

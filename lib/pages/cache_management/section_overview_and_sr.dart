@@ -3,6 +3,7 @@ part of '../cache_management_page.dart';
 class _StorageOverviewCard extends StatelessWidget {
   const _StorageOverviewCard({
     required this.regenerableBytes,
+    this.protectedAssetsBytes = 0,
     required this.modelsAndFontsBytes,
     required this.offlineDownloadsBytes,
     required this.localPrefsBytes,
@@ -12,6 +13,7 @@ class _StorageOverviewCard extends StatelessWidget {
   });
 
   final int regenerableBytes;
+  final int protectedAssetsBytes;
   final int modelsAndFontsBytes;
   final int offlineDownloadsBytes;
   final int localPrefsBytes;
@@ -26,12 +28,16 @@ class _StorageOverviewCard extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final grandTotal =
         regenerableBytes +
+        protectedAssetsBytes +
         modelsAndFontsBytes +
         offlineDownloadsBytes +
         localPrefsBytes;
+    final hasAnyCleanable = regenerableBytes > 0 || protectedAssetsBytes > 0;
 
     final segments = <(Color, String, int)>[
       (cs.primary, l10n.cacheRegenerableLabel, regenerableBytes),
+      if (protectedAssetsBytes > 0)
+        (AppStatusColors.success(cs), '导入/导出与已下载超分', protectedAssetsBytes),
       (cs.tertiary, l10n.cacheModelsAndFontsLabel, modelsAndFontsBytes),
       (cs.secondary, l10n.cacheOfflineDownloadsLabel, offlineDownloadsBytes),
       (cs.outline, l10n.cacheLocalPrefsAndHistoryLabel, localPrefsBytes),
@@ -71,7 +77,7 @@ class _StorageOverviewCard extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 FilledButton.tonalIcon(
                   key: const ValueKey('cache-safe-clean-btn'),
-                  onPressed: regenerableBytes > 0 ? onSafeClean : null,
+                  onPressed: hasAnyCleanable ? onSafeClean : null,
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
@@ -161,6 +167,7 @@ class _SrTreeRow {
 class _SrDiskCacheSectionCard extends StatelessWidget {
   const _SrDiskCacheSectionCard({
     required this.inventory,
+    required this.downloadedChapterScopes,
     required this.limitMb,
     required this.maxEntriesHeight,
     required this.expanded,
@@ -183,10 +190,12 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
     required this.onToggleComicSelected,
     required this.onToggleChapterSelected,
     required this.onDeleteSelectedChapters,
+    required this.onOpenOfflineTransfer,
     required this.onResetSkipConfirm,
   });
 
   final SrCacheInventory inventory;
+  final Set<String> downloadedChapterScopes;
   final int limitMb;
   final double maxEntriesHeight;
   final bool expanded;
@@ -209,6 +218,7 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
   final ValueChanged<SrCacheComicEntry> onToggleComicSelected;
   final ValueChanged<SrCacheChapterEntry> onToggleChapterSelected;
   final VoidCallback onDeleteSelectedChapters;
+  final VoidCallback onOpenOfflineTransfer;
   final VoidCallback onResetSkipConfirm;
 
   String _limitLabel(AppLocalizations l10n, int mb) {
@@ -292,6 +302,19 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
       case _SrTreeRowKind.chapter:
         final chapter = row.chapter!;
         final chapterExpanded = expandedChapterPaths.contains(chapter.dirPath);
+        final scope = SrDiskCache.chapterScopeKey(
+          chapter.comicPathWord,
+          chapter.chapterUuid,
+        );
+        final isDownloaded = downloadedChapterScopes.contains(scope);
+        final tags = <String>[
+          if (chapter.imported) '已导入·受保护',
+          if (isDownloaded) '已下载',
+        ];
+        final subtitleText = [
+          '${chapter.pageCount} 页 · ${formatBytes(chapter.bytes)}',
+          ...tags,
+        ].join(' · ');
         return ListTile(
           key: ValueKey('sr-chapter-${chapter.dirPath}'),
           onTap: () => onToggleChapterExpanded(chapter.dirPath),
@@ -314,8 +337,10 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: Text(
-            '${chapter.pageCount} 页 · ${formatBytes(chapter.bytes)}',
-            style: tt.bodySmall,
+            subtitleText,
+            style: tt.bodySmall?.copyWith(
+              color: chapter.imported ? AppStatusColors.success(cs) : null,
+            ),
           ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -372,7 +397,9 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isEmpty = inventory.comics.isEmpty && inventory.totalBytes == 0;
-    final rows = expanded && !isEmpty ? _buildVisibleRows() : const <_SrTreeRow>[];
+    final rows = expanded && !isEmpty
+        ? _buildVisibleRows()
+        : const <_SrTreeRow>[];
 
     return Card(
       key: const ValueKey('cache-sr-disk-card'),
@@ -442,13 +469,13 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
                         ),
                     ],
                   ),
-                  if (!isEmpty) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (!isEmpty)
                         OutlinedButton.icon(
                           key: const ValueKey('cache-sr-batch-toggle'),
                           onPressed: onToggleBatchSelecting,
@@ -461,35 +488,42 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
                                 : Icons.checklist_rounded,
                             size: 16,
                           ),
-                          label: Text(
-                            srBatchSelecting ? '退出批量删除' : '批量删除章节',
-                          ),
+                          label: Text(srBatchSelecting ? '退出批量删除' : '批量删除章节'),
                         ),
-                        if (srBatchSelecting)
-                          FilledButton.icon(
-                            key: const ValueKey('cache-sr-batch-delete-btn'),
-                            onPressed: selectedChapterPaths.isEmpty
-                                ? null
-                                : onDeleteSelectedChapters,
-                            style: FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: const Icon(
-                              Icons.delete_sweep_rounded,
-                              size: 16,
-                            ),
-                            label: Text('删除已选 (${selectedChapterPaths.length})'),
-                          ),
-                        if (!srBatchSelecting && skipConfirmInSession)
-                          InputChip(
-                            key: const ValueKey('cache-sr-skip-confirm-chip'),
-                            label: const Text('本次连续删免确认'),
-                            onDeleted: onResetSkipConfirm,
+                      if (!isEmpty && srBatchSelecting)
+                        FilledButton.icon(
+                          key: const ValueKey('cache-sr-batch-delete-btn'),
+                          onPressed: selectedChapterPaths.isEmpty
+                              ? null
+                              : onDeleteSelectedChapters,
+                          style: FilledButton.styleFrom(
                             visualDensity: VisualDensity.compact,
                           ),
-                      ],
-                    ),
-                  ],
+                          icon: const Icon(
+                            Icons.delete_sweep_rounded,
+                            size: 16,
+                          ),
+                          label: Text('删除已选 (${selectedChapterPaths.length})'),
+                        ),
+                      if (!srBatchSelecting)
+                        OutlinedButton.icon(
+                          key: const ValueKey('cache-sr-offline-transfer-btn'),
+                          onPressed: onOpenOfflineTransfer,
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                          label: const Text('资源包导入/导出'),
+                        ),
+                      if (!isEmpty && !srBatchSelecting && skipConfirmInSession)
+                        InputChip(
+                          key: const ValueKey('cache-sr-skip-confirm-chip'),
+                          label: const Text('本次连续删免确认'),
+                          onDeleted: onResetSkipConfirm,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -586,11 +620,13 @@ class _OfflineDownloadsSummaryCard extends StatelessWidget {
     required this.summary,
     required this.formatBytes,
     required this.onOpenDownloadCenter,
+    required this.onOpenOfflineTransfer,
   });
 
   final _OfflineDownloadsSummary summary;
   final String Function(int bytes) formatBytes;
   final VoidCallback onOpenDownloadCenter;
+  final VoidCallback onOpenOfflineTransfer;
 
   @override
   Widget build(BuildContext context) {
@@ -601,20 +637,68 @@ class _OfflineDownloadsSummaryCard extends StatelessWidget {
     return Card(
       key: const ValueKey('cache-offline-downloads-card'),
       color: cs.surfaceBright,
-      child: ListTile(
-        leading: const Icon(Icons.download_done_rounded),
-        title: Text(
-          '${l10n.cacheOfflineDownloadsLabel} · ${formatBytes(summary.totalBytes)}',
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          AppSpacing.sm,
         ),
-        subtitle: Text(
-          '漫画 ${summary.comicCount} 部 (${formatBytes(summary.comicBytes)}) · '
-          '轻小说 ${summary.novelCount} 部 (${formatBytes(summary.novelBytes)})',
-          style: tt.bodySmall,
-        ),
-        trailing: FilledButton.tonal(
-          onPressed: onOpenDownloadCenter,
-          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-          child: Text(l10n.cacheOpenDownloadCenter),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.download_done_rounded),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${l10n.cacheOfflineDownloadsLabel} · ${formatBytes(summary.totalBytes)}',
+                        style: tt.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '漫画 ${summary.comicCount} 部 (${formatBytes(summary.comicBytes)}) · '
+                        '轻小说 ${summary.novelCount} 部 (${formatBytes(summary.novelBytes)})',
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                OutlinedButton.icon(
+                  key: const ValueKey('cache-offline-transfer-btn'),
+                  onPressed: onOpenOfflineTransfer,
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                  label: const Text('资源包导入/导出'),
+                ),
+                FilledButton.tonal(
+                  onPressed: onOpenDownloadCenter,
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: Text(l10n.cacheOpenDownloadCenter),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

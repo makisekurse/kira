@@ -165,6 +165,8 @@ Future<Finder> _credentialEntry(WidgetTester tester, String key) async {
     120,
     scrollable: find.descendant(of: section, matching: find.byType(Scrollable)),
   );
+  await tester.ensureVisible(entry);
+  await tester.pumpAndSettle();
   return find.ancestor(of: entry, matching: find.byType(ListTile)).first;
 }
 
@@ -794,7 +796,7 @@ void main() {
     expect(find.text('第 001 话'), findsNothing);
 
     final innerScrollable = find.descendant(
-      of: find.byKey(const ValueKey('cache-sr-disk-list')),
+      of: find.byKey(const PageStorageKey<String>('cache-sr-disk-list')),
       matching: find.byType(Scrollable),
     );
     await tester.scrollUntilVisible(
@@ -804,8 +806,112 @@ void main() {
     );
     expect(find.text('第 001 话'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('第 001 话'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('第 001 话'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('ArtCNN 2×'),
+      120,
+      scrollable: innerScrollable,
+    );
     expect(find.text('ArtCNN 2×'), findsOneWidget);
+  });
+
+  testWidgets('一键清理支持分项勾选，默认保留跨设备导入超分成果与已导出 .kirapack 资源包，仅清在线可再生项', (
+    tester,
+  ) async {
+    await _setUpPaths(tester);
+    addTearDown(_tearDownPaths);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+
+    // 1. 跨设备导入的超分章节（带 imported: true）
+    final importedChapterDir = Directory(
+      '${_supportDir.path}/sr_cache/comic_imp/ch_imp',
+    )..createSync(recursive: true);
+    File('${importedChapterDir.parent.path}/_meta.json').writeAsStringSync(
+      jsonEncode({'comicPathWord': 'comic_imp', 'comicName': '平板导入漫画'}),
+    );
+    File('${importedChapterDir.path}/_meta.json').writeAsStringSync(
+      jsonEncode({
+        'chapterUuid': 'ch_imp',
+        'chapterName': '导入第 1 话',
+        'imported': true,
+      }),
+    );
+    final importedSrFile = File('${importedChapterDir.path}/ai_cugan/0.jpg')
+      ..createSync(recursive: true);
+    importedSrFile.writeAsBytesSync(List<int>.filled(4096, 8));
+
+    // 2. 在线浏览产生的可再生超分章节（无 imported 标记）
+    final onlineChapterDir = Directory(
+      '${_supportDir.path}/sr_cache/comic_onl/ch_onl',
+    )..createSync(recursive: true);
+    File('${onlineChapterDir.parent.path}/_meta.json').writeAsStringSync(
+      jsonEncode({'comicPathWord': 'comic_onl', 'comicName': '在线浏览漫画'}),
+    );
+    File('${onlineChapterDir.path}/_meta.json').writeAsStringSync(
+      jsonEncode({'chapterUuid': 'ch_onl', 'chapterName': '在线第 1 话'}),
+    );
+    final onlineSrFile = File('${onlineChapterDir.path}/vk_artcnn/0.jpg')
+      ..createSync(recursive: true);
+    onlineSrFile.writeAsBytesSync(List<int>.filled(2048, 3));
+
+    // 3. 已导出的暂存 .kirapack 文件（默认不应被一键清理误删）
+    final exportedPackFile = File(
+      '${_tempDir.path}/kira_exports/sample_20261201.kirapack',
+    )..createSync(recursive: true);
+    exportedPackFile.writeAsBytesSync(List<int>.filled(8192, 5));
+
+    // 4. 普通临时着色器缓存（应默认被清理）
+    final ncnnShaderFile = File('${_tempDir.path}/kira_ncnn_cache/s.bin')
+      ..createSync(recursive: true);
+    ncnnShaderFile.writeAsBytesSync(List<int>.filled(1024, 1));
+
+    await _pumpPage(tester);
+
+    final safeCleanBtn = find.byKey(const ValueKey('cache-safe-clean-btn'));
+    await tester.runAsync(() async {
+      await tester.tap(safeCleanBtn);
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 校验弹窗中保护项存在且默认未勾选
+      final protectedSrTile = tester.widget<CheckboxListTile>(
+        find.byKey(const ValueKey('safe-clean-option-protected-sr')),
+      );
+      final exportedPacksTile = tester.widget<CheckboxListTile>(
+        find.byKey(const ValueKey('safe-clean-option-exported-packs')),
+      );
+      final onlineSrTile = tester.widget<CheckboxListTile>(
+        find.byKey(const ValueKey('safe-clean-option-regenerable-sr')),
+      );
+      expect(protectedSrTile.value, isFalse);
+      expect(exportedPacksTile.value, isFalse);
+      expect(onlineSrTile.value, isTrue);
+
+      // 直接按默认勾选执行清理
+      final confirmBtn = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, '清空'),
+      );
+      await tester.tap(confirmBtn);
+      for (var i = 0; i < 200; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (!onlineSrFile.existsSync() &&
+            !ncnnShaderFile.existsSync() &&
+            find.byType(AlertDialog).evaluate().isEmpty) {
+          break;
+        }
+      }
+    });
+    await tester.pumpAndSettle();
+
+    // 在线浏览超分缓存与临时着色器已清理
+    expect(onlineSrFile.existsSync(), isFalse);
+    expect(ncnnShaderFile.existsSync(), isFalse);
+    // 跨设备导入超分成果与已导出 .kirapack 毫发无损！
+    expect(importedSrFile.existsSync(), isTrue);
+    expect(exportedPackFile.existsSync(), isTrue);
   });
 }

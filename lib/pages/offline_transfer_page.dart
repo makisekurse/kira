@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -13,8 +14,11 @@ import '../theme/app_spacing.dart';
 import '../theme/app_status_colors.dart';
 import '../theme/app_typography.dart';
 import '../utils/app_logger.dart';
+import '../utils/download_directory.dart';
+import '../utils/download_manager.dart';
 import '../utils/offline_transfer/offline_pack_service.dart';
 import '../utils/offline_transfer/offline_transfer_models.dart';
+import '../utils/saf_file_exporter.dart';
 import '../utils/sr_disk_cache.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';

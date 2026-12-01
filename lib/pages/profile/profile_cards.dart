@@ -205,6 +205,17 @@ extension _ProfileCards on _ProfilePageState {
           onTap: () => context.pushNamed(AppRoutes.downloadCenter),
         ),
         ListTile(
+          key: const ValueKey('profile-offline-transfer-entry'),
+          leading: const _SettingIcon(icon: Icons.swap_horiz_rounded),
+          title: const Text('离线资源包导入/导出'),
+          subtitle: Text(
+            '跨设备互传离线原图与超分成果 (.kirapack)',
+            style: AppTypography.meta(tt)?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.pushNamed(AppRoutes.offlineTransfer),
+        ),
+        ListTile(
           leading: const _SettingIcon(icon: Icons.history_rounded),
           title: Text(l10n.browseHistoryTitle),
           trailing: const Icon(Icons.chevron_right),

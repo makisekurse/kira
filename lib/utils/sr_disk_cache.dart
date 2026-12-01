@@ -483,6 +483,44 @@ class SrDiskCache extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 标记章节超分数据为跨设备导入成果（`imported: true`），
+  /// 在自动 LRU 淘汰与「一键清理可再生缓存 / 清空超分缓存」中默认跳过保护。
+  Future<void> markChapterImported({
+    required String comicPathWord,
+    String? comicName,
+    required String chapterUuid,
+    String? chapterName,
+    int? totalPages,
+  }) async {
+    final root = await ensureInitialized();
+    if (root == null) return;
+    final comicDirPath = comicDirPathSync(comicPathWord);
+    final chapterDirPath = chapterDirPathSync(comicPathWord, chapterUuid);
+    if (comicDirPath == null || chapterDirPath == null) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    final comicMeta = await _readMeta(comicDirPath) ?? <String, dynamic>{};
+    comicMeta['comicPathWord'] = comicPathWord;
+    if (comicName != null && comicName.trim().isNotEmpty) {
+      comicMeta['comicName'] = comicName.trim();
+    }
+    comicMeta['updatedAt'] = nowMs;
+    await _writeMeta(comicDirPath, comicMeta);
+
+    final chapterMeta = await _readMeta(chapterDirPath) ?? <String, dynamic>{};
+    chapterMeta['chapterUuid'] = chapterUuid;
+    if (chapterName != null && chapterName.trim().isNotEmpty) {
+      chapterMeta['chapterName'] = chapterName.trim();
+    }
+    if (totalPages != null && totalPages > 0) {
+      chapterMeta['totalPages'] = totalPages;
+    }
+    chapterMeta['imported'] = true;
+    chapterMeta['importedAt'] ??= nowMs;
+    chapterMeta['updatedAt'] = nowMs;
+    await _writeMeta(chapterDirPath, chapterMeta);
+  }
+
   /// 页面新落盘后调用：更新内存索引、清理旧扩展名冗余、懒写元数据并触发节流 LRU 清理。
   Future<void> markPageCached({
     required String comicPathWord,
@@ -612,6 +650,7 @@ class SrDiskCache extends ChangeNotifier {
           final chapterKey =
               (chapterMeta?['chapterUuid'] as String?)?.trim() ??
               p.basename(chapterEntity.path);
+          final imported = chapterMeta?['imported'] == true;
           final measure = await _measureDir(chapterEntity);
           totalBytes += measure.bytes;
           final metaUpdated = (chapterMeta?['updatedAt'] as num?)?.toInt();
@@ -625,6 +664,7 @@ class SrDiskCache extends ChangeNotifier {
               chapterUuid: chapterKey,
               bytes: measure.bytes,
               updatedAt: updatedAt,
+              imported: imported,
             ),
           );
         }
@@ -641,7 +681,7 @@ class SrDiskCache extends ChangeNotifier {
       for (final item in candidates) {
         if (totalBytes <= targetBytes) break;
         final scope = chapterScopeKey(item.comicPathWord, item.chapterUuid);
-        if (protectedChapterKeys.contains(scope)) continue;
+        if (item.imported || protectedChapterKeys.contains(scope)) continue;
         await _evictDirectoryImages(item.dir);
         try {
           await item.dir.delete(recursive: true);
@@ -819,6 +859,7 @@ class _ChapterLruCandidate {
   final String chapterUuid;
   final int bytes;
   final DateTime updatedAt;
+  final bool imported;
 
   const _ChapterLruCandidate({
     required this.dir,
@@ -826,5 +867,6 @@ class _ChapterLruCandidate {
     required this.chapterUuid,
     required this.bytes,
     required this.updatedAt,
+    this.imported = false,
   });
 }
