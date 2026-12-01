@@ -12,6 +12,8 @@ void validateBackupRecords(Map<String, BackupPreference> preferences) {
     final isMap =
         key.startsWith('reading_history_') ||
         key.startsWith('novel_reading_history_') ||
+        key == 'bookshelf_seen_chapters_v1' ||
+        key == 'novel_bookshelf_seen_chapters_v1' ||
         key == 'reader_novel_settings_v1' ||
         key == 'reading_stats_v1' ||
         key == 'copy_home_section_collapsed';
@@ -20,9 +22,7 @@ void validateBackupRecords(Map<String, BackupPreference> preferences) {
       'novel_bookmarks_v1',
       'comic_bookmark_groups_v1',
       'novel_bookmark_groups_v1',
-      'ai_providers',
       'saved_credentials',
-      'zhipu_prompt_presets',
     }.contains(key);
     if (!isMap && !isList) continue;
     final value = entry.value.value;
@@ -44,9 +44,7 @@ void validateBackupRecords(Map<String, BackupPreference> preferences) {
       for (final item in decoded) {
         if (item is! Map<String, dynamic>) _invalid();
         final required = switch (key) {
-          'ai_providers' => const ['id'],
           'saved_credentials' => const ['username', 'password'],
-          'zhipu_prompt_presets' => const ['id', 'name', 'prompt'],
           'comic_bookmarks_v1' => const ['pathWord', 'chapterUuid'],
           'comic_bookmark_groups_v1' ||
           'novel_bookmark_groups_v1' => const ['pathWord'],
@@ -65,44 +63,9 @@ void validateBackupRecords(Map<String, BackupPreference> preferences) {
             _invalid();
           }
         }
-        if (key == 'ai_providers') {
-          final id = item['id'];
-          if (id is! String || id.isEmpty || !ids.add(id)) _invalid();
-          for (final field in [
-            'name',
-            'baseUrl',
-            'apiKey',
-            'apiFormat',
-            'model',
-          ]) {
-            final value = item[field];
-            if (value != null && value is! String) _invalid();
-          }
-          for (final field in ['isBuiltIn', 'enabled']) {
-            final value = item[field];
-            if (value != null && value is! bool) _invalid();
-          }
-          final models = item['models'];
-          if (models != null &&
-              (models is! List || models.any((model) => model is! String))) {
-            _invalid();
-          }
-        }
       }
     }
   }
-}
-
-bool hasValidAiProviderReference(Map<String, BackupPreference> preferences) {
-  final active = preferences['ai_active_provider']?.value;
-  if (active == null || active == 'zhipu_bigmodel') return true;
-  final providers = preferences['ai_providers']?.value;
-  if (providers is! String) return false;
-  final decoded = jsonDecode(providers);
-  return decoded is List &&
-      decoded.any(
-        (item) => item is Map<String, dynamic> && item['id'] == active,
-      );
 }
 
 Never _invalid() => throw const SettingsBackupException(

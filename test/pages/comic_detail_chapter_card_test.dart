@@ -80,4 +80,53 @@ void main() {
       expect(find.text('第277话 试看'), findsOneWidget);
     });
   }
+
+  testWidgets('ChapterCard 仅高亮上次阅读项，已读但不为上次阅读的章节保持默认底色', (tester) async {
+    Future<Color?> pumpAndReadCardColor({
+      required bool isRead,
+      required bool isLastRead,
+    }) async {
+      await tester.pumpWidget(
+        wrapWithApp(
+          Center(
+            child: SizedBox(
+              width: 140,
+              height: 52,
+              child: ChapterCard(
+                name: '第1话',
+                isSelected: false,
+                isLastRead: isLastRead,
+                isRead: isRead,
+                isDownloaded: false,
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      final container = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: find.byType(ChapterCard),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      return (container.decoration as BoxDecoration?)?.color;
+    }
+
+    final unreadColor = await pumpAndReadCardColor(
+      isRead: false,
+      isLastRead: false,
+    );
+    final readNotLastColor = await pumpAndReadCardColor(
+      isRead: true,
+      isLastRead: false,
+    );
+    final lastReadColor = await pumpAndReadCardColor(
+      isRead: true,
+      isLastRead: true,
+    );
+
+    expect(readNotLastColor, equals(unreadColor));
+    expect(lastReadColor, isNot(equals(unreadColor)));
+  });
 }

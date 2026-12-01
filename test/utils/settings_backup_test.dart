@@ -262,13 +262,6 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await SecureCredentialStore().writeToken('token-1');
     await SecureCredentialStore().writePassword('password-1');
-    await prefs.setString('zhipu_api_key', 'api-key-1');
-    await prefs.setString(
-      'ai_providers',
-      jsonEncode([
-        {'id': 'openai', 'name': 'OpenAI', 'apiKey': 'provider-api-key'},
-      ]),
-    );
     await prefs.setBool('auto_login', true);
 
     final backup = await createService().exportPlainText(
@@ -278,12 +271,10 @@ void main() {
     final preferences = preferencesOf(decoded);
     final summary = createService().inspectPlainText(backup);
 
-    expect(decoded['categories'], containsAll(['account', 'aiConnection']));
-    expect(summary.sensitivePreferenceCount, 5);
+    expect(decoded['categories'], contains('account'));
+    expect(summary.sensitivePreferenceCount, 3);
     expect(preferences['user_token']?['value'], 'token-1');
     expect(preferences['saved_password']?['value'], 'password-1');
-    expect(preferences['zhipu_api_key']?['value'], 'api-key-1');
-    expect(preferences.containsKey('ai_providers'), isTrue);
     expect(preferences['auto_login']?['value'], true);
   });
 

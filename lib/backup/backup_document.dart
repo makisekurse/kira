@@ -159,6 +159,7 @@ class BackupDocument {
         );
       }
       for (final name in names) {
+        if (name == 'aiConnection') continue;
         final category = BackupCategory.values
             .where((category) => category.name == name)
             .firstOrNull;
@@ -173,7 +174,7 @@ class BackupDocument {
     var skipped = 0;
     for (final entry in rawPreferences.entries) {
       // 已移除的设置只跳过这一项，避免旧备份因它无法整体恢复。
-      if (entry.key == 'comment_auto_load_all') {
+      if (BackupSchema.retiredKeys.contains(entry.key)) {
         skipped++;
         continue;
       }
@@ -218,22 +219,6 @@ class BackupDocument {
       );
     }
     validateBackupRecords(preferences);
-    if (version == 1 && !hasValidAiProviderReference(preferences)) {
-      // Old "safe" exports omitted ai_providers but kept the selected id.
-      // Drop that dangling reference; never bind it to local providers.
-      preferences.remove('ai_active_provider');
-      skipped++;
-      if (!preferences.keys.any(
-        (key) => BackupSchema.categoryOf(key) == BackupCategory.aiConnection,
-      )) {
-        categories.remove(BackupCategory.aiConnection);
-      }
-    }
-    if (!hasValidAiProviderReference(preferences)) {
-      throw const SettingsBackupException(
-        SettingsBackupErrorCode.invalidFieldFormat,
-      );
-    }
     final result = BackupDocument(
       categories: categories,
       preferences: preferences,
@@ -258,11 +243,6 @@ class BackupDocument {
       }
     }
     validateBackupRecords(preferences);
-    if (!hasValidAiProviderReference(preferences)) {
-      throw const SettingsBackupException(
-        SettingsBackupErrorCode.invalidFieldFormat,
-      );
-    }
     _validated = true;
   }
 }

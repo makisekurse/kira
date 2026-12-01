@@ -260,29 +260,23 @@ void main() {
     expect(preferences.values, before);
   });
 
-  test(
-    'sensitive groups are replaced atomically, including provider references',
-    () async {
-      final before = Map.of(preferences.values);
-      await service.restore(
-        backupDocument({
-          'user_token': 'remote-account',
-          'user_username': 'remote-user',
-          'ai_providers': '[{"id":"new","apiKey":"new-key"}]',
-          'ai_active_provider': 'new',
-        }),
-        {BackupCategory.account, BackupCategory.aiConnection},
-      );
-      expect(preferences.values['user_token'], 'remote-account');
-      expect(preferences.values.containsKey('auto_login'), isFalse);
-      expect(preferences.values['ai_active_provider'], 'new');
-      for (final entry in before.entries) {
-        if (BackupSchema.categoryOf(entry.key)?.isSensitive != true) {
-          expect(preferences.values[entry.key], entry.value);
-        }
+  test('sensitive groups are replaced atomically', () async {
+    final before = Map.of(preferences.values);
+    await service.restore(
+      backupDocument({
+        'user_token': 'remote-account',
+        'user_username': 'remote-user',
+      }),
+      {BackupCategory.account},
+    );
+    expect(preferences.values['user_token'], 'remote-account');
+    expect(preferences.values.containsKey('auto_login'), isFalse);
+    for (final entry in before.entries) {
+      if (BackupSchema.categoryOf(entry.key)?.isSensitive != true) {
+        expect(preferences.values[entry.key], entry.value);
       }
-    },
-  );
+    }
+  });
 
   test(
     'write failure rolls back exact original values before resuming',

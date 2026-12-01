@@ -15,6 +15,7 @@ import 'package:kira/providers/repository_providers.dart';
 import 'package:kira/repositories/bookshelf_repository.dart';
 import 'package:kira/repositories/novel_bookshelf_repository.dart';
 import 'package:kira/routing/app_router.dart';
+import 'package:kira/utils/bookshelf_update_store.dart';
 import 'package:kira/utils/reading_history.dart';
 import 'package:kira/widgets/load_more_footer.dart';
 import 'package:kira/widgets/update_badge.dart';
@@ -239,16 +240,21 @@ void main() {
     teardownSecureCredentialStoreForTest();
   });
 
-  testWidgets('缓存书架跨分组按累计已读清除标签，其余使用远端兜底', (tester) async {
+  testWidgets('首次同步静默建基准不误标，仅相对基准真正新增最新章时才显示更新', (tester) async {
     await _readChapter(tester, '已读最新', 'new');
     await _readChapter(tester, '已读最新', 'old', group: 'extra');
+    await tester.runAsync(() async {
+      await BookshelfUpdateStore.comics.markSeen('已读最新', 'old');
+      await BookshelfUpdateStore.comics.markSeen('未读最新', 'old');
+      await BookshelfUpdateStore.comics.markSeen('远端已读', 'old');
+    });
     final h = _Harness();
     h.comicRepo.cached = ComicBookshelfData(
       items: [
         _item('已读最新'),
         _item('未读最新'),
         _item('远端已读', browse: 'new'),
-        _item('没有浏览记录', browse: null),
+        _item('首次见到未读完'),
       ],
       total: 4,
       cacheTime: DateTime.now(),
@@ -263,16 +269,20 @@ void main() {
     expect(find.text('未读最新'), findsOneWidget);
     expect(find.text('已读最新'), findsNothing);
     expect(find.text('远端已读'), findsNothing);
-    expect(find.text('没有浏览记录'), findsNothing);
+    expect(find.text('首次见到未读完'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('读过最新再回看不误标，清除记录恢复远端判定且不联网', (tester) async {
+  testWidgets('真有更新后读最新章或一键全部已看消标，清除本地历史不复活红标', (tester) async {
+    await tester.runAsync(
+      () => BookshelfUpdateStore.comics.markSeen('漫画', 'old'),
+    );
     final h = _Harness();
     h.manga.total = 1;
     h.manga.pages[0] = [_item('漫画')];
     await h.pump(tester);
     expect(find.byType(UpdateBadge), findsOneWidget);
+    expect(find.text('全部已看'), findsOneWidget);
 
     await _readChapter(tester, '漫画', 'new');
     expect(find.byType(UpdateBadge), findsNothing);
@@ -282,16 +292,28 @@ void main() {
     await settle(tester);
     expect(find.text('没有漫画更新'), findsOneWidget);
 
+    // 已看基准已推进到 new，清除本地阅读记录不会重新乱标更新。
     await tester.runAsync(() => ReadingHistory.removeProgress('漫画'));
     await settle(tester);
+    expect(find.byType(UpdateBadge), findsNothing);
+
+    // 刷新出更新的章节 newer 后再次出现更新标签，点「全部已看」可一键消标。
+    h.manga.pages[0] = [_item('漫画', latest: 'newer')];
+    await refresh(tester);
     expect(find.byType(UpdateBadge), findsOneWidget);
-    expect(find.text('漫画'), findsOneWidget);
-    expect(h.manga.calls, 1);
+    await tester.tap(find.text('全部已看'));
+    await settle(tester);
+    expect(find.byType(UpdateBadge), findsNothing);
+    expect(h.manga.calls, 2);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('分页也按本地已读纠正，真正新增最新章仍显示更新', (tester) async {
+  testWidgets('分页同样按基准比对，真正新增最新章时显示更新', (tester) async {
     await _readChapter(tester, '第二页', 'new');
+    await tester.runAsync(() async {
+      await BookshelfUpdateStore.comics.markSeen('第一页', 'old');
+      await BookshelfUpdateStore.comics.markSeen('第二页', 'old');
+    });
     final h = _Harness();
     h.manga.total = 2;
     h.manga.pages[0] = [_item('第一页')];

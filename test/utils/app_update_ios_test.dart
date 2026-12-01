@@ -92,7 +92,7 @@ void main() {
       'release.json',
     ]);
     final info = (await checkUpdate(tester))!;
-    expect(requests.single.uri.path, '/repos/caolib/kira/releases/latest');
+    expect(requests.single.uri.path, '/repos/makisekurse/kira/releases/latest');
     expect(info.isBetaChannel, isFalse);
     expect(info.isCurrentVersion, isFalse);
     expect(info.latestVersion, '1.7.8');
@@ -120,7 +120,7 @@ void main() {
       final info = (await checkUpdate(tester))!;
       expect(
         requests.single.uri.path,
-        '/repos/caolib/kira/releases/tags/ios-build',
+        '/repos/makisekurse/kira/releases/tags/ios-build',
       );
       expect(isBetaChannelSupported(), isTrue);
       expect(info.isBetaChannel, isTrue);
@@ -230,14 +230,13 @@ void main() {
     );
   }
 
-  testWidgets(
-    'Android beta continues using the CI tag',
-    (tester) async {
-      await UserManager().setUpdateChannel('beta');
-      response = _release('CI', ['kira-1.7.8+657-arm64-v8a.apk']);
-      await checkUpdate(tester);
-      expect(requests.single.uri.path, '/repos/caolib/kira/releases/tags/CI');
-    },
-    variant: const TargetPlatformVariant({TargetPlatform.android}),
-  );
+  testWidgets('Android beta continues using the CI tag', (tester) async {
+    await UserManager().setUpdateChannel('beta');
+    response = _release('CI', ['kira-1.7.8+657-arm64-v8a.apk']);
+    await checkUpdate(tester);
+    expect(
+      requests.single.uri.path,
+      '/repos/makisekurse/kira/releases/tags/CI',
+    );
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 }

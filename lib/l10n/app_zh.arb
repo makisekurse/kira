@@ -2887,6 +2887,33 @@
         "type": "String"
       }
     }
+  },
+  "markAllUpdatesSeen": "全部已看",
+  "offlineTransferTitle": "离线资源包导入/导出",
+  "offlineTransferProfileSubtitle": "跨设备互传离线原图与超分成果 (.kirapack)",
+  "readerChapterEndActionTitle": "章末接续方式",
+  "readerChapterEndActionInlineComments": "接上评论区",
+  "readerChapterEndActionNextChapter": "直接下一话",
+  "readerChapterEndActionEndPage": "章末过渡页",
+  "readerChapterEndActionDescInlineComments": "看完本章后在末尾直接展开本章评论区，看完可继续翻/滑进入下一话",
+  "readerChapterEndActionDescNextChapter": "跳过章末页与评论区，看完最后一页直接无缝进入下一话",
+  "readerChapterEndActionDescEndPage": "在每话末尾显示目录、评论与下一话操作过渡页",
+  "readerInlineCommentsTitle": "本章评论",
+  "readerInlineCommentsContinueNext": "继续翻页进入下一话",
+  "readerInlineCommentsScrollNext": "继续下滑进入下一话",
+  "readerInlineCommentsWrite": "写评论",
+  "readerInlineCommentsOpenFull": "完整评论",
+  "readerInlineCommentsExpandMore": "加载更多评论（已显示 {shown}/{total}）",
+  "@readerInlineCommentsExpandMore": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
   }
 }
+
 

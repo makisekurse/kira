@@ -252,7 +252,6 @@ void main() {
     final document = await BackupCodec().decode(uploads.single.bytes);
     expect(document.categories, contains(BackupCategory.readingHistory));
     expect(document.categories, isNot(contains(BackupCategory.account)));
-    expect(document.categories, isNot(contains(BackupCategory.aiConnection)));
     subject.dispose();
   });
 

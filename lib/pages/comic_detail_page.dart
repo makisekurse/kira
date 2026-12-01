@@ -17,6 +17,7 @@ import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
 import '../utils/bookmark_store.dart';
+import '../utils/bookshelf_update_store.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/download_manager.dart';
 import '../utils/kira_links.dart';
@@ -383,6 +384,12 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
         _loadingComic = false;
         _selectedGroup = selectedGroup;
       });
+      unawaited(
+        BookshelfUpdateStore.comics.markSeen(
+          comic.pathWord.isNotEmpty ? comic.pathWord : widget.pathWord,
+          comic.lastChapterId,
+        ),
+      );
 
       await _loadLocalHistory(group: selectedGroup);
       await _saveCache();

@@ -61,7 +61,7 @@ void main() {
   test('uses EdgeOne CDN as the default notice URL', () {
     expect(
       RemoteNoticeService.defaultNoticeUrl,
-      'https://cdn.caolib.qzz.io/kira/notices.json',
+      'https://raw.githubusercontent.com/makisekurse/kira/main/docs/notices.json',
     );
   });
 

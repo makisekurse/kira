@@ -20,6 +20,7 @@ import '../theme/app_icon_sizes.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_status_colors.dart';
 import '../utils/app_logger.dart';
+import '../utils/bookshelf_update_store.dart';
 import '../utils/network_error.dart';
 import '../utils/novel_reading_store.dart';
 import '../utils/screen_layout.dart';
@@ -63,7 +64,7 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
   final _scrollController = ScrollController();
   Timer? _cacheTimeTimer;
   List<NovelShelfEntry> _items = [];
-  Map<String, Set<String>> _readVolumes = {};
+  Set<String> _updatedPathWords = const <String>{};
   int _historyGeneration = 0;
   int _offset = 0;
   int _total = 0;
@@ -95,6 +96,7 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
     _user.addListener(_onAccountChanged);
     _repo.addListener(_onShelfInvalidated);
     NovelReadingStore.changes.addListener(_onReadingHistoryChanged);
+    BookshelfUpdateStore.novels.changes.addListener(_onReadingHistoryChanged);
     _cacheTimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -119,6 +121,9 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
     _user.removeListener(_onAccountChanged);
     _repo.removeListener(_onShelfInvalidated);
     NovelReadingStore.changes.removeListener(_onReadingHistoryChanged);
+    BookshelfUpdateStore.novels.changes.removeListener(
+      _onReadingHistoryChanged,
+    );
     super.dispose();
   }
 
@@ -147,9 +152,7 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
   }
 
   bool _hasUpdate(NovelShelfEntry entry) =>
-      entry.hasUpdate &&
-      !(_readVolumes[entry.book.pathWord]?.contains(entry.book.lastChapterId) ??
-          false);
+      _updatedPathWords.contains(entry.book.pathWord);
 
   Future<Map<String, Set<String>>> _readLocalVolumes(
     Iterable<NovelShelfEntry> items,
@@ -164,15 +167,45 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
     }
   }
 
+  Future<Set<String>> _resolveUpdatedPathWords(
+    Iterable<NovelShelfEntry> items,
+  ) async {
+    final volumes = await _readLocalVolumes(items);
+    return BookshelfUpdateStore.novels.reconcile(
+      items.map(
+        (entry) => BookshelfUpdateEntry(
+          pathWord: entry.book.pathWord,
+          lastChapterId: entry.book.lastChapterId,
+          lastBrowseId: entry.lastBrowseId,
+        ),
+      ),
+      localReadIds: volumes,
+    );
+  }
+
   void _onReadingHistoryChanged() {
     if (_items.isNotEmpty) unawaited(_reloadLocalVolumes());
   }
 
   Future<void> _reloadLocalVolumes() async {
     final generation = ++_historyGeneration;
-    final volumes = await _readLocalVolumes(_items);
+    final updated = await _resolveUpdatedPathWords(_items);
     if (!mounted || generation != _historyGeneration) return;
-    setState(() => _readVolumes = volumes);
+    setState(() => _updatedPathWords = updated);
+  }
+
+  Future<void> _markAllUpdatesSeen() async {
+    if (_items.isEmpty) return;
+    await BookshelfUpdateStore.novels.markAllSeen(
+      _items.map(
+        (entry) => BookshelfUpdateEntry(
+          pathWord: entry.book.pathWord,
+          lastChapterId: entry.book.lastChapterId,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _updatedPathWords = const <String>{});
   }
 
   void _ensureFresh() {
@@ -217,7 +250,7 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
   void _clearList() {
     ++_generation;
     _items = [];
-    _readVolumes = {};
+    _updatedPathWords = const <String>{};
     ++_historyGeneration;
     _offset = _total = 0;
     _cacheTime = null;
@@ -291,11 +324,11 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
         return;
       }
       final items = _unique(data.items);
-      final volumes = await _readLocalVolumes(items);
+      final updated = await _resolveUpdatedPathWords(items);
       if (!_isCurrent(generation, scope)) return;
       setState(() {
         _items = items;
-        _readVolumes = volumes;
+        _updatedPathWords = updated;
         ++_historyGeneration;
         _total = data.total;
         _offset = data.nextOffset;
@@ -371,11 +404,11 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
         return;
       }
       final items = _unique([..._items, ...page.list]);
-      final volumes = await _readLocalVolumes(items);
+      final updated = await _resolveUpdatedPathWords(items);
       if (!_isCurrent(generation, scope)) return;
       setState(() {
         _items = items;
-        _readVolumes = volumes;
+        _updatedPathWords = updated;
         ++_historyGeneration;
         _total = page.total;
         final next = page.offset + page.list.length;
@@ -464,6 +497,9 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
 
   Future<void> _openBook(NovelBook book, String? heroTagBase) async {
     final generation = _generation;
+    unawaited(
+      BookshelfUpdateStore.novels.markSeen(book.pathWord, book.lastChapterId),
+    );
     await context.pushNamed(
       AppRoutes.novelDetail,
       pathParameters: {'pathWord': book.pathWord},
@@ -617,30 +653,56 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(hp, AppSpacing.xs, hp, AppSpacing.sm),
-      child: Row(
-        children: [
-          FilterChip(
-            label: Text(l10n.hasUpdate),
-            selected: _showUpdateOnly,
-            onSelected: _setShowUpdateOnly,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              _cacheTimeLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilterChip(
+                      label: Text(l10n.hasUpdate),
+                      selected: _showUpdateOnly,
+                      onSelected: _setShowUpdateOnly,
+                    ),
+                    if (_items.any(_hasUpdate)) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      ActionChip(
+                        key: const ValueKey('novel-bookshelf-mark-all-seen'),
+                        avatar: const Icon(Icons.done_all, size: 16),
+                        label: Text(l10n.markAllUpdatesSeen),
+                        onPressed: _markAllUpdatesSeen,
+                      ),
+                    ],
+                    if (_cacheTimeLabel.isNotEmpty) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 140),
+                        child: Text(
+                          _cacheTimeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                ActionChip(
+                  avatar: const Icon(Icons.sort, size: AppIconSize.md),
+                  label: Text(_orderingLabel(l10n)),
+                  onPressed: () => _showOrderingSheet(context),
+                ),
+              ],
             ),
           ),
-          ActionChip(
-            avatar: const Icon(Icons.sort, size: AppIconSize.md),
-            label: Text(_orderingLabel(l10n)),
-            onPressed: () => _showOrderingSheet(context),
-          ),
-        ],
+        ),
       ),
     );
   }

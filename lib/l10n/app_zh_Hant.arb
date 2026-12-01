@@ -2856,6 +2856,33 @@
         "type": "String"
       }
     }
+  },
+  "markAllUpdatesSeen": "全部已看",
+  "offlineTransferTitle": "離線資源包匯入/匯出",
+  "offlineTransferProfileSubtitle": "跨裝置互傳離線原圖與超分成果 (.kirapack)",
+  "readerChapterEndActionTitle": "章末接續方式",
+  "readerChapterEndActionInlineComments": "接上評論區",
+  "readerChapterEndActionNextChapter": "直接下一話",
+  "readerChapterEndActionEndPage": "章末過渡頁",
+  "readerChapterEndActionDescInlineComments": "看完本章後在末尾直接展開本章評論區，看完可繼續翻/滑進入下一話",
+  "readerChapterEndActionDescNextChapter": "跳過章末頁與評論區，看完最後一頁直接無縫進入下一話",
+  "readerChapterEndActionDescEndPage": "在每話末尾顯示目錄、評論與下一話操作過渡頁",
+  "readerInlineCommentsTitle": "本章評論",
+  "readerInlineCommentsContinueNext": "繼續翻頁進入下一話",
+  "readerInlineCommentsScrollNext": "繼續下滑進入下一話",
+  "readerInlineCommentsWrite": "寫評論",
+  "readerInlineCommentsOpenFull": "完整評論",
+  "readerInlineCommentsExpandMore": "載入更多評論（已顯示 {shown}/{total}）",
+  "@readerInlineCommentsExpandMore": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
   }
 }
+
 

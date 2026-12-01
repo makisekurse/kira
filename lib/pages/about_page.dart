@@ -19,7 +19,6 @@ import '../utils/app_logger.dart';
 import '../utils/app_platform.dart';
 import '../utils/app_update.dart';
 import '../utils/device_environment.dart';
-import '../utils/kira_links.dart';
 import '../utils/screen_layout.dart';
 import '../utils/toast.dart';
 import '../widgets/github_markdown.dart';
@@ -43,7 +42,9 @@ class AboutPage extends StatefulWidget {
 class _AboutPageState extends State<AboutPage> {
   final _user = UserManager();
 
-  static const _repoUrl = 'https://github.com/caolib/kira';
+  static const _repoUrl = 'https://github.com/makisekurse/kira';
+  static const _releasesUrl = 'https://github.com/makisekurse/kira/releases';
+  static const _issuesUrl = 'https://github.com/makisekurse/kira/issues';
 
   @override
   void initState() {
@@ -177,15 +178,12 @@ class _AboutPageState extends State<AboutPage> {
                         SettingActionTile(
                           icon: const Icon(Icons.language),
                           label: l10n.aboutWebsiteLabel,
-                          onTap: () =>
-                              _openExternalLink('https://${KiraLinks.webHost}'),
+                          onTap: () => _openExternalLink(_releasesUrl),
                         ),
                         SettingActionTile(
                           icon: const Icon(Icons.feedback_outlined),
                           label: l10n.aboutFeedbackLabel,
-                          onTap: () => _openExternalLink(
-                            'https://github.com/caolib/kira/issues/new/choose',
-                          ),
+                          onTap: () => _openExternalLink(_issuesUrl),
                         ),
                         SettingActionTile(
                           icon: const Icon(Icons.bug_report_outlined),

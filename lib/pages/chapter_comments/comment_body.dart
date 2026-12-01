@@ -104,8 +104,6 @@ extension _ChapterCommentBody on _ChapterCommentsSheetState {
     }
 
     final entries = _groupedEntries;
-    final hasSummary = _hasSummaryPanel;
-    final summaryOffset = hasSummary ? 1 : 0;
     final footer = _buildLoadMoreFooter(l10n);
 
     if (!_useCompactLayout) {
@@ -115,18 +113,14 @@ extension _ChapterCommentBody on _ChapterCommentsSheetState {
           controller: scrollController,
           physics: CommentScrollBehavior.alwaysDraggablePhysics,
           padding: EdgeInsets.fromLTRB(16, 12, 16, _commentListBottomPadding),
-          itemCount: summaryOffset + entries.length + (footer != null ? 1 : 0),
+          itemCount: entries.length + (footer != null ? 1 : 0),
           separatorBuilder: (_, index) => const SizedBox(height: 10),
           itemBuilder: (_, index) {
-            if (hasSummary && index == 0) {
-              return _buildSummaryPanel(cs, tt);
-            }
-            final dataIndex = index - summaryOffset;
-            if (footer != null && dataIndex == entries.length) {
+            if (footer != null && index == entries.length) {
               return footer;
             }
 
-            final entry = entries[dataIndex];
+            final entry = entries[index];
             return _CommentCard(
               entry: entry,
               relativeTime: TimeFormat.relativeOf(
@@ -136,7 +130,6 @@ extension _ChapterCommentBody on _ChapterCommentsSheetState {
               showAvatar: _showUserAvatar,
               showUserName: _showUserName,
               showCommentTime: _showCommentTime,
-              spoilerIds: _aiSettings.spoilerAnalysis ? _spoilerIds : const {},
               onLongPress: (entry, position) =>
                   _showCommentActionMenu(entry, position),
               onTapMerged: (entry) => _showMergedCommentUsersDialog(entry),
@@ -160,19 +153,15 @@ extension _ChapterCommentBody on _ChapterCommentsSheetState {
             controller: scrollController,
             physics: CommentScrollBehavior.alwaysDraggablePhysics,
             padding: EdgeInsets.fromLTRB(16, 12, 16, _commentListBottomPadding),
-            itemCount: summaryOffset + rows.length + (footer != null ? 1 : 0),
+            itemCount: rows.length + (footer != null ? 1 : 0),
             separatorBuilder: (_, index) =>
                 const SizedBox(height: AppSpacing.sm),
             itemBuilder: (_, index) {
-              if (hasSummary && index == 0) {
-                return _buildSummaryPanel(cs, tt);
-              }
-              final dataIndex = index - summaryOffset;
-              if (footer != null && dataIndex == rows.length) {
+              if (footer != null && index == rows.length) {
                 return footer;
               }
 
-              final row = rows[dataIndex];
+              final row = rows[index];
               return IntrinsicHeight(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -190,9 +179,6 @@ extension _ChapterCommentBody on _ChapterCommentsSheetState {
                           showAvatar: _showUserAvatar,
                           showUserName: _showUserName,
                           showCommentTime: _showCommentTime,
-                          spoilerIds: _aiSettings.spoilerAnalysis
-                              ? _spoilerIds
-                              : const {},
                           onLongPress: (entry, position) =>
                               _showCommentActionMenu(entry, position),
                           onTapMerged: (entry) =>

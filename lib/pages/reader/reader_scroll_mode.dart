@@ -173,9 +173,11 @@ extension _ReaderScrollMode on _ReaderPageState {
     return false;
   }
 
-  /// 纵向滚动：末话提示顶边到屏幕约 1/4 处时返回目录；横向需主动点击目录。
+  /// 纵向滚动：末话提示顶边到屏幕约 1/4 处时返回目录；横向或章末内嵌评论区需主动点击目录。
   bool _shouldScrollToCatalog() {
     if (_isHorizontalScrollMode ||
+        _user.reader.chapterEndAction ==
+            ReaderChapterEndAction.inlineComments ||
         _scrollTailIndex < 0 ||
         _loading ||
         _autoAdvancingChapter) {
@@ -412,12 +414,12 @@ extension _ReaderScrollMode on _ReaderPageState {
                     );
                   case ChainScrollItemKind.chapterDivider:
                     final chapter = item.chapter!;
-                    return _ChapterDivider(
-                      commentCount: _commentCountFor(chapter),
-                      isHorizontalScroll: _isHorizontalScrollMode,
-                      tailExtent: _scrollModeTailExtent(context),
-                      onCatalog: _exitToCatalog,
-                      onComments: () => _showChapterComments(chapter: chapter),
+                    return _buildScrollChapterEndWidget(
+                      context,
+                      chapter: chapter,
+                      viewportSize: viewportSize,
+                      hasNext: true,
+                      isTail: false,
                     );
                   case ChainScrollItemKind.image:
                     final image = _buildReaderImageGesture(
@@ -451,39 +453,24 @@ extension _ReaderScrollMode on _ReaderPageState {
                     }
                     return image;
                   case ChainScrollItemKind.tail:
-                    final tailHasNext = _continuousReading
-                        ? _chain.last.next != null
-                        : _detail?.next != null;
-                    return _NextChapterTail(
+                    final chapter = _continuousReading ? _chain.last : _detail!;
+                    final tailHasNext = chapter.next != null;
+                    return _buildScrollChapterEndWidget(
+                      context,
+                      chapter: chapter,
+                      viewportSize: viewportSize,
                       hasNext: tailHasNext,
-                      isHorizontalScroll: _isHorizontalScrollMode,
-                      tailExtent: _scrollModeTailExtent(context),
-                      commentCount: _continuousReading
-                          ? _commentCountFor(_chain.last)
-                          : _commentCount,
-                      onCatalog: _exitToCatalog,
-                      onComments: _continuousReading
-                          ? () => _showChapterComments(chapter: _chain.last)
-                          : _showChapterComments,
-                      onNextChapter: tailHasNext
-                          ? () => _goChapter(
-                              _continuousReading
-                                  ? _chain.last.next!
-                                  : _detail!.next!,
-                            )
-                          : null,
+                      isTail: true,
                     );
                   case ChainScrollItemKind.loadMore:
-                    // 「加载下一话」位置与章间分隔条渲染完全一致（仅按钮行，
-                    // 不显示"继续滚动"提示），追加下一话完成替换时无视觉变化，
-                    // 避免条内按钮跳位。
-                    return _ChapterDivider(
-                      commentCount: _commentCountFor(_chain.last),
-                      isHorizontalScroll: _isHorizontalScrollMode,
-                      tailExtent: _scrollModeTailExtent(context),
-                      onCatalog: _exitToCatalog,
-                      onComments: () =>
-                          _showChapterComments(chapter: _chain.last),
+                    // 「加载下一话」位置与章间分隔条渲染完全一致，追加下一话
+                    // 完成替换时无视觉变化，避免条内按钮或评论区跳位。
+                    return _buildScrollChapterEndWidget(
+                      context,
+                      chapter: _chain.last,
+                      viewportSize: viewportSize,
+                      hasNext: true,
+                      isTail: false,
                     );
                 }
               },
@@ -495,6 +482,83 @@ extension _ReaderScrollMode on _ReaderPageState {
     return _buildLongPressZoomSurface(
       scrollViewport,
       active: !_qualityPanelOpen,
+    );
+  }
+
+  Widget _buildScrollChapterEndWidget(
+    BuildContext context, {
+    required ChapterDetail chapter,
+    required Size viewportSize,
+    required bool hasNext,
+    required bool isTail,
+  }) {
+    final action = _user.reader.chapterEndAction;
+    if (action == ReaderChapterEndAction.inlineComments) {
+      final useCached = _hasCommentCacheFor(chapter.uuid);
+      final inline = ReaderInlineCommentsView(
+        key: ValueKey('reader-scroll-comments-${chapter.uuid}'),
+        chapterUuid: chapter.uuid,
+        chapterName: chapter.name,
+        hasNext: hasNext,
+        isDownloaded: chapter.isDownloaded,
+        isVerticalScrollEmbedded: !_isHorizontalScrollMode,
+        initialComments: chapter.isDownloaded
+            ? chapter.comments
+            : (useCached ? _cachedCommentsFor(chapter.uuid) : null),
+        initialTotal: chapter.isDownloaded
+            ? chapter.commentTotal
+            : (useCached ? _cachedCommentTotalFor(chapter.uuid) : null),
+        onCommentsUpdated: chapter.isDownloaded
+            ? null
+            : (comments, total) => _updateCommentCache(
+                chapter.uuid,
+                comments,
+                total,
+                replaceFirstPage: true,
+              ),
+        onCatalog: _exitToCatalog,
+        onOpenFullSheet: () => _showChapterComments(chapter: chapter),
+        onNextChapter: hasNext && chapter.next != null
+            ? () => _goChapter(chapter.next)
+            : null,
+      );
+      if (_isHorizontalScrollMode) {
+        return SizedBox(
+          width: viewportSize.width.clamp(280.0, 420.0),
+          height: viewportSize.height,
+          child: inline,
+        );
+      }
+      return inline;
+    }
+
+    if (action == ReaderChapterEndAction.nextChapter && !isTail) {
+      return _MinimalChapterBreak(
+        chapterName: chapter.name,
+        isHorizontalScroll: _isHorizontalScrollMode,
+      );
+    }
+
+    if (isTail) {
+      return _NextChapterTail(
+        hasNext: hasNext,
+        isHorizontalScroll: _isHorizontalScrollMode,
+        tailExtent: _scrollModeTailExtent(context),
+        commentCount: _commentCountFor(chapter),
+        onCatalog: _exitToCatalog,
+        onComments: () => _showChapterComments(chapter: chapter),
+        onNextChapter: hasNext && chapter.next != null
+            ? () => _goChapter(chapter.next)
+            : null,
+      );
+    }
+
+    return _ChapterDivider(
+      commentCount: _commentCountFor(chapter),
+      isHorizontalScroll: _isHorizontalScrollMode,
+      tailExtent: _scrollModeTailExtent(context),
+      onCatalog: _exitToCatalog,
+      onComments: () => _showChapterComments(chapter: chapter),
     );
   }
 

@@ -30,7 +30,8 @@ class RemoteNoticeService {
        _preferences = preferences ?? AppStorage.preferences,
        _now = now ?? DateTime.now;
 
-  static const defaultNoticeUrl = 'https://cdn.caolib.qzz.io/kira/notices.json';
+  static const defaultNoticeUrl =
+      'https://raw.githubusercontent.com/makisekurse/kira/main/docs/notices.json';
   static const _seenKeysKey = 'remote_notice_seen_keys_v2';
   static const _syncStateKey = 'remote_notice_sync_state_v1';
   static const _startupCheckInterval = Duration(hours: 6);

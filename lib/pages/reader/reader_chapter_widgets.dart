@@ -50,6 +50,61 @@ class _ChapterDividerActions extends StatelessWidget {
 /// 追加下一话完成替换时内容不变，不会产生跳动。
 const double _chapterBridgeStripHeight = 80;
 
+/// 直接进入下一话模式下，滚动阅读两话之间的轻量章节分割条。
+class _MinimalChapterBreak extends StatelessWidget {
+  final String chapterName;
+  final bool isHorizontalScroll;
+
+  const _MinimalChapterBreak({
+    required this.chapterName,
+    required this.isHorizontalScroll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (isHorizontalScroll) {
+      return Container(
+        width: 28,
+        color: ReaderChrome.surface,
+        alignment: Alignment.center,
+        child: Container(
+          width: 1,
+          height: 64,
+          color: ReaderChrome.actionBorder,
+        ),
+      );
+    }
+    return Container(
+      height: 36,
+      color: ReaderChrome.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      alignment: Alignment.center,
+      child: Row(
+        children: [
+          Expanded(child: Divider(height: 1, color: ReaderChrome.actionBorder)),
+          if (chapterName.trim().isNotEmpty) ...[
+            const SizedBox(width: 10),
+            Flexible(
+              flex: 0,
+              child: Text(
+                chapterName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: ReaderChrome.onSurfaceSubtle,
+                  fontSize: 11,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(child: Divider(height: 1, color: ReaderChrome.actionBorder)),
+        ],
+      ),
+    );
+  }
+}
+
 /// Divider shown between chained chapters in continuous scroll mode.
 class _ChapterDivider extends StatelessWidget {
   final int commentCount;

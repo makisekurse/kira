@@ -8374,6 +8374,102 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已删除 AI 模型「{name}」'**
   String cacheSingleSrModelDeletedToast(String name);
+
+  /// No description provided for @markAllUpdatesSeen.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部已看'**
+  String get markAllUpdatesSeen;
+
+  /// No description provided for @offlineTransferTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线资源包导入/导出'**
+  String get offlineTransferTitle;
+
+  /// No description provided for @offlineTransferProfileSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'跨设备互传离线原图与超分成果 (.kirapack)'**
+  String get offlineTransferProfileSubtitle;
+
+  /// No description provided for @readerChapterEndActionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'章末接续方式'**
+  String get readerChapterEndActionTitle;
+
+  /// No description provided for @readerChapterEndActionInlineComments.
+  ///
+  /// In zh, this message translates to:
+  /// **'接上评论区'**
+  String get readerChapterEndActionInlineComments;
+
+  /// No description provided for @readerChapterEndActionNextChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'直接下一话'**
+  String get readerChapterEndActionNextChapter;
+
+  /// No description provided for @readerChapterEndActionEndPage.
+  ///
+  /// In zh, this message translates to:
+  /// **'章末过渡页'**
+  String get readerChapterEndActionEndPage;
+
+  /// No description provided for @readerChapterEndActionDescInlineComments.
+  ///
+  /// In zh, this message translates to:
+  /// **'看完本章后在末尾直接展开本章评论区，看完可继续翻/滑进入下一话'**
+  String get readerChapterEndActionDescInlineComments;
+
+  /// No description provided for @readerChapterEndActionDescNextChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过章末页与评论区，看完最后一页直接无缝进入下一话'**
+  String get readerChapterEndActionDescNextChapter;
+
+  /// No description provided for @readerChapterEndActionDescEndPage.
+  ///
+  /// In zh, this message translates to:
+  /// **'在每话末尾显示目录、评论与下一话操作过渡页'**
+  String get readerChapterEndActionDescEndPage;
+
+  /// No description provided for @readerInlineCommentsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本章评论'**
+  String get readerInlineCommentsTitle;
+
+  /// No description provided for @readerInlineCommentsContinueNext.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续翻页进入下一话'**
+  String get readerInlineCommentsContinueNext;
+
+  /// No description provided for @readerInlineCommentsScrollNext.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续下滑进入下一话'**
+  String get readerInlineCommentsScrollNext;
+
+  /// No description provided for @readerInlineCommentsWrite.
+  ///
+  /// In zh, this message translates to:
+  /// **'写评论'**
+  String get readerInlineCommentsWrite;
+
+  /// No description provided for @readerInlineCommentsOpenFull.
+  ///
+  /// In zh, this message translates to:
+  /// **'完整评论'**
+  String get readerInlineCommentsOpenFull;
+
+  /// No description provided for @readerInlineCommentsExpandMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'加载更多评论（已显示 {shown}/{total}）'**
+  String readerInlineCommentsExpandMore(int shown, int total);
 }
 
 class _AppLocalizationsDelegate

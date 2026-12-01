@@ -1,4 +1,3 @@
-import '../api/ai_api.dart';
 import '../api/api_client.dart';
 import '../models/comment_settings.dart';
 import '../models/network_settings.dart';
@@ -36,7 +35,6 @@ class Services {
   static CommentSettings get comment => resolve<CommentSettings>();
   static ThemeSettings get theme => resolve<ThemeSettings>();
   static NetworkSettings get network => resolve<NetworkSettings>();
-  static AiSettings get ai => resolve<AiSettings>();
   static DownloadManager get downloadManager => resolve<DownloadManager>();
 
   // ── Core resolve / register ────────────────────────────────────────
@@ -83,7 +81,6 @@ class Services {
     if (T == CommentSettings) return CommentSettings() as T;
     if (T == ThemeSettings) return ThemeSettings() as T;
     if (T == NetworkSettings) return NetworkSettings() as T;
-    if (T == AiSettings) return AiSettings() as T;
     if (T == DownloadManager) return DownloadManager() as T;
     throw StateError('No default factory registered for $T');
   }

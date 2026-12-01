@@ -19,6 +19,7 @@ import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/app_logger.dart';
+import '../utils/bookshelf_update_store.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/download_manager.dart';
 import '../utils/time_format.dart';
@@ -295,6 +296,14 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
           .loadDetail(widget.pathWord, refresh: refresh);
       if (!mounted || generation != _detailGeneration) return;
       setState(() => _detail = detail);
+      unawaited(
+        BookshelfUpdateStore.novels.markSeen(
+          detail.book.pathWord.isNotEmpty
+              ? detail.book.pathWord
+              : widget.pathWord,
+          detail.book.lastChapterId,
+        ),
+      );
     } catch (e, stack) {
       _log(e, stack, 'load');
       if (mounted && generation == _detailGeneration) {

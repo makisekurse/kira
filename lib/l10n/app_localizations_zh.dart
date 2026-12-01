@@ -4581,6 +4581,58 @@ class AppLocalizationsZh extends AppLocalizations {
   String cacheSingleSrModelDeletedToast(String name) {
     return '已删除 AI 模型「$name」';
   }
+
+  @override
+  String get markAllUpdatesSeen => '全部已看';
+
+  @override
+  String get offlineTransferTitle => '离线资源包导入/导出';
+
+  @override
+  String get offlineTransferProfileSubtitle => '跨设备互传离线原图与超分成果 (.kirapack)';
+
+  @override
+  String get readerChapterEndActionTitle => '章末接续方式';
+
+  @override
+  String get readerChapterEndActionInlineComments => '接上评论区';
+
+  @override
+  String get readerChapterEndActionNextChapter => '直接下一话';
+
+  @override
+  String get readerChapterEndActionEndPage => '章末过渡页';
+
+  @override
+  String get readerChapterEndActionDescInlineComments =>
+      '看完本章后在末尾直接展开本章评论区，看完可继续翻/滑进入下一话';
+
+  @override
+  String get readerChapterEndActionDescNextChapter =>
+      '跳过章末页与评论区，看完最后一页直接无缝进入下一话';
+
+  @override
+  String get readerChapterEndActionDescEndPage => '在每话末尾显示目录、评论与下一话操作过渡页';
+
+  @override
+  String get readerInlineCommentsTitle => '本章评论';
+
+  @override
+  String get readerInlineCommentsContinueNext => '继续翻页进入下一话';
+
+  @override
+  String get readerInlineCommentsScrollNext => '继续下滑进入下一话';
+
+  @override
+  String get readerInlineCommentsWrite => '写评论';
+
+  @override
+  String get readerInlineCommentsOpenFull => '完整评论';
+
+  @override
+  String readerInlineCommentsExpandMore(int shown, int total) {
+    return '加载更多评论（已显示 $shown/$total）';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9159,5 +9211,57 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String cacheSingleSrModelDeletedToast(String name) {
     return '已刪除 AI 模型「$name」';
+  }
+
+  @override
+  String get markAllUpdatesSeen => '全部已看';
+
+  @override
+  String get offlineTransferTitle => '離線資源包匯入/匯出';
+
+  @override
+  String get offlineTransferProfileSubtitle => '跨裝置互傳離線原圖與超分成果 (.kirapack)';
+
+  @override
+  String get readerChapterEndActionTitle => '章末接續方式';
+
+  @override
+  String get readerChapterEndActionInlineComments => '接上評論區';
+
+  @override
+  String get readerChapterEndActionNextChapter => '直接下一話';
+
+  @override
+  String get readerChapterEndActionEndPage => '章末過渡頁';
+
+  @override
+  String get readerChapterEndActionDescInlineComments =>
+      '看完本章後在末尾直接展開本章評論區，看完可繼續翻/滑進入下一話';
+
+  @override
+  String get readerChapterEndActionDescNextChapter =>
+      '跳過章末頁與評論區，看完最後一頁直接無縫進入下一話';
+
+  @override
+  String get readerChapterEndActionDescEndPage => '在每話末尾顯示目錄、評論與下一話操作過渡頁';
+
+  @override
+  String get readerInlineCommentsTitle => '本章評論';
+
+  @override
+  String get readerInlineCommentsContinueNext => '繼續翻頁進入下一話';
+
+  @override
+  String get readerInlineCommentsScrollNext => '繼續下滑進入下一話';
+
+  @override
+  String get readerInlineCommentsWrite => '寫評論';
+
+  @override
+  String get readerInlineCommentsOpenFull => '完整評論';
+
+  @override
+  String readerInlineCommentsExpandMore(int shown, int total) {
+    return '載入更多評論（已顯示 $shown/$total）';
   }
 }

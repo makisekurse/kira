@@ -16,6 +16,8 @@ extension _ReaderPageMode on _ReaderPageState {
       chain: _chain,
       spreads: _spreads,
       pages: _spreadPages,
+      includeChapterEndPages:
+          _user.reader.chapterEndAction != ReaderChapterEndAction.nextChapter,
     );
   }
 
@@ -288,6 +290,13 @@ extension _ReaderPageMode on _ReaderPageState {
   void _handlePageModeTapAt(Offset globalPosition) {
     if (_qualityPanelOpen) return;
     if (_flingBrakeGuard.consumeTap()) return;
+    // 在章末内嵌评论页上不响应边缘点击翻页，避免阅读/操作评论时误翻走；
+    // 用户可通过横向滑动翻进下一话或点击页内按钮，点中间仍可呼出工具栏。
+    if (_activeChapterEndUuid != null &&
+        _user.reader.chapterEndAction ==
+            ReaderChapterEndAction.inlineComments) {
+      return;
+    }
     if (_isVerticalPageMode) {
       final screenHeight = MediaQuery.of(context).size.height;
       final y = globalPosition.dy;
@@ -581,6 +590,38 @@ extension _ReaderPageMode on _ReaderPageState {
                 :final chapterUuid,
               ):
                 final chapter = _chain[chapterIndex];
+                if (_user.reader.chapterEndAction ==
+                    ReaderChapterEndAction.inlineComments) {
+                  final useCached = _hasCommentCacheFor(chapter.uuid);
+                  return ReaderInlineCommentsView(
+                    key: ValueKey('reader-page-comments-$chapterUuid'),
+                    chapterUuid: chapter.uuid,
+                    chapterName: chapter.name,
+                    hasNext: chapter.next != null,
+                    isDownloaded: chapter.isDownloaded,
+                    isVerticalScrollEmbedded: false,
+                    initialComments: chapter.isDownloaded
+                        ? chapter.comments
+                        : (useCached ? _cachedCommentsFor(chapter.uuid) : null),
+                    initialTotal: chapter.isDownloaded
+                        ? chapter.commentTotal
+                        : (useCached
+                              ? _cachedCommentTotalFor(chapter.uuid)
+                              : null),
+                    onCommentsUpdated: chapter.isDownloaded
+                        ? null
+                        : (comments, total) => _updateCommentCache(
+                            chapter.uuid,
+                            comments,
+                            total,
+                            replaceFirstPage: true,
+                          ),
+                    onCatalog: _exitToCatalog,
+                    onOpenFullSheet: () =>
+                        _showChapterComments(chapter: chapter),
+                    onNextChapter: chapter.next != null ? _nextPage : null,
+                  );
+                }
                 return _PageModeChapterEndPage(
                   key: ValueKey('reader-page-end-$chapterUuid'),
                   chapterName: chapter.name,

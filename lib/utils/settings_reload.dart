@@ -4,12 +4,12 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:system_fonts/system_fonts.dart';
 
-import '../api/ai_api.dart';
 import '../backup/backup_category.dart';
 import '../backup/backup_error.dart';
 import '../models/user_manager.dart';
 import 'app_logger.dart';
 import 'bookmark_store.dart';
+import 'bookshelf_update_store.dart';
 import 'download_manager.dart';
 import 'font_manager.dart';
 import 'novel_bookmark_store.dart';
@@ -46,13 +46,6 @@ Future<void> reloadRuntimeSettings({
       strict: strict,
     );
   }
-  if (settings || includes(BackupCategory.aiConnection)) {
-    await _reloadStep(
-      'ai_settings',
-      () => AiSettings().reloadFromPrefs(persistMigrations: categories == null),
-      strict: strict,
-    );
-  }
   if (settings) {
     await _reloadStep(
       'app_logger',
@@ -64,6 +57,10 @@ Future<void> reloadRuntimeSettings({
       () async => FontManager().reloadFromPrefs(),
       strict: strict,
     );
+  }
+  if (includes(BackupCategory.readingHistory)) {
+    BookshelfUpdateStore.comics.notifyRestored();
+    BookshelfUpdateStore.novels.notifyRestored();
   }
   if (includes(BackupCategory.readingStatistics)) {
     await _reloadStep(

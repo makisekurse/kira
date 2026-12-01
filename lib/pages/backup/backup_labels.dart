@@ -13,7 +13,6 @@ String backupCategoryLabel(BackupCategory category, AppLocalizations l10n) =>
       BackupCategory.readingStatistics => l10n.backupCategoryStatistics,
       BackupCategory.bookmarks => l10n.backupCategoryBookmarks,
       BackupCategory.account => l10n.backupCategoryAccount,
-      BackupCategory.aiConnection => l10n.backupCategoryAiConnection,
     };
 
 String backupIntervalUnitLabel(

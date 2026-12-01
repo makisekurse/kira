@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kira/api/ai_api.dart';
 import 'package:kira/models/user_manager.dart';
 import 'package:kira/utils/app_logger.dart';
 import 'package:kira/utils/download_manager.dart';
@@ -17,7 +16,7 @@ import '../test_helpers.dart';
 
 /// 回归测试:导入备份后,内存单例必须跟上 prefs。
 ///
-/// 修复前,`DownloadManager` / `AiSettings` / `AppLogger` / `ReadingStats` /
+/// 修复前,`DownloadManager` / `AppLogger` / `ReadingStats` /
 /// `FontManager` 都用一次性守卫只在进程内加载一次,导入后内存里仍是旧值,
 /// 表现为“导入成功但设置不生效、要重启才恢复”。
 ///
@@ -39,7 +38,6 @@ void main() {
         });
     SharedPreferences.setMockInitialValues({
       'download_image_concurrency': 8,
-      'zhipu_model': 'old-model',
       'app_logging_enabled': false,
     });
     ReadingStats.reloadFromPrefs();
@@ -90,18 +88,6 @@ void main() {
 
     expect(manager.imageDownloadConcurrency, 20);
     expect(manager.downloadCommentsEnabled, isFalse);
-  });
-
-  test('import applies AI settings to the singleton', () async {
-    final ai = AiSettings();
-    await ai.load();
-    expect(ai.model, 'old-model');
-
-    await importAndReload({
-      'zhipu_model': {'type': 'string', 'value': 'new-model'},
-    });
-
-    expect(ai.model, 'new-model');
   });
 
   test('import applies logger settings to the singleton', () async {

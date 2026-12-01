@@ -143,6 +143,7 @@ void main() {
       await user.setReaderMode(1);
       await user.setReaderScrollDirection(0); // LTR horizontal page mode
       await user.reader.setPageLayout(ReaderPageLayout.single);
+      await user.reader.setChapterEndAction(ReaderChapterEndAction.endPage);
 
       await tester.pumpWidget(
         wrapWithApp(

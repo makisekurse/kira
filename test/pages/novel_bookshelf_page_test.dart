@@ -15,6 +15,7 @@ import 'package:kira/providers/novel_providers.dart';
 import 'package:kira/repositories/novel_bookshelf_repository.dart';
 import 'package:kira/routing/app_router.dart';
 import 'package:kira/utils/app_storage.dart';
+import 'package:kira/utils/bookshelf_update_store.dart';
 import 'package:kira/utils/novel_reading_store.dart';
 import 'package:kira/widgets/app_sheet.dart';
 import 'package:kira/widgets/comic_card_skeleton.dart';
@@ -238,14 +239,20 @@ void main() {
   });
   tearDown(teardownSecureCredentialStoreForTest);
 
-  testWidgets('本地已读最新卷后回看，缓存书架与筛选都不误标', (tester) async {
+  testWidgets('首次同步静默建基准不误标，仅相对基准真正新增最新卷时才显示更新', (tester) async {
     await _readVolume(tester, '读过最新', 'new');
     await _readVolume(tester, '读过最新', 'old');
+    await tester.runAsync(() async {
+      await BookshelfUpdateStore.novels.markSeen('读过最新', 'old');
+      await BookshelfUpdateStore.novels.markSeen('未读最新', 'old');
+      await BookshelfUpdateStore.novels.markSeen('远端已读', 'old');
+    });
     final h = _Harness();
     h.api.respond = (_, _, _) async => _page([
       _entry('读过最新', updated: true),
       _entry('未读最新', updated: true),
       _entry('远端已读'),
+      _entry('首次见到未读完', updated: true),
     ]);
     await _complete(tester, h.repo.load());
     await h.pump(tester);
@@ -258,10 +265,14 @@ void main() {
     expect(find.text('未读最新'), findsOneWidget);
     expect(find.text('读过最新'), findsNothing);
     expect(find.text('远端已读'), findsNothing);
+    expect(find.text('首次见到未读完'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('本地进度变更和清除直接刷新徽标，不额外请求书架', (tester) async {
+  testWidgets('本地进度推进和一键全部已看刷新徽标，清除历史不复活红标', (tester) async {
+    await tester.runAsync(
+      () => BookshelfUpdateStore.novels.markSeen('小说', 'old'),
+    );
     final h = _Harness();
     h.api.respond = (_, _, _) async => _page([_entry('小说', updated: true)]);
     await h.pump(tester);
@@ -279,7 +290,7 @@ void main() {
 
     await tester.runAsync(() => NovelReadingStore().removeProgress('小说'));
     await _settle(tester);
-    expect(find.byType(UpdateBadge), findsOneWidget);
+    expect(find.byType(UpdateBadge), findsNothing);
     expect(h.api.calls.length, 1);
     expect(tester.takeException(), isNull);
   });
@@ -312,8 +323,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('分页使用本地已读，新最新卷仍由远端标记更新', (tester) async {
+  testWidgets('分页按基准比对，真正新增最新卷时显示更新', (tester) async {
     await _readVolume(tester, '第二页', 'new');
+    await tester.runAsync(() async {
+      await BookshelfUpdateStore.novels.markSeen('第一页', 'old');
+      await BookshelfUpdateStore.novels.markSeen('第二页', 'old');
+    });
     final h = _Harness();
     h.api.respond = (_, _, offset) async => _page(
       [_entry(offset == 0 ? '第一页' : '第二页', updated: true)],
@@ -644,6 +659,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(
+      () => BookshelfUpdateStore.novels.markSeen('已更新', 'old'),
+    );
     final h = _Harness();
     h.api.respond = (_, _, _) async => _page([_entry('已更新', updated: true)]);
     await h.pump(tester, textScale: 1.5, dark: true);

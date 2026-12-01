@@ -295,6 +295,63 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
+              SettingsSection(
+                key: const ValueKey('reader-chapter-end-action-card'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      l10n.readerChapterEndActionTitle,
+                      style: tt.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    SegmentedButton<ReaderChapterEndAction>(
+                      key: const ValueKey('reader-chapter-end-action-segment'),
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: ReaderChapterEndAction.inlineComments,
+                          label: Text(
+                            l10n.readerChapterEndActionInlineComments,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: ReaderChapterEndAction.nextChapter,
+                          label: Text(l10n.readerChapterEndActionNextChapter),
+                        ),
+                        ButtonSegment(
+                          value: ReaderChapterEndAction.endPage,
+                          label: Text(l10n.readerChapterEndActionEndPage),
+                        ),
+                      ],
+                      selected: {_user.reader.chapterEndAction},
+                      onSelectionChanged: (v) async {
+                        await _user.reader.setChapterEndAction(v.first);
+                        if (!mounted) return;
+                        setState(() {});
+                        widget.onChanged();
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      switch (_user.reader.chapterEndAction) {
+                        ReaderChapterEndAction.inlineComments =>
+                          l10n.readerChapterEndActionDescInlineComments,
+                        ReaderChapterEndAction.nextChapter =>
+                          l10n.readerChapterEndActionDescNextChapter,
+                        ReaderChapterEndAction.endPage =>
+                          l10n.readerChapterEndActionDescEndPage,
+                      },
+                      style: tt.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
               if (isDark) ...[
                 SettingsSection(
                   child: _slider(

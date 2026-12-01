@@ -1,14 +1,10 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
-import '../api/ai_api.dart';
 import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chapter_comment.dart';
@@ -20,7 +16,6 @@ import '../theme/app_typography.dart';
 import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
 import '../utils/chapter_comment_paging.dart';
-import '../utils/chapter_summary_cache.dart';
 import '../utils/comment_text.dart';
 import '../utils/log_sanitizer.dart';
 import '../utils/network_error.dart';
@@ -29,7 +24,6 @@ import '../utils/toast.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/confetti_celebration.dart';
 import '../widgets/load_more_footer.dart';
-import '../widgets/reader_settings_fold.dart';
 import '../widgets/settings_section.dart';
 import '../widgets/text_controller_scope.dart';
 import 'chapter_comment_display.dart';
@@ -37,7 +31,6 @@ import 'chapter_comments/comment_paging.dart';
 import 'chapter_comments/comment_scroll_behavior.dart';
 import 'chapter_comments/comment_toolbar.dart';
 
-part 'chapter_comments/ai_summary.dart';
 part 'chapter_comments/comment_actions.dart';
 part 'chapter_comments/comment_body.dart';
 part 'chapter_comments/comment_compact_layout.dart';
@@ -47,7 +40,6 @@ part 'chapter_comments/comment_posting.dart';
 part 'chapter_comments/comment_settings_panel.dart';
 part 'chapter_comments/comment_style.dart';
 part 'chapter_comments/comment_widgets.dart';
-part 'chapter_comments/summary_panel.dart';
 
 class ChapterCommentsSheet extends StatefulWidget {
   final String chapterUuid;
@@ -91,9 +83,6 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
 
   final _api = ApiClient();
   final _user = UserManager();
-  final _aiSettings = AiSettings();
-  final _aiApi = AiApi();
-  final _reasoningScrollController = ScrollController();
 
   List<ChapterComment> _comments = [];
   bool _loading = true;
@@ -114,38 +103,8 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
   bool _showCommentTime = true;
   double _commentFontScale = 1.0;
 
-  // Stream AI content through ValueNotifiers so chunks only rebuild the summary
-  // panel, keeping the comment list still while generation is running.
-  // Empty string represents null for _summaryError through the getter/setter.
-  final ValueNotifier<String> _aiSummaryVN = ValueNotifier('');
-  final ValueNotifier<String> _aiSummaryReasoningVN = ValueNotifier('');
-  final ValueNotifier<bool> _summarizingVN = ValueNotifier(false);
-  final ValueNotifier<String> _summaryErrorVN = ValueNotifier('');
-
-  String get _aiSummary => _aiSummaryVN.value;
-  set _aiSummary(String v) => _aiSummaryVN.value = v;
-  String get _aiSummaryReasoning => _aiSummaryReasoningVN.value;
-  set _aiSummaryReasoning(String v) => _aiSummaryReasoningVN.value = v;
-  bool get _summarizing => _summarizingVN.value;
-  set _summarizing(bool v) => _summarizingVN.value = v;
-  String? get _summaryError =>
-      _summaryErrorVN.value.isEmpty ? null : _summaryErrorVN.value;
-  set _summaryError(String? v) => _summaryErrorVN.value = v ?? '';
-
-  CancelToken? _summaryCancelToken;
-  bool _summaryInitialized = false;
-  bool _autoSummaryAttempted = false;
-  Set<int> _spoilerIds = const {};
-  List<ChapterCommentDisplayEntry> _lastSnippetEntries = const [];
-  // Throttle AI stream writes to ValueNotifiers instead of calling setState.
-  Timer? _summaryThrottleTimer;
-  bool _summaryThrottleScheduled = false;
-  bool _summaryHasPendingTextFlush = false;
   // Cached grouped comments.
   List<ChapterCommentDisplayEntry> _groupedEntries = const [];
-  bool _reasoningScrollPending = false;
-  // Cache _hasSummaryPanel and rebuild ListView only when panel presence changes.
-  bool _hasSummaryPanelCached = false;
 
   /// extension part 文件里的成员不是 State 子类成员，不能直接调用受保护的
   /// [setState]，统一经由这个转发方法。
@@ -178,9 +137,6 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
     _groupedEntries = groupChapterComments(filtered);
   }
 
-  late final ChapterSummaryProgress _summaryProgress;
-  bool _usingSharedSummaryProgress = false;
-
   @override
   void initState() {
     super.initState();
@@ -190,25 +146,6 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
     _showCommentTime = _user.commentShowTime;
     _commentFontScale = _user.commentFontScale;
     _initialPages = _user.commentInitialPages;
-    _aiSettings.addListener(_onAiChanged);
-    // Listen to stream ValueNotifiers only for structural panel presence changes.
-    // Incremental stream writes keep _hasSummaryPanel unchanged and avoid setState.
-    _aiSummaryVN.addListener(_onSummaryPresenceVnChanged);
-    _aiSummaryReasoningVN.addListener(_onSummaryPresenceVnChanged);
-    _summarizingVN.addListener(_onSummaryPresenceVnChanged);
-    _summaryErrorVN.addListener(_onSummaryPresenceVnChanged);
-    _hasSummaryPanelCached = _hasSummaryPanel;
-    _summaryProgress = ChapterSummaryCache.progressOf(widget.chapterUuid);
-    _summaryProgress.addListener(_onSummaryProgressChanged);
-    _applySummaryProgress();
-    _aiSettings.load().then((_) async {
-      if (!mounted) return;
-      setState(() {}); // AI config loaded; refresh toolbar visibility.
-      await _loadCachedSummary();
-      if (!mounted) return;
-      _summaryInitialized = true;
-      _maybeAutoSummary();
-    });
     if (widget.initialComments != null) {
       _comments = List<ChapterComment>.from(widget.initialComments!);
       _total = widget.initialTotal ?? _comments.length;
@@ -223,42 +160,6 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
       return;
     }
     _loadComments();
-  }
-
-  @override
-  void dispose() {
-    _summaryCancelToken?.cancel();
-    _summaryThrottleTimer?.cancel();
-    _summaryProgress.removeListener(_onSummaryProgressChanged);
-    _aiSettings.removeListener(_onAiChanged);
-    _aiSummaryVN.removeListener(_onSummaryPresenceVnChanged);
-    _aiSummaryReasoningVN.removeListener(_onSummaryPresenceVnChanged);
-    _summarizingVN.removeListener(_onSummaryPresenceVnChanged);
-    _summaryErrorVN.removeListener(_onSummaryPresenceVnChanged);
-    _reasoningScrollController.dispose();
-    _aiSummaryVN.dispose();
-    _aiSummaryReasoningVN.dispose();
-    _summarizingVN.dispose();
-    _summaryErrorVN.dispose();
-    super.dispose();
-  }
-
-  void _onAiChanged() {
-    if (!mounted) return;
-    // AiSettings changes, such as spoilerAnalysis, affect comment masks.
-    // This is user-driven and rare, so one full tree refresh is fine.
-    setState(() {});
-  }
-
-  /// Rebuilds the ListView structure only when the summary panel appears/disappears.
-  /// Streaming updates keep _hasSummaryPanel true, so the comment list stays still.
-  void _onSummaryPresenceVnChanged() {
-    if (!mounted) return;
-    final now = _hasSummaryPanel;
-    if (now != _hasSummaryPanelCached) {
-      _hasSummaryPanelCached = now;
-      setState(() {});
-    }
   }
 
   void _notifyCommentsUpdated() {
@@ -328,12 +229,6 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
     });
   }
 
-  static final _codeBlockRegex = RegExp(
-    r'```[^`\r\n]*\r?\n([\s\S]*?)\r?\n\s*```',
-  );
-  static final _arrayRegex = RegExp(r'\[\s*([\d,\s]*)\s*\]');
-  static final _spoilerLegacyRegex = RegExp(r'<!--\s*SPOILERS\s*:([^>]*)-->');
-
   /// 解析评论时间字符串，失败返回 null（与 TimeFormat.relativeOf 一致地处理空格分隔）。
   static DateTime? _parseCommentTime(String dateStr) {
     if (dateStr.isEmpty) return null;
@@ -385,22 +280,6 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
                                       ),
                                     ),
                                   ),
-                                  if (_aiSettings.hasApiKey &&
-                                      _aiSettings.summaryEnabled)
-                                    IconButton(
-                                      tooltip: _aiSummary.isEmpty
-                                          ? l10n.chapterCommentsAiSummaryTooltip
-                                          : l10n.chapterCommentsRegenerateAiSummaryTooltip,
-                                      onPressed: _summarizing
-                                          ? null
-                                          : _summarizeComments,
-                                      icon: Icon(
-                                        Icons.smart_toy_outlined,
-                                        color: _summarizing
-                                            ? cs.onSurfaceVariant
-                                            : cs.primary,
-                                      ),
-                                    ),
                                   IconButton(
                                     tooltip: l10n.commentSettingsTitle,
                                     onPressed: _showCommentSettings,

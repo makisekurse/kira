@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kira/api/api_client.dart';
 import 'package:kira/api/manga/manga_api.dart';
 import 'package:kira/models/chapter.dart';
+import 'package:kira/models/reader_settings.dart';
 import 'package:kira/models/user_manager.dart';
 import 'package:kira/pages/reader_page.dart';
 import 'package:kira/utils/bookmark_store.dart';
@@ -68,11 +69,13 @@ Future<void> _openReader(
   int direction = 0,
   bool continuousReading = true,
   bool pageMode = false,
+  ReaderChapterEndAction chapterEndAction = ReaderChapterEndAction.endPage,
 }) async {
   final user = UserManager();
   await user.setReaderMode(pageMode ? 1 : 0);
   await user.setReaderScrollDirection(direction);
   await user.setReaderContinuousReading(continuousReading);
+  await user.reader.setChapterEndAction(chapterEndAction);
 
   await tester.pumpWidget(
     wrapWithApp(
@@ -308,6 +311,10 @@ void main() {
         );
         await _showTail(tester);
         _sendScroll(tester, dragging: true);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
         await tester.pumpAndSettle();
 
         expect(manga.requestedChapters, contains('last'));

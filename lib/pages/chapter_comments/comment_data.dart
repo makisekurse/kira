@@ -50,7 +50,6 @@ extension _ChapterCommentData on _ChapterCommentsSheetState {
       });
       _rebuildGroupedEntries();
       _notifyCommentsUpdated();
-      _maybeAutoSummary();
       if (!loadMore &&
           data.list.length >= _ChapterCommentsSheetState._pageSize) {
         unawaited(_prefetchInitialPages());
@@ -132,7 +131,6 @@ extension _ChapterCommentData on _ChapterCommentsSheetState {
       });
       _rebuildGroupedEntries();
       _notifyCommentsUpdated();
-      _maybeAutoSummary();
       // 发表评论后首屏可能只剩一页，补齐到本次打开时的设定页数。
       if (_comments.length < _total) {
         unawaited(_prefetchInitialPages());
@@ -193,8 +191,6 @@ extension _ChapterCommentData on _ChapterCommentsSheetState {
         });
         _rebuildGroupedEntries();
         _notifyCommentsUpdated();
-        // 一页只有 10 条，自动总结的最小条数可能要跨页才够。
-        _maybeAutoSummary();
         if (data.list.length < _ChapterCommentsSheetState._pageSize) break;
       }
     } catch (e, stack) {

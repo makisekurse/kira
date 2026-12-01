@@ -882,29 +882,16 @@ class _LocalChapterCard extends StatelessWidget {
         ? cs.secondaryContainer
         : isLastRead
         ? cs.primaryContainer
-        : isRead
-        ? Color.alphaBlend(
-            cs.primary.withValues(
-              alpha: brightness == Brightness.dark ? 0.16 : 0.08,
-            ),
-            cs.surfaceContainerLow,
-          )
         : cs.surfaceContainerLow;
     final foreground = selected
         ? cs.onSecondaryContainer
         : isLastRead
         ? cs.onPrimaryContainer
-        : isRead
-        ? cs.onSurface.withValues(
-            alpha: brightness == Brightness.dark ? 0.70 : 0.62,
-          )
         : cs.onSurface;
     final subtitleColor = selected
         ? foreground.withValues(alpha: 0.8)
-        : isRead && !isLastRead
-        ? cs.onSurfaceVariant.withValues(
-            alpha: brightness == Brightness.dark ? 0.72 : 0.62,
-          )
+        : isLastRead
+        ? cs.onPrimaryContainer.withValues(alpha: 0.8)
         : cs.onSurfaceVariant;
 
     final isPartial = summary.isPartial;

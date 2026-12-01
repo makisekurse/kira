@@ -173,9 +173,9 @@ void main() {
     }
 
     for (final (label, url) in [
-      ('官网', 'https://kira.caolib.qzz.io'),
-      ('源代码', 'https://github.com/caolib/kira'),
-      ('反馈', 'https://github.com/caolib/kira/issues/new/choose'),
+      ('官网', 'https://github.com/makisekurse/kira/releases'),
+      ('源代码', 'https://github.com/makisekurse/kira'),
+      ('反馈', 'https://github.com/makisekurse/kira/issues'),
     ]) {
       testWidgets('$label直接通过外部浏览器打开正确地址', (tester) async {
         await pumpAbout(tester, width: 375);
@@ -229,8 +229,8 @@ void main() {
             expect(
               requests.single.$1.uri.path,
               channel == 'beta'
-                  ? '/repos/caolib/kira/releases/tags/ios-build'
-                  : '/repos/caolib/kira/releases/latest',
+                  ? '/repos/makisekurse/kira/releases/tags/ios-build'
+                  : '/repos/makisekurse/kira/releases/latest',
             );
             respond(
               0,

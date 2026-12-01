@@ -364,13 +364,6 @@ extension _ChapterCommentPosting on _ChapterCommentsSheetState {
                   },
                   onPreloadChanged: (enabled) {
                     _user.setCommentPreload(enabled);
-                    if (!enabled &&
-                        _aiSettings.autoSummaryTiming ==
-                            AiAutoSummaryTiming.afterPreload) {
-                      _aiSettings.setAutoSummaryTiming(
-                        AiAutoSummaryTiming.onOpen,
-                      );
-                    }
                   },
                   onInitialPagesChanged: (pages) {
                     _user.setCommentInitialPages(pages);

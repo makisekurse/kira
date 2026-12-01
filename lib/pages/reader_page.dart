@@ -11,7 +11,6 @@ import 'package:material3_expressive_loading_indicator/material3_expressive_load
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-import '../api/ai_api.dart';
 import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chapter.dart';
@@ -28,7 +27,6 @@ import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
 import '../utils/app_platform.dart';
 import '../utils/bookmark_store.dart';
-import '../utils/chapter_summary_cache.dart';
 import '../utils/download_manager.dart';
 import '../utils/fling_brake_tap_guard.dart';
 import '../utils/image_load_stats.dart';
@@ -49,11 +47,11 @@ import '../widgets/reader_settings_fold.dart';
 import '../widgets/reader_status_overlay.dart';
 import '../widgets/reader_status_settings.dart';
 import '../widgets/settings_section.dart';
-import 'chapter_comment_display.dart';
 import 'chapter_comments_sheet.dart';
 import 'reader/chain_scroll_layout.dart';
 import 'reader/reader_image_enhancer.dart';
 import 'reader/reader_image_viewer.dart';
+import 'reader/reader_inline_comments.dart';
 import 'reader/reader_long_press_zoom.dart';
 import 'reader/reader_ncnn_sr_engine.dart';
 import 'reader/reader_quality_panel.dart';
@@ -159,8 +157,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _scrollPanGestureActive = false;
 
   final _api = ApiClient();
-  final _aiSettings = AiSettings();
-  final _aiApi = AiApi();
   final _downloads = DownloadManager();
   final _user = UserManager();
   final _bookmarks = BookmarkStore();
@@ -709,6 +705,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         isPageMode: _isPageMode,
         viewportSize: MediaQuery.sizeOf(context),
       );
+    }
+    if (_user.reader.chapterEndAction == ReaderChapterEndAction.nextChapter) {
+      _activeChapterEndUuid = null;
     }
     _rebuildChainStructure();
     if (_isPageMode) {

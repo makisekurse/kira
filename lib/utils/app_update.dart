@@ -161,11 +161,11 @@ enum AppUpdateStatus { idle, checking, available, latest, failed }
 
 class AppUpdateService {
   static const _latestReleaseUrl =
-      'https://api.github.com/repos/caolib/kira/releases/latest';
+      'https://api.github.com/repos/makisekurse/kira/releases/latest';
   static const _ciReleaseUrl =
-      'https://api.github.com/repos/caolib/kira/releases/tags/CI';
+      'https://api.github.com/repos/makisekurse/kira/releases/tags/CI';
   static const _iosBetaReleaseUrl =
-      'https://api.github.com/repos/caolib/kira/releases/tags/ios-build';
+      'https://api.github.com/repos/makisekurse/kira/releases/tags/ios-build';
   static final Dio _dio = AppDio.create(
     source: 'app_update',
     options: BaseOptions(

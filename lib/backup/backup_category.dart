@@ -5,13 +5,33 @@ enum BackupCategory {
   readingHistory,
   readingStatistics,
   bookmarks,
-  account,
-  aiConnection;
+  account;
 
-  bool get isSensitive => this == account || this == aiConnection;
+  bool get isSensitive => this == account;
 }
 
 abstract final class BackupSchema {
+  /// 已移除功能的遗留键，导入旧备份时静默跳过，不阻断其余分类恢复。
+  static const retiredKeys = {
+    'comment_auto_load_all',
+    'zhipu_api_key',
+    'zhipu_base_url',
+    'zhipu_api_format',
+    'zhipu_model',
+    'zhipu_custom_models',
+    'zhipu_auto_summary',
+    'zhipu_auto_summary_min',
+    'zhipu_auto_summary_timing',
+    'zhipu_spoiler_analysis',
+    'zhipu_spoiler_warn',
+    'zhipu_summary_collapsed',
+    'zhipu_summary_enabled',
+    'zhipu_active_preset',
+    'zhipu_prompt_presets',
+    'ai_providers',
+    'ai_active_provider',
+  };
+
   static const accountKeys = {
     'user_token',
     'user_username',
@@ -26,16 +46,6 @@ abstract final class BackupSchema {
     'login_source',
     'copy_login_host',
     'copy_login_custom_hosts',
-  };
-
-  static const aiConnectionKeys = {
-    'zhipu_api_key',
-    'zhipu_base_url',
-    'zhipu_api_format',
-    'zhipu_model',
-    'zhipu_custom_models',
-    'ai_providers',
-    'ai_active_provider',
   };
 
   static const _boolKeys = {
@@ -106,11 +116,6 @@ abstract final class BackupSchema {
     'remote_notice_enabled',
     'use_dynamic_color',
     'use_update_mirror',
-    'zhipu_auto_summary',
-    'zhipu_spoiler_analysis',
-    'zhipu_spoiler_warn',
-    'zhipu_summary_collapsed',
-    'zhipu_summary_enabled',
   };
 
   static const _intKeys = {
@@ -142,7 +147,6 @@ abstract final class BackupSchema {
     'novel_status_overlay_background',
     'novel_status_overlay_position',
     'theme_mode',
-    'zhipu_auto_summary_min',
   };
 
   static const _doubleKeys = {
@@ -182,6 +186,7 @@ abstract final class BackupSchema {
     'network_fixed_node_host',
     'network_proxy_host',
     'reader_ai_sr_model_id',
+    'reader_chapter_end_action',
     'reader_fast_upscale_mode',
     'reader_novel_settings_v1',
     'reader_page_layout',
@@ -204,15 +209,6 @@ abstract final class BackupSchema {
     'user_nickname',
     'user_token',
     'user_username',
-    'zhipu_active_preset',
-    'zhipu_api_format',
-    'zhipu_api_key',
-    'zhipu_auto_summary_timing',
-    'zhipu_base_url',
-    'zhipu_model',
-    'zhipu_prompt_presets',
-    'ai_providers',
-    'ai_active_provider',
   };
 
   static const _listKeys = {
@@ -225,12 +221,13 @@ abstract final class BackupSchema {
     'reader_status_overlay_order',
     'novel_status_overlay_order',
     'update_mirror_custom_prefixes',
-    'zhipu_custom_models',
   };
 
   static BackupCategory? categoryOf(String key) {
     if (key.startsWith('reading_history_') ||
-        key.startsWith('novel_reading_history_')) {
+        key.startsWith('novel_reading_history_') ||
+        key == 'bookshelf_seen_chapters_v1' ||
+        key == 'novel_bookshelf_seen_chapters_v1') {
       return BackupCategory.readingHistory;
     }
     if (key == 'reading_stats_v1') return BackupCategory.readingStatistics;
@@ -241,7 +238,6 @@ abstract final class BackupSchema {
       return BackupCategory.bookmarks;
     }
     if (accountKeys.contains(key)) return BackupCategory.account;
-    if (aiConnectionKeys.contains(key)) return BackupCategory.aiConnection;
     return typeOf(key) == null ? null : BackupCategory.settings;
   }
 
@@ -253,6 +249,8 @@ abstract final class BackupSchema {
     if (_stringKeys.contains(key) ||
         key.startsWith('reading_history_') ||
         key.startsWith('novel_reading_history_') ||
+        key == 'bookshelf_seen_chapters_v1' ||
+        key == 'novel_bookshelf_seen_chapters_v1' ||
         key == 'reading_stats_v1' ||
         key == 'comic_bookmarks_v1' ||
         key == 'novel_bookmarks_v1' ||
@@ -260,8 +258,6 @@ abstract final class BackupSchema {
         key == 'novel_bookmark_groups_v1') {
       return 'string';
     }
-    // In particular: backup_*, cache_*, AI conversations/summaries, download
-    // queues/paths, local library data, anime and runtime markers are excluded.
     return null;
   }
 }

@@ -50,10 +50,7 @@ class SettingsBackupOptions {
 
   Set<BackupCategory> get selected => {
     ...categories,
-    if (includeSensitive) ...{
-      BackupCategory.account,
-      BackupCategory.aiConnection,
-    },
+    if (includeSensitive) BackupCategory.account,
   };
 }
 

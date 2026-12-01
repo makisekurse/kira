@@ -97,6 +97,9 @@ extension _BookshelfGrids on _BookshelfPageState {
 
   Future<void> _openComicDetail(BookshelfItem item, String heroTagBase) async {
     final pathWord = item.comic.pathWord;
+    unawaited(
+      BookshelfUpdateStore.comics.markSeen(pathWord, item.comic.lastChapterId),
+    );
     await context.pushNamed(
       AppRoutes.comicDetail,
       pathParameters: {'pathWord': pathWord},

@@ -22,6 +22,27 @@ enum ReaderPageLayout {
   };
 }
 
+/// 漫画章末接续行为（翻页模式与滚动模式通用）。
+enum ReaderChapterEndAction {
+  /// 看完本章后在阅读流末尾内嵌展示本章评论区（拷贝同款），看完可继续翻/滑进下一话。
+  inlineComments('inline_comments'),
+
+  /// 跳过章末页与评论区，看完最后一页直接无缝进入下一话。
+  nextChapter('next_chapter'),
+
+  /// 保留原有独立章末过渡页（目录 / 评论 / 下一话按钮）。
+  endPage('end_page');
+
+  final String storageValue;
+  const ReaderChapterEndAction(this.storageValue);
+
+  static ReaderChapterEndAction fromStorage(String? value) => switch (value) {
+    'next_chapter' => ReaderChapterEndAction.nextChapter,
+    'end_page' => ReaderChapterEndAction.endPage,
+    _ => ReaderChapterEndAction.inlineComments,
+  };
+}
+
 /// 漫画画质修复模式（Anime4K 同尺寸修复）。
 enum ReaderRestoreMode {
   off('off'),
@@ -184,6 +205,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   static const _keyAutoScrollResumeDelay = 'reader_auto_scroll_resume_delay';
   static const _keyAutoScrollDistance = 'reader_auto_scroll_distance';
   static const _keyContinuousReading = 'reader_continuous_reading';
+  static const _keyChapterEndAction = 'reader_chapter_end_action';
   static const _keyDoubleTapImageViewer = 'reader_double_tap_image_viewer';
   static const _keyViewerAutoRotateLandscape =
       'image_viewer_auto_rotate_landscape';
@@ -281,6 +303,8 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   double _autoScrollResumeDelay = 2.0;
   double _autoScrollDistance = 0.8;
   bool _continuousReading = true;
+  ReaderChapterEndAction _chapterEndAction =
+      ReaderChapterEndAction.inlineComments;
   bool _doubleTapImageViewer = false;
   bool _viewerAutoRotateLandscape = false;
   int _viewerLandscapeRotation = 1;
@@ -403,6 +427,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   double get autoScrollResumeDelay => _autoScrollResumeDelay;
   double get autoScrollDistance => _autoScrollDistance;
   bool get continuousReading => _continuousReading;
+  ReaderChapterEndAction get chapterEndAction => _chapterEndAction;
   bool get doubleTapImageViewer => _doubleTapImageViewer;
   bool get viewerAutoRotateLandscape => _viewerAutoRotateLandscape;
   int get viewerLandscapeRotation => _viewerLandscapeRotation;
@@ -559,6 +584,9 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     _autoScrollDistance = (prefs.getDouble(_keyAutoScrollDistance) ?? 0.8)
         .clamp(0.2, 1.0);
     _continuousReading = prefs.getBool(_keyContinuousReading) ?? true;
+    _chapterEndAction = ReaderChapterEndAction.fromStorage(
+      prefs.getString(_keyChapterEndAction),
+    );
     _doubleTapImageViewer = prefs.getBool(_keyDoubleTapImageViewer) ?? false;
     _viewerAutoRotateLandscape =
         prefs.getBool(_keyViewerAutoRotateLandscape) ?? false;
@@ -887,6 +915,12 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   Future<void> setContinuousReading(bool value) async {
     _continuousReading = value;
     await setBool(_keyContinuousReading, value);
+  }
+
+  Future<void> setChapterEndAction(ReaderChapterEndAction value) async {
+    if (_chapterEndAction == value) return;
+    _chapterEndAction = value;
+    await setString(_keyChapterEndAction, value.storageValue);
   }
 
   Future<void> setDoubleTapImageViewer(bool value) async {

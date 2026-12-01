@@ -166,10 +166,10 @@ void main() {
     expect(about.dy, greaterThan(general.dy));
   });
 
-  testWidgets('notice center follows AI configuration and keeps its red dot', (
+  testWidgets('offline transfer replaces AI configuration in bottom card', (
     tester,
   ) async {
-    // 单列分组：通用/网络 → 下载/记录 → 统计/AI/通知/关于。
+    // 单列分组：通用/网络 → 下载/记录 → 统计/离线资源包导入导出/通知/关于。
     // 显式使用600逻辑宽，避免默认800宽触发双列布局。
     tester.view.devicePixelRatio = 3.0;
     tester.view.physicalSize = const Size(600 * 3, 1000 * 3);
@@ -181,16 +181,17 @@ void main() {
       MediaQuery.sizeOf(tester.element(find.byType(ProfilePage))).width,
       600,
     );
+    expect(find.text('AI配置'), findsNothing);
     final networkTop = tester.getTopLeft(find.byIcon(Icons.dns_rounded)).dy;
-    final aiTop = tester.getTopLeft(find.text('AI配置')).dy;
+    final offlineTop = tester.getTopLeft(find.text('离线资源包导入/导出')).dy;
     final noticeTop = tester.getTopLeft(find.text('通知中心')).dy;
     final downloadTop = tester.getTopLeft(find.text('下载中心')).dy;
     final statsTop = tester.getTopLeft(find.text('阅读统计')).dy;
 
     expect(downloadTop, greaterThan(networkTop));
     expect(downloadTop, lessThan(statsTop));
-    expect(statsTop, lessThan(aiTop));
-    expect(noticeTop, greaterThan(aiTop));
+    expect(statsTop, lessThan(offlineTop));
+    expect(noticeTop, greaterThan(offlineTop));
     expect(noticeTop, lessThan(tester.getTopLeft(find.text('关于')).dy));
   });
 
@@ -212,43 +213,41 @@ void main() {
   });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
-    testWidgets(
-      'update and notice badges remain available on $platform',
-      (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        await UserManager().init();
-        final oldUpdateBadge = AppUpdateService.hasUnseenUpdate.value;
-        final oldNoticeCount = RemoteNoticeService.unreadActiveCount.value;
-        addTearDown(() {
-          AppUpdateService.hasUnseenUpdate.value = oldUpdateBadge;
-          RemoteNoticeService.unreadActiveCount.value = oldNoticeCount;
-        });
-        AppUpdateService.hasUnseenUpdate.value = true;
-        RemoteNoticeService.unreadActiveCount.value = 1;
-        await tester.pumpWidget(
-          wrapWithApp(const ProfilePage(), wrapInScaffold: false),
-        );
-        await tester.pumpAndSettle();
+    testWidgets('update and notice badges remain available on $platform', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      await UserManager().init();
+      final oldUpdateBadge = AppUpdateService.hasUnseenUpdate.value;
+      final oldNoticeCount = RemoteNoticeService.unreadActiveCount.value;
+      addTearDown(() {
+        AppUpdateService.hasUnseenUpdate.value = oldUpdateBadge;
+        RemoteNoticeService.unreadActiveCount.value = oldNoticeCount;
+      });
+      AppUpdateService.hasUnseenUpdate.value = true;
+      RemoteNoticeService.unreadActiveCount.value = 1;
+      await tester.pumpWidget(
+        wrapWithApp(const ProfilePage(), wrapInScaffold: false),
+      );
+      await tester.pumpAndSettle();
 
-        expect(
-          find.descendant(
-            of: find.widgetWithText(ListTile, '关于'),
-            matching: find.byType(Positioned),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: find.widgetWithText(ListTile, '通知中心'),
-            matching: find.byType(Positioned),
-          ),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(wrapWithApp(const SizedBox.shrink()));
-      },
-      variant: TargetPlatformVariant({platform}),
-    );
+      expect(
+        find.descendant(
+          of: find.widgetWithText(ListTile, '关于'),
+          matching: find.byType(Positioned),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.widgetWithText(ListTile, '通知中心'),
+          matching: find.byType(Positioned),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(wrapWithApp(const SizedBox.shrink()));
+    }, variant: TargetPlatformVariant({platform}));
   }
 
   testWidgets('about page shows error log entry', (tester) async {

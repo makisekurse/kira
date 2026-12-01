@@ -240,12 +240,15 @@ class ReaderCatalogExitPageItem extends ReaderPageItem {
 
 /// 基于连续阅读链与已分组页组构建翻页模式条目序列。
 ///
-/// 在每话最后一组图片后插入一个独立 [ReaderChapterEndPageItem]；
+/// 当 [includeChapterEndPages] 为 true 时，在每话最后一组图片后插入一个独立
+/// [ReaderChapterEndPageItem]；为 false（直接进入下一话模式）时仅在无下一话的
+/// 末话后保留结束页，其余话翻完末图直接无缝进入下一话第一页。
 /// 若链尾章节无下一话，在序列末尾再追加一个 [ReaderCatalogExitPageItem]。
 List<ReaderPageItem> buildReaderPageItems({
   required List<ChapterDetail> chain,
   required List<ReaderSpread> spreads,
   required List<ReaderSpreadPageEntry> pages,
+  bool includeChapterEndPages = true,
 }) {
   if (chain.isEmpty || spreads.isEmpty || pages.isEmpty) {
     return const [];
@@ -257,7 +260,7 @@ List<ReaderPageItem> buildReaderPageItems({
     final lastEntry = pages[spread.lastGlobalIndex];
     final chapter = chain[lastEntry.chapterIndex];
     final isChapterLast = lastEntry.localIndex == chapter.contents.length - 1;
-    if (isChapterLast) {
+    if (isChapterLast && (includeChapterEndPages || chapter.next == null)) {
       items.add(
         ReaderChapterEndPageItem(
           chapterIndex: lastEntry.chapterIndex,

@@ -240,6 +240,31 @@ void main() {
   );
 
   test(
+    'v2 backup skips retired aiConnection category and retired AI preference keys',
+    () async {
+      final legacyV2 = jsonEncode({
+        'app': 'kira',
+        'kind': 'settings_backup',
+        'version': 2,
+        'categories': ['settings', 'aiConnection'],
+        'preferences': {
+          'banner_visible': {'type': 'bool', 'value': true},
+          'ai_providers': {'type': 'string', 'value': '[]'},
+          'zhipu_api_key': {'type': 'string', 'value': 'secret'},
+          'zhipu_spoiler_analysis': {'type': 'bool', 'value': true},
+        },
+      });
+      final decoded = await codec.decode(
+        Uint8List.fromList(utf8.encode(legacyV2)),
+      );
+      expect(decoded.sourceVersion, 2);
+      expect(decoded.categories, {BackupCategory.settings});
+      expect(decoded.preferences.keys, ['banner_visible']);
+      expect(decoded.skippedCount, 3);
+    },
+  );
+
+  test(
     'rejects undeclared or unknown categories, unknown keys and bad types',
     () async {
       final cases = <Map<String, Object?>>[

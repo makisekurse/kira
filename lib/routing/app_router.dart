@@ -5,7 +5,6 @@ import '../models/comic.dart' hide Theme;
 import '../models/novel.dart';
 import '../pages/about_page.dart' show AboutPage;
 import '../pages/account_center_page.dart';
-import '../pages/ai_config_page.dart';
 import '../pages/app_log_page.dart';
 import '../pages/appearance_page.dart';
 import '../pages/backup_page.dart';
@@ -83,7 +82,6 @@ final class AppRoutes {
   static const backup = 'backup';
   static const appearance = 'appearance';
   static const network = 'network';
-  static const aiConfig = 'ai_config';
   static const downloadCenter = 'download_center';
   static const offlineTransfer = 'offline_transfer';
   static const browseHistory = 'browse_history';
@@ -492,11 +490,6 @@ GoRouter createAppRouter() {
         path: '/network',
         name: AppRoutes.network,
         builder: (_, _) => const NetworkPage(),
-      ),
-      GoRoute(
-        path: '/ai-config',
-        name: AppRoutes.aiConfig,
-        builder: (_, _) => const AiConfigPage(),
       ),
       GoRoute(
         path: '/download-center',

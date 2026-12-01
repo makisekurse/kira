@@ -20,35 +20,62 @@ extension _BookshelfToolbar on _BookshelfPageState {
     final tt = Theme.of(context).textTheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(hp, 4, hp, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              FilterChip(
-                label: Text(l10n.hasUpdate),
-                selected: _showUpdateOnly,
-                onSelected: _setShowUpdateOnly,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                _cacheTimeLabel,
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              const Spacer(),
-              ActionChip(
-                avatar: const Icon(Icons.sort, size: 18),
-                label: Text(
-                  _BookshelfPageState._orderingLabel(
-                    AppLocalizations.of(context)!,
-                    _ordering,
-                  ),
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilterChip(
+                      label: Text(l10n.hasUpdate),
+                      selected: _showUpdateOnly,
+                      onSelected: _setShowUpdateOnly,
+                    ),
+                    if (_items.any(_hasUpdate)) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      ActionChip(
+                        key: const ValueKey('bookshelf-mark-all-seen'),
+                        avatar: const Icon(Icons.done_all, size: 16),
+                        label: Text(l10n.markAllUpdatesSeen),
+                        onPressed: _markAllUpdatesSeen,
+                      ),
+                    ],
+                    if (_cacheTimeLabel.isNotEmpty) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 140),
+                        child: Text(
+                          _cacheTimeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                onPressed: () => _showOrderingSheet(context),
-              ),
-            ],
+                const SizedBox(width: AppSpacing.xs),
+                ActionChip(
+                  avatar: const Icon(Icons.sort, size: 18),
+                  label: Text(
+                    _BookshelfPageState._orderingLabel(
+                      AppLocalizations.of(context)!,
+                      _ordering,
+                    ),
+                  ),
+                  onPressed: () => _showOrderingSheet(context),
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }

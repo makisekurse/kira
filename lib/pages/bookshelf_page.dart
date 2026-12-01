@@ -18,6 +18,7 @@ import '../routing/app_router.dart';
 import '../routing/branch_activation.dart';
 import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
+import '../utils/bookshelf_update_store.dart';
 import '../utils/network_error.dart';
 import '../utils/reading_history.dart';
 import '../utils/screen_layout.dart';
@@ -191,7 +192,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   final _scrollController = ScrollController();
   Timer? _cacheTimeTimer;
   List<BookshelfItem> _items = [];
-  Map<String, Set<String>> _readChapters = {};
+  Set<String> _updatedPathWords = const <String>{};
   int _historyGeneration = 0;
   bool _loading = true;
 
@@ -233,6 +234,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     WidgetsBinding.instance.addObserver(this);
     _user.addListener(_onUserChanged);
     ReadingHistory.changes.addListener(_onReadingHistoryChanged);
+    BookshelfUpdateStore.comics.changes.addListener(_onReadingHistoryChanged);
     _startCacheTimeTimer();
     deferInitialLoadToBranchActivation();
   }
@@ -256,6 +258,9 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     _scrollController.dispose();
     _user.removeListener(_onUserChanged);
     ReadingHistory.changes.removeListener(_onReadingHistoryChanged);
+    BookshelfUpdateStore.comics.changes.removeListener(
+      _onReadingHistoryChanged,
+    );
     super.dispose();
   }
 
@@ -280,11 +285,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   }
 
   bool _hasUpdate(BookshelfItem item) =>
-      item.hasUpdate &&
-      !(_readChapters[item.comic.pathWord]?.contains(
-            item.comic.lastChapterId,
-          ) ??
-          false);
+      _updatedPathWords.contains(item.comic.pathWord);
 
   Future<Map<String, Set<String>>> _readLocalChapters(
     Iterable<BookshelfItem> items,
@@ -305,15 +306,45 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     }
   }
 
+  Future<Set<String>> _resolveUpdatedPathWords(
+    Iterable<BookshelfItem> items,
+  ) async {
+    final chapters = await _readLocalChapters(items);
+    return BookshelfUpdateStore.comics.reconcile(
+      items.map(
+        (item) => BookshelfUpdateEntry(
+          pathWord: item.comic.pathWord,
+          lastChapterId: item.comic.lastChapterId,
+          lastBrowseId: item.lastBrowseId,
+        ),
+      ),
+      localReadIds: chapters,
+    );
+  }
+
   void _onReadingHistoryChanged() {
     if (_items.isNotEmpty) unawaited(_reloadLocalChapters());
   }
 
   Future<void> _reloadLocalChapters() async {
     final generation = ++_historyGeneration;
-    final chapters = await _readLocalChapters(_items);
+    final updated = await _resolveUpdatedPathWords(_items);
     if (!mounted || generation != _historyGeneration) return;
-    setState(() => _readChapters = chapters);
+    setState(() => _updatedPathWords = updated);
+  }
+
+  Future<void> _markAllUpdatesSeen() async {
+    if (_items.isEmpty) return;
+    await BookshelfUpdateStore.comics.markAllSeen(
+      _items.map(
+        (item) => BookshelfUpdateEntry(
+          pathWord: item.comic.pathWord,
+          lastChapterId: item.comic.lastChapterId,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _updatedPathWords = const <String>{});
   }
 
   /// 缓存新鲜时只重读本地已读状态，过期（或缺失）时静默重拉。
@@ -352,7 +383,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
       if (loginChanged) {
         setState(() {
           _items = [];
-          _readChapters = {};
+          _updatedPathWords = const <String>{};
           ++_historyGeneration;
           _total = 0;
           _offset = 0;
@@ -415,11 +446,11 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   Future<void> _tryLoadCache() async {
     final comicCached = await _comicRepo.loadFromCache();
     if (comicCached != null && comicCached.items.isNotEmpty) {
-      final chapters = await _readLocalChapters(comicCached.items);
+      final updated = await _resolveUpdatedPathWords(comicCached.items);
       if (!mounted) return;
       setState(() {
         _items = comicCached.items;
-        _readChapters = chapters;
+        _updatedPathWords = updated;
         ++_historyGeneration;
         _total = comicCached.total;
         _offset = comicCached.items.length;
@@ -462,12 +493,12 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     _offset = 0;
     try {
       final data = await _api.manga.getBookshelf(ordering: _ordering);
-      final chapters = await _readLocalChapters(data.list);
+      final updated = await _resolveUpdatedPathWords(data.list);
       if (!mounted) return;
       final now = DateTime.now();
       setState(() {
         _items = data.list;
-        _readChapters = chapters;
+        _updatedPathWords = updated;
         ++_historyGeneration;
         _total = data.total;
         _offset = data.list.length;
@@ -530,11 +561,11 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
         limit: currentCount,
         ordering: _ordering,
       );
-      final chapters = await _readLocalChapters(data.list);
+      final updated = await _resolveUpdatedPathWords(data.list);
       if (!mounted) return;
       setState(() {
         _items = data.list;
-        _readChapters = chapters;
+        _updatedPathWords = updated;
         ++_historyGeneration;
         _total = data.total;
         _offset = data.list.length;
@@ -569,11 +600,11 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
         ordering: _ordering,
       );
       final items = [..._items, ...data.list];
-      final chapters = await _readLocalChapters(items);
+      final updated = await _resolveUpdatedPathWords(items);
       if (!mounted) return;
       setState(() {
         _items = items;
-        _readChapters = chapters;
+        _updatedPathWords = updated;
         ++_historyGeneration;
         _total = data.total;
         _offset = _items.length;

@@ -205,17 +205,6 @@ extension _ProfileCards on _ProfilePageState {
           onTap: () => context.pushNamed(AppRoutes.downloadCenter),
         ),
         ListTile(
-          key: const ValueKey('profile-offline-transfer-entry'),
-          leading: const _SettingIcon(icon: Icons.swap_horiz_rounded),
-          title: const Text('离线资源包导入/导出'),
-          subtitle: Text(
-            '跨设备互传离线原图与超分成果 (.kirapack)',
-            style: AppTypography.meta(tt)?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.pushNamed(AppRoutes.offlineTransfer),
-        ),
-        ListTile(
           leading: const _SettingIcon(icon: Icons.history_rounded),
           title: Text(l10n.browseHistoryTitle),
           trailing: const Icon(Icons.chevron_right),
@@ -252,9 +241,10 @@ extension _ProfileCards on _ProfilePageState {
     );
   }
 
-  /// 第三块设置卡片：阅读统计 / AI 配置 / 通知中心 / 关于。
+  /// 第三块设置卡片（最底栏）：阅读统计 / 离线资源包导入导出 / 通知中心 / 关于。
   Widget _buildAboutCard() {
     final l10n = AppLocalizations.of(context)!;
+    final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     return SettingTileGroup(
       children: [
@@ -265,10 +255,15 @@ extension _ProfileCards on _ProfilePageState {
           onTap: () => context.pushNamed(AppRoutes.stats),
         ),
         ListTile(
-          leading: const _SettingIcon(icon: Icons.smart_toy_outlined),
-          title: Text(l10n.aiConfigTitle),
+          key: const ValueKey('profile-offline-transfer-entry'),
+          leading: const _SettingIcon(icon: Icons.swap_horiz_rounded),
+          title: Text(l10n.offlineTransferTitle),
+          subtitle: Text(
+            l10n.offlineTransferProfileSubtitle,
+            style: AppTypography.meta(tt)?.copyWith(color: cs.onSurfaceVariant),
+          ),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.pushNamed(AppRoutes.aiConfig),
+          onTap: () => context.pushNamed(AppRoutes.offlineTransfer),
         ),
         ValueListenableBuilder<int>(
           valueListenable: RemoteNoticeService.unreadActiveCount,
