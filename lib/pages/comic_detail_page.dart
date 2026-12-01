@@ -145,7 +145,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
 
   final _bookmarkStore = BookmarkStore();
   final _srQueue = SrQueueManager.instance;
-  Map<String, int> _srCachedCounts = const {};
+  Map<String, SrChapterCacheInfo> _srChapterCacheInfo = const {};
 
   /// 这部漫画是否已出现在书签页（只有分组也算）。
   bool _bookmarkGrouped = false;
@@ -186,11 +186,11 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   }
 
   Future<void> _loadSrCachedCounts() async {
-    final counts = await _srQueue.diskCache.scanComicChapterCounts(
+    final info = await _srQueue.diskCache.scanComicChapterCacheInfo(
       widget.pathWord,
     );
     if (!mounted) return;
-    setState(() => _srCachedCounts = counts);
+    setState(() => _srChapterCacheInfo = info);
   }
 
   Future<void> _loadBookmarkGroup() async {

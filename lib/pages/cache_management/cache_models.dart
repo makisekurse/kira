@@ -104,7 +104,13 @@ class _DirectoryStats {
   final List<_FileDetailEntry> items;
 }
 
-enum _TempDiagnosticKind { legacySr, ncnnShader, appLogs, updateApk }
+enum _TempDiagnosticKind {
+  legacySr,
+  ncnnShader,
+  appLogs,
+  updateApk,
+  exportedPacks,
+}
 
 class _TempDiagnosticItem {
   const _TempDiagnosticItem({

@@ -432,6 +432,11 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
         if (await dir.exists()) {
           await dir.delete(recursive: true);
         }
+      case _TempDiagnosticKind.exportedPacks:
+        final dir = Directory(item.targetPath);
+        if (await dir.exists()) {
+          await dir.delete(recursive: true);
+        }
       case _TempDiagnosticKind.updateApk:
         final dir = Directory(item.targetPath);
         if (await dir.exists()) {

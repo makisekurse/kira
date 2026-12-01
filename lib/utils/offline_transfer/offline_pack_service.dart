@@ -15,8 +15,23 @@ import 'offline_transfer_models.dart';
 ///
 /// 采用 ZIP STORE（压缩等级 0）流式读写，避免对已压缩的 JPG/WebP 图片做无效重压，
 /// 即使数 GB 的漫画与超分缓存也能低内存高速打包和解包。
+class OfflinePackExportFile {
+  final String path;
+  final String fileName;
+  final int sizeBytes;
+  final DateTime modifiedAt;
+
+  const OfflinePackExportFile({
+    required this.path,
+    required this.fileName,
+    required this.sizeBytes,
+    required this.modifiedAt,
+  });
+}
+
 class OfflinePackService {
   static const String fileExtension = '.kirapack';
+  static const String exportDirName = 'kira_exports';
 
   final DownloadManager downloads;
   final SrDiskCache srCache;
@@ -25,10 +40,15 @@ class OfflinePackService {
     : downloads = downloads ?? DownloadManager(),
       srCache = srCache ?? SrDiskCache.instance;
 
-  /// 生成默认的 `.kirapack` 导出文件路径（位于应用缓存目录下的 `exports/`）。
-  static Future<String> defaultExportPath({String? suggestedBaseName}) async {
+  /// 默认导出暂存目录（`<tmp>/kira_exports`）。
+  static Future<Directory> defaultExportDirectory() async {
     final baseDir = await getTemporaryDirectory();
-    final exportDir = Directory(p.join(baseDir.path, 'kira_exports'));
+    return Directory(p.join(baseDir.path, exportDirName));
+  }
+
+  /// 生成默认的 `.kirapack` 导出文件路径（位于应用缓存目录下的 `kira_exports/`）。
+  static Future<String> defaultExportPath({String? suggestedBaseName}) async {
+    final exportDir = await defaultExportDirectory();
     await exportDir.create(recursive: true);
     final now = DateTime.now();
     final stamp =
@@ -39,6 +59,65 @@ class OfflinePackService {
         ? 'kira_pack_$stamp'
         : '${DownloadManager.safePathSegment(rawName)}_$stamp';
     return p.join(exportDir.path, '$safeName$fileExtension');
+  }
+
+  /// 列出默认导出目录中已生成的 `.kirapack` 资源包（按修改时间倒序），方便用完一键删除释放空间。
+  static Future<List<OfflinePackExportFile>> listExportedPacks() async {
+    try {
+      final exportDir = await defaultExportDirectory();
+      if (!await exportDir.exists()) return const [];
+      final files = <OfflinePackExportFile>[];
+      await for (final entity in exportDir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if (!name.toLowerCase().endsWith(fileExtension)) continue;
+        try {
+          final stat = await entity.stat();
+          files.add(
+            OfflinePackExportFile(
+              path: entity.path,
+              fileName: name,
+              sizeBytes: stat.size,
+              modifiedAt: stat.modified,
+            ),
+          );
+        } catch (_) {}
+      }
+      files.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+      return files;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 删除单个已导出的 `.kirapack` 文件。
+  static Future<bool> deleteExportedPack(String path) async {
+    try {
+      final file = File(path);
+      if (await file.exists()) {
+        await file.delete();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// 清空默认导出目录内的全部 `.kirapack` 暂存文件。
+  static Future<int> clearExportedPacks() async {
+    var deleted = 0;
+    try {
+      final exportDir = await defaultExportDirectory();
+      if (!await exportDir.exists()) return 0;
+      await for (final entity in exportDir.list(followLinks: false)) {
+        if (entity is File) {
+          try {
+            await entity.delete();
+            deleted++;
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return deleted;
   }
 
   /// 扫描当前设备所有可导出的漫画与章节（自动合并离线原图与超分磁盘缓存）。

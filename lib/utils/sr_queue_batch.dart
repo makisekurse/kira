@@ -342,6 +342,16 @@ extension SrQueueManagerBatchOps on SrQueueManager {
               task.skippedHighResPages == 0)
           ? SrChapterTaskStatus.failed
           : SrChapterTaskStatus.completed;
+      if (task.status == SrChapterTaskStatus.completed &&
+          task.failedPages == 0 &&
+          task.readyPages > 0) {
+        await diskCache.markChapterBatchCompleted(
+          comicPathWord: task.comicPathWord,
+          chapterUuid: task.chapterUuid,
+          chapterName: task.chapterName,
+          totalPages: task.totalPages,
+        );
+      }
       task.updatedAtMs = DateTime.now().millisecondsSinceEpoch;
       _notifyAndPersist();
       return;
@@ -420,6 +430,16 @@ extension SrQueueManagerBatchOps on SrQueueManager {
               task.skippedHighResPages == 0)
           ? SrChapterTaskStatus.failed
           : SrChapterTaskStatus.completed;
+      if (task.status == SrChapterTaskStatus.completed &&
+          task.failedPages == 0 &&
+          task.readyPages > 0) {
+        await diskCache.markChapterBatchCompleted(
+          comicPathWord: task.comicPathWord,
+          chapterUuid: task.chapterUuid,
+          chapterName: task.chapterName,
+          totalPages: task.totalPages,
+        );
+      }
     }
 
     _notifyAndPersist();

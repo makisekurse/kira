@@ -191,57 +191,6 @@ ncnn::Mat buildPaddedTileMat(const uint8_t* src_rgba,
   return mat;
 }
 
-// Build a compact downscaled RGB [0, 1] proxy for fast Real-CUGAN SE sync_gap.
-ncnn::Mat buildGlobalProxyMat(const uint8_t* src_rgba,
-                              int width,
-                              int height,
-                              int prepadding) {
-  const int max_side = 256;
-  int proxy_w = width;
-  int proxy_h = height;
-  if (width >= height && width > max_side) {
-    proxy_w = max_side;
-    proxy_h = std::max(32, (height * max_side) / width);
-  } else if (height > max_side) {
-    proxy_h = max_side;
-    proxy_w = std::max(32, (width * max_side) / height);
-  }
-  // Ensure even dimensions for Real-CUGAN UNet downsampling.
-  proxy_w = (proxy_w + 1) & ~1;
-  proxy_h = (proxy_h + 1) & ~1;
-
-  const int pad = std::max(0, prepadding);
-  const int in_w = proxy_w + pad * 2;
-  const int in_h = proxy_h + pad * 2;
-  ncnn::Mat mat(in_w, in_h, 3, static_cast<size_t>(4u));
-  float* ch_r = mat.channel(0);
-  float* ch_g = mat.channel(1);
-  float* ch_b = mat.channel(2);
-
-  constexpr float kInv255 = 1.0f / 255.0f;
-  const float scale_x = static_cast<float>(width) / static_cast<float>(proxy_w);
-  const float scale_y = static_cast<float>(height) / static_cast<float>(proxy_h);
-
-  for (int y = 0; y < in_h; ++y) {
-    const int py = reflect101(y - pad, proxy_h);
-    const int sy = std::min(height - 1,
-                            std::max(0, static_cast<int>((py + 0.5f) * scale_y)));
-    const uint8_t* src_row =
-        src_rgba + static_cast<size_t>(sy) * static_cast<size_t>(width) * 4u;
-    const size_t dst_row_off = static_cast<size_t>(y) * static_cast<size_t>(in_w);
-    for (int x = 0; x < in_w; ++x) {
-      const int px = reflect101(x - pad, proxy_w);
-      const int sx = std::min(width - 1,
-                              std::max(0, static_cast<int>((px + 0.5f) * scale_x)));
-      const uint8_t* p = src_row + static_cast<size_t>(sx) * 4u;
-      ch_r[dst_row_off + x] = static_cast<float>(p[0]) * kInv255;
-      ch_g[dst_row_off + x] = static_cast<float>(p[1]) * kInv255;
-      ch_b[dst_row_off + x] = static_cast<float>(p[2]) * kInv255;
-    }
-  }
-  return mat;
-}
-
 bool hasAnyTransparency(const uint8_t* src_rgba, int width, int height) {
   const size_t pixels = static_cast<size_t>(width) * static_cast<size_t>(height);
   for (size_t i = 0; i < pixels; ++i) {
@@ -377,14 +326,7 @@ class Engine {
 
   void trimMemory() {
     std::lock_guard<std::mutex> lock(mu_);
-#if NCNN_VULKAN
-    if (blob_vkallocator_) {
-      blob_vkallocator_->clear();
-    }
-    if (staging_vkallocator_) {
-      staging_vkallocator_->clear();
-    }
-#endif
+    clearScratchAllocatorsLocked();
   }
 
   void savePipelineCache() {
@@ -413,10 +355,12 @@ class Engine {
 #if NCNN_VULKAN
     if (vkdev_) {
       if (blob_vkallocator_) {
+        blob_vkallocator_->clear();
         vkdev_->reclaim_blob_allocator(blob_vkallocator_);
         blob_vkallocator_ = nullptr;
       }
       if (staging_vkallocator_) {
+        staging_vkallocator_->clear();
         vkdev_->reclaim_staging_allocator(staging_vkallocator_);
         staging_vkallocator_ = nullptr;
       }
@@ -499,6 +443,13 @@ class Engine {
       return KIRA_NCNN_CANCELLED;
     }
 
+    // Always reclaim temporary Vulkan activation slabs on exit so unified RAM
+    // shared with Flutter Impeller never accumulates across manga pages.
+    struct ScratchGuard {
+      Engine* self;
+      ~ScratchGuard() { self->clearScratchAllocatorsLocked(); }
+    } scratch_guard{this};
+
     int32_t effective_tile = chooseEffectiveTileSize(tile_size);
     const bool has_alpha = hasAnyTransparency(src_rgba, width, height);
 
@@ -513,12 +464,9 @@ class Engine {
       if (rc == KIRA_NCNN_OK || rc == KIRA_NCNN_CANCELLED) {
         return rc;
       }
-#if NCNN_VULKAN
-      if (blob_vkallocator_) blob_vkallocator_->clear();
-      if (staging_vkallocator_) staging_vkallocator_->clear();
-#endif
+      clearScratchAllocatorsLocked();
       if (using_gpu_ && effective_tile > 128) {
-        effective_tile = std::max<int32_t>(128, (effective_tile / 2) & ~1);
+        effective_tile = std::max<int32_t>(128, (effective_tile / 2) & ~3);
         continue;
       }
       err = attempt_err;
@@ -532,24 +480,37 @@ class Engine {
   int32_t lastTileSize() const { return last_tile_size_; }
 
  private:
+  void clearScratchAllocatorsLocked() {
+#if NCNN_VULKAN
+    if (blob_vkallocator_) {
+      blob_vkallocator_->clear();
+    }
+    if (staging_vkallocator_) {
+      staging_vkallocator_->clear();
+    }
+#endif
+  }
+
   int32_t chooseEffectiveTileSize(int32_t requested_tile) const {
     int32_t effective_tile =
-        requested_tile > 0 ? requested_tile : (using_gpu_ ? 384 : 128);
+        requested_tile > 0 ? requested_tile : (using_gpu_ ? 256 : 128);
     if (using_gpu_) {
-      int32_t budget_cap = 512;
-      if (heap_budget_mb_ > 0 && heap_budget_mb_ < 256) {
-        budget_cap = 128;
-      } else if (heap_budget_mb_ > 0 && heap_budget_mb_ < 512) {
+      // Conservative caps keep Vulkan tile VRAM well below unified-memory and
+      // GPU watchdog limits while Flutter Impeller renders concurrently.
+      int32_t budget_cap = 384;
+      if (heap_budget_mb_ > 0 && heap_budget_mb_ < 512) {
+        budget_cap = 160;
+      } else if (heap_budget_mb_ > 0 && heap_budget_mb_ < 1500) {
+        budget_cap = 224;
+      } else if (heap_budget_mb_ > 0 && heap_budget_mb_ < 3000) {
         budget_cap = 256;
-      } else if (heap_budget_mb_ > 0 && heap_budget_mb_ < 1200) {
-        budget_cap = 384;
       }
       effective_tile = std::min<int32_t>(effective_tile, budget_cap);
     } else {
-      effective_tile = std::min<int32_t>(effective_tile, 192);
+      effective_tile = std::min<int32_t>(effective_tile, 160);
     }
-    // Keep tile sizes even for Real-CUGAN UNet compatibility.
-    return std::max<int32_t>(64, (effective_tile + 1) & ~1);
+    // Keep tile sizes 4-pixel aligned for 2-stage UNet models (Real-CUGAN).
+    return std::max<int32_t>(64, (effective_tile + 3) & ~3);
   }
 
   void configureExtractorAllocators(ncnn::Extractor& ex) const {
@@ -579,38 +540,16 @@ class Engine {
                             std::string& err) {
     const int xtiles = (width + effective_tile - 1) / effective_tile;
     const int ytiles = (height + effective_tile - 1) / effective_tile;
-
-    // Optional fast global SE pre-pass for Real-CUGAN when split across tiles.
-    std::vector<ncnn::Mat> global_gaps;
-    if (use_sync_gap_ && (xtiles * ytiles > 1)) {
-      if (isCancelled(cancel_gen_ptr, expected_gen)) {
-        return KIRA_NCNN_CANCELLED;
-      }
-      ncnn::Mat proxy = buildGlobalProxyMat(src_rgba, width, height, prepadding_);
-      ncnn::Extractor ex = net_.create_extractor();
-      configureExtractorAllocators(ex);
-      ex.input(input_blob_.c_str(), proxy);
-      static const char* kGapNames[4] = {"gap0", "gap1", "gap2", "gap3"};
-      global_gaps.resize(4);
-      bool ok = true;
-      for (int i = 0; i < 4; ++i) {
-        if (ex.extract(kGapNames[i], global_gaps[i]) != 0 ||
-            global_gaps[i].empty()) {
-          ok = false;
-          break;
-        }
-      }
-      if (!ok) {
-        global_gaps.clear();
-      }
-    }
-
     const int out_full_w = width * scale_;
+
+    // Keep per-tile execution self-contained without cross-extractor gap blob
+    // injection, which can trigger Vulkan allocator/shape faults on mobile GPUs.
+    (void)use_sync_gap_;
 
     for (int yi = 0; yi < ytiles; ++yi) {
       const int tile_y = yi * effective_tile;
       const int tile_h = std::min<int>(effective_tile, height - tile_y);
-      const int extra_bottom = tile_h & 1;
+      const int extra_bottom = (4 - (tile_h & 3)) & 3;
 
       for (int xi = 0; xi < xtiles; ++xi) {
         if (isCancelled(cancel_gen_ptr, expected_gen)) {
@@ -619,7 +558,7 @@ class Engine {
 
         const int tile_x = xi * effective_tile;
         const int tile_w = std::min<int>(effective_tile, width - tile_x);
-        const int extra_right = tile_w & 1;
+        const int extra_right = (4 - (tile_w & 3)) & 3;
 
         const int pad_left = prepadding_;
         const int pad_top = prepadding_;
@@ -635,12 +574,6 @@ class Engine {
           ncnn::Extractor ex = net_.create_extractor();
           configureExtractorAllocators(ex);
           ex.input(input_blob_.c_str(), in_tile);
-          if (global_gaps.size() == 4) {
-            ex.input("gap0", global_gaps[0]);
-            ex.input("gap1", global_gaps[1]);
-            ex.input("gap2", global_gaps[2]);
-            ex.input("gap3", global_gaps[3]);
-          }
           if (ex.extract(output_blob_.c_str(), out_tile) != 0 ||
               out_tile.empty() || out_tile.c < 3) {
             err = "ncnn inference extraction failed";

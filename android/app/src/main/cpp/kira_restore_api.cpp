@@ -515,6 +515,12 @@ bool Engine::runTileWithSize(const LoadedModel& model,
   const int32_t ext_w = pad_x1 - pad_x0;
   const int32_t ext_h = pad_y1 - pad_y0;
 
+  if (!upload_buf_.mapped || !download_buf_.mapped ||
+      input_image_.image == VK_NULL_HANDLE ||
+      output_image_.image == VK_NULL_HANDLE) {
+    err = "Vulkan slot pool is not initialized";
+    return false;
+  }
   if (static_cast<uint32_t>(ext_w) > pool_dim_ ||
       static_cast<uint32_t>(ext_h) > pool_dim_) {
     err = "Tile patch exceeds allocated GPU pool dimension";
@@ -738,8 +744,10 @@ int32_t Engine::runImage(int32_t model_id,
   }
 
   const LoadedModel& model = it->second;
-  int32_t effective_tile = tile_size > 0 ? tile_size : 384;
-  effective_tile = std::max<int32_t>(128, std::min<int32_t>(512, effective_tile));
+  const int32_t max_safe_tile = model.output_scale >= 2u ? 384 : 512;
+  int32_t effective_tile = tile_size > 0 ? tile_size : 320;
+  effective_tile =
+      std::max<int32_t>(128, std::min<int32_t>(max_safe_tile, effective_tile));
   effective_tile = (effective_tile + 15) & ~15;
 
   const uint32_t req_dim =

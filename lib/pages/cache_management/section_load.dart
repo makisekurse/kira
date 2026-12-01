@@ -68,6 +68,8 @@ extension _CacheSectionLoad on _CacheManagementPageState {
     final legacyStats = await SrDiskCache.instance.inspectLegacyTempCache();
     final ncnnDir = Directory('${tempDir.path}${sep}kira_ncnn_cache');
     final ncnnStats = await _directoryStats(ncnnDir, collectItems: false);
+    final exportsDir = Directory('${tempDir.path}${sep}kira_exports');
+    final exportsStats = await _directoryStats(exportsDir, collectItems: false);
     final logsDir = Directory('${supportDir.path}${sep}logs');
     final logsStats = await _directoryStats(logsDir, collectItems: false);
 
@@ -85,6 +87,15 @@ extension _CacheSectionLoad on _CacheManagementPageState {
     }
 
     return [
+      _TempDiagnosticItem(
+        id: 'temp:exported_packs',
+        kind: _TempDiagnosticKind.exportedPacks,
+        label: '已导出资源包 (.kirapack)',
+        icon: Icons.inventory_2_outlined,
+        fileCount: exportsStats.fileCount,
+        sizeBytes: exportsStats.sizeBytes,
+        targetPath: exportsDir.path,
+      ),
       _TempDiagnosticItem(
         id: 'temp:legacy_sr',
         kind: _TempDiagnosticKind.legacySr,

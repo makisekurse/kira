@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 
 import '../../models/sr_profile.dart';
 import '../../models/sr_queue_models.dart';
-import '../../utils/adaptive_motion.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/sr_queue_manager.dart';
 import 'reader_restore_engine.dart';
@@ -94,15 +93,13 @@ class ReaderEnhancedImage extends StatefulWidget {
 }
 
 class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
-  static const Duration _revealCrossfadeDuration = Duration(milliseconds: 120);
-
   ImageStream? _sharpenStream;
   ImageStreamListener? _sharpenStreamListener;
   ImageInfo? _sharpenSourceInfo;
   ui.FragmentProgram? _sharpenProgram;
 
   File? _srFile;
-  bool _animateSrReveal = false;
+  ImageProvider? _srProvider;
   int _requestToken = 0;
 
   bool get _srWanted =>
@@ -112,8 +109,6 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
 
   bool get _sharpenWanted =>
       !widget.compareOriginal && !_srWanted && widget.sharpness > 0;
-
-  SrProfile? get _profile => widget.srPageSpec?.profile;
 
   @override
   void initState() {
@@ -160,7 +155,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     // 退回非 SR 模式（关闭增强或对比原图或仅 L1 锐化）
     _requestToken++;
     _srFile = null;
-    _animateSrReveal = false;
+    _srProvider = null;
 
     if (oldWidget.srPageSpec != null && widget.srPageSpec == null) {
       _reportStatus(
@@ -187,6 +182,49 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     super.dispose();
   }
 
+  /// 为落盘超分图附加屏幕安全解码上限（1440..2880 px），避免 4K~6K 裸纹理撑爆 GPU 内存。
+  ImageProvider _cappedSrProvider(File file) {
+    final base = FileImage(file);
+    final mq = MediaQuery.maybeOf(context);
+    if (mq == null) return base;
+    final isHorizontal = widget.width == null && widget.height != null;
+    final maxEdge =
+        ((isHorizontal ? mq.size.height : mq.size.width) *
+                mq.devicePixelRatio *
+                1.5)
+            .round()
+            .clamp(1440, 2880);
+    return ResizeImage.resizeIfNeeded(
+      isHorizontal ? null : maxEdge,
+      isHorizontal ? maxEdge : null,
+      base,
+    );
+  }
+
+  /// 预解码超分图后再切入展示，配合单一 Image(gaplessPlayback: true) 实现 0 帧黑闪无缝变清晰。
+  void _promoteSrFile(File file, int token, {VoidCallback? onPromoted}) {
+    if (!mounted) return;
+    if (_srFile?.path == file.path && _srProvider != null) {
+      onPromoted?.call();
+      return;
+    }
+    final provider = _cappedSrProvider(file);
+    unawaited(() async {
+      try {
+        await precacheImage(provider, context);
+      } catch (_) {
+        // 解码异常时静默保留原图，不闪烁报错。
+        return;
+      }
+      if (!mounted || token != _requestToken || !_srWanted) return;
+      setState(() {
+        _srFile = file;
+        _srProvider = provider;
+      });
+      onPromoted?.call();
+    }());
+  }
+
   void _onDiskCacheChanged() {
     if (!mounted || !_srWanted) return;
     final spec = widget.srPageSpec!;
@@ -200,7 +238,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       // 外部清理了该页缓存：退回原图并按需重新调度。
       setState(() {
         _srFile = null;
-        _animateSrReveal = false;
+        _srProvider = null;
       });
       if (widget.active) {
         _syncSrState(initialSync: false);
@@ -208,22 +246,24 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       return;
     }
     if (hit != null && _srFile?.path != hit.path) {
-      final wasMiss = _srFile == null;
-      setState(() {
-        _srFile = hit;
-        _animateSrReveal = wasMiss;
-      });
-      if (widget.active) {
-        _reportStatus(
-          spec.profile,
-          const ReaderRestoreStatus(
-            ReaderRestoreStage.ready,
-            cacheHit: true,
-            detail: '磁盘 WebP 直出',
-          ),
-        );
-        _notifyEnhancedReady();
-      }
+      final token = ++_requestToken;
+      _promoteSrFile(
+        hit,
+        token,
+        onPromoted: () {
+          if (widget.active) {
+            _reportStatus(
+              spec.profile,
+              const ReaderRestoreStatus(
+                ReaderRestoreStage.ready,
+                cacheHit: true,
+                detail: '磁盘缓存直出',
+              ),
+            );
+            _notifyEnhancedReady();
+          }
+        },
+      );
     }
   }
 
@@ -239,26 +279,47 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       spec.pageIndex,
     );
     if (hit != null) {
-      _requestToken++;
-      _srFile = hit;
-      _animateSrReveal = false;
-      if (widget.active) {
-        _reportStatus(
-          spec.profile,
-          const ReaderRestoreStatus(
-            ReaderRestoreStage.ready,
-            cacheHit: true,
-            detail: '磁盘 WebP 直出',
-          ),
+      final token = ++_requestToken;
+      if (initialSync) {
+        // 首次挂载已命中缓存：直接走 SR provider（initState 时 MediaQuery 尚不可用，由 build 兜底）。
+        _srFile = hit;
+        _srProvider = null;
+        if (widget.active) {
+          _reportStatus(
+            spec.profile,
+            const ReaderRestoreStatus(
+              ReaderRestoreStage.ready,
+              cacheHit: true,
+              detail: '磁盘缓存直出',
+            ),
+          );
+          _notifyEnhancedReady();
+        }
+      } else {
+        _promoteSrFile(
+          hit,
+          token,
+          onPromoted: () {
+            if (widget.active) {
+              _reportStatus(
+                spec.profile,
+                const ReaderRestoreStatus(
+                  ReaderRestoreStage.ready,
+                  cacheHit: true,
+                  detail: '磁盘缓存直出',
+                ),
+              );
+              _notifyEnhancedReady();
+            }
+          },
         );
-        _notifyEnhancedReady();
       }
       return;
     }
 
     if (initialSync) {
       _srFile = null;
-      _animateSrReveal = false;
+      _srProvider = null;
     }
 
     if (!widget.active) return;
@@ -291,22 +352,24 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
         case SrPageOutcomeStatus.computed:
           if (result.file != null) {
             final isLiveCompute = result.status == SrPageOutcomeStatus.computed;
-            setState(() {
-              _srFile = result.file;
-              _animateSrReveal = isLiveCompute;
-            });
-            _reportStatus(
-              spec.profile,
-              ReaderRestoreStatus(
-                ReaderRestoreStage.ready,
-                elapsedMs: result.elapsedMs,
-                cacheHit: !isLiveCompute,
-                detail: isLiveCompute
-                    ? (result.backendName ?? '现场推理')
-                    : '磁盘 WebP 直出',
-              ),
+            _promoteSrFile(
+              result.file!,
+              token,
+              onPromoted: () {
+                _reportStatus(
+                  spec.profile,
+                  ReaderRestoreStatus(
+                    ReaderRestoreStage.ready,
+                    elapsedMs: result.elapsedMs,
+                    cacheHit: !isLiveCompute,
+                    detail: isLiveCompute
+                        ? (result.backendName ?? '现场推理')
+                        : '磁盘缓存直出',
+                  ),
+                );
+                _notifyEnhancedReady();
+              },
             );
-            _notifyEnhancedReady();
           }
         case SrPageOutcomeStatus.skippedHighRes:
           _reportStatus(
@@ -410,19 +473,6 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     );
   }
 
-  Widget _buildSrFileImage(File file) {
-    return Image(
-      key: ValueKey('sr-webp-${file.path}'),
-      image: FileImage(file),
-      fit: widget.fit,
-      alignment: widget.alignment,
-      width: widget.width,
-      height: widget.height,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => _buildPlainImage(),
-    );
-  }
-
   Widget _buildSharpenedWidget(ui.Image image, ui.FragmentProgram shader) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -471,23 +521,19 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
   Widget build(BuildContext context) {
     if (_srWanted) {
       final srFile = _srFile;
-      if (srFile != null) {
-        if (!_animateSrReveal) {
-          return _buildSrFileImage(srFile);
-        }
-        return AnimatedSwitcher(
-          duration: adaptiveDuration(context, _revealCrossfadeDuration),
-          switchInCurve: Curves.easeOut,
-          switchOutCurve: Curves.easeIn,
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            alignment: widget.alignment,
-            fit: StackFit.passthrough,
-            children: [...previousChildren, ?currentChild],
-          ),
-          child: _buildSrFileImage(srFile),
-        );
-      }
-      return _buildPlainImage(key: ValueKey('sr-orig-${_profile?.id ?? ''}'));
+      final activeProvider = srFile != null
+          ? (_srProvider ??= _cappedSrProvider(srFile))
+          : widget.imageProvider;
+      // 始终复用同一 Image 实例 + gaplessPlayback: true，原图到超分图单帧原地变清晰、绝不黑闪。
+      return Image(
+        image: activeProvider,
+        fit: widget.fit,
+        alignment: widget.alignment,
+        width: widget.width,
+        height: widget.height,
+        gaplessPlayback: true,
+        errorBuilder: srFile != null ? (_, _, _) => _buildPlainImage() : null,
+      );
     }
 
     if (!_sharpenWanted) {

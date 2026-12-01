@@ -405,14 +405,16 @@ class SrDiskCache extends ChangeNotifier {
     return _chapterIndex[key]?.length ?? 0;
   }
 
-  /// 扫描整部漫画各话已缓存的最高超分页数（不区分模型），供详情页与本地漫画展示超分徽标。
-  Future<Map<String, int>> scanComicChapterCounts(String comicPathWord) async {
+  /// 扫描整部漫画各话已缓存的最高超分页数与批量完成标记（不区分模型）。
+  Future<Map<String, SrChapterCacheInfo>> scanComicChapterCacheInfo(
+    String comicPathWord,
+  ) async {
     final root = await ensureInitialized();
     if (root == null) return const {};
     final comicDir = Directory(comicDirPathSync(comicPathWord)!);
     if (!await comicDir.exists()) return const {};
 
-    final result = <String, int>{};
+    final result = <String, SrChapterCacheInfo>{};
     try {
       await for (final chapterEntity in comicDir.list(followLinks: false)) {
         if (chapterEntity is! Directory) continue;
@@ -420,6 +422,7 @@ class SrDiskCache extends ChangeNotifier {
         final chapterUuid =
             (chapterMeta?['chapterUuid'] as String?)?.trim() ??
             p.basename(chapterEntity.path);
+        final batchCompleted = chapterMeta?['batchCompleted'] == true;
         var maxPages = 0;
         await for (final profileEntity in chapterEntity.list(
           followLinks: false,
@@ -437,11 +440,47 @@ class SrDiskCache extends ChangeNotifier {
           if (count > maxPages) maxPages = count;
         }
         if (maxPages > 0) {
-          result[chapterUuid] = maxPages;
+          result[chapterUuid] = SrChapterCacheInfo(
+            maxPages: maxPages,
+            batchCompleted: batchCompleted,
+          );
         }
       }
     } catch (_) {}
     return result;
+  }
+
+  /// 扫描整部漫画各话已缓存的最高超分页数（不区分模型）。
+  Future<Map<String, int>> scanComicChapterCounts(String comicPathWord) async {
+    final info = await scanComicChapterCacheInfo(comicPathWord);
+    return {for (final entry in info.entries) entry.key: entry.value.maxPages};
+  }
+
+  /// 标记章节的后台批量超分队列已完整完成（用于已下载章节准确展示完成星标）。
+  Future<void> markChapterBatchCompleted({
+    required String comicPathWord,
+    required String chapterUuid,
+    String? chapterName,
+    int? totalPages,
+  }) async {
+    final root = await ensureInitialized();
+    if (root == null) return;
+    final chapterDirPath = chapterDirPathSync(comicPathWord, chapterUuid);
+    if (chapterDirPath == null) return;
+    final chapterDir = Directory(chapterDirPath);
+    if (!await chapterDir.exists()) return;
+    final meta = await _readMeta(chapterDir.path) ?? <String, dynamic>{};
+    meta['chapterUuid'] = chapterUuid;
+    if (chapterName != null && chapterName.trim().isNotEmpty) {
+      meta['chapterName'] = chapterName.trim();
+    }
+    if (totalPages != null && totalPages > 0) {
+      meta['totalPages'] = totalPages;
+    }
+    meta['batchCompleted'] = true;
+    meta['updatedAt'] = DateTime.now().millisecondsSinceEpoch;
+    await _writeMeta(chapterDir.path, meta);
+    notifyListeners();
   }
 
   /// 页面新落盘后调用：更新内存索引、清理旧扩展名冗余、懒写元数据并触发节流 LRU 清理。

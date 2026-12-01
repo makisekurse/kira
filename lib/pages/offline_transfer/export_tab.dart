@@ -22,6 +22,7 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
   bool _exporting = false;
   OfflinePackProgress? _progress;
   OfflinePackExportResult? _lastResult;
+  List<OfflinePackExportFile> _exportedPacks = const [];
 
   @override
   bool get wantKeepAlive => true;
@@ -30,6 +31,58 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
   void initState() {
     super.initState();
     unawaited(_loadCatalog());
+    unawaited(_loadExportedPacks());
+  }
+
+  Future<void> _loadExportedPacks() async {
+    final packs = await OfflinePackService.listExportedPacks();
+    if (!mounted) return;
+    setState(() => _exportedPacks = packs);
+  }
+
+  Future<void> _deleteSingleExportedPack(String path) async {
+    final deleted = await OfflinePackService.deleteExportedPack(path);
+    if (!mounted) return;
+    if (_lastResult?.outputPath == path) {
+      setState(() => _lastResult = null);
+    }
+    await _loadExportedPacks();
+    if (!mounted) return;
+    showToast(context, deleted ? '已删除资源包并释放空间' : '该资源包已不存在');
+  }
+
+  Future<void> _clearAllExportedPacks() async {
+    if (_exportedPacks.isEmpty) return;
+    final totalBytes = _exportedPacks.fold<int>(
+      0,
+      (sum, f) => sum + f.sizeBytes,
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清空暂存资源包'),
+        content: Text(
+          '将删除 ${_exportedPacks.length} 个已导出的 .kirapack 文件（共 ${_formatPackBytes(totalBytes)}），不影响已下载的本地漫画与超分缓存。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('全部删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final count = await OfflinePackService.clearExportedPacks();
+    if (!mounted) return;
+    setState(() => _lastResult = null);
+    await _loadExportedPacks();
+    if (!mounted) return;
+    showToast(context, '已清理 $count 个暂存资源包');
   }
 
   Future<void> _loadCatalog() async {
@@ -167,6 +220,7 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
         _exporting = false;
         _lastResult = result;
       });
+      unawaited(_loadExportedPacks());
       showToast(context, '资源包已生成（${_formatPackBytes(result.fileSizeBytes)}）');
     } catch (e, stack) {
       unawaited(
@@ -182,7 +236,7 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
     }
   }
 
-  Future<void> _shareExportedFile(OfflinePackExportResult result) async {
+  Future<void> _shareFilePath(String path, {String? text}) async {
     try {
       final box = context.findRenderObject() as RenderBox?;
       final origin = box != null
@@ -190,10 +244,9 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
           : null;
       await SharePlus.instance.share(
         ShareParams(
-          files: [XFile(result.outputPath)],
-          subject: p.basename(result.outputPath),
-          text:
-              'Kira 离线资源包（${result.manifest.totalComics} 部漫画 · ${result.manifest.totalChapters} 话）',
+          files: [XFile(path)],
+          subject: p.basename(path),
+          text: text ?? 'Kira 离线资源包',
           sharePositionOrigin: origin,
         ),
       );
@@ -209,6 +262,94 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
         showToast(context, '调起系统分享失败：$e', isError: true);
       }
     }
+  }
+
+  Future<void> _shareExportedFile(OfflinePackExportResult result) =>
+      _shareFilePath(
+        result.outputPath,
+        text:
+            'Kira 离线资源包（${result.manifest.totalComics} 部漫画 · ${result.manifest.totalChapters} 话）',
+      );
+
+  Widget _buildExportedPacksCard(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final totalBytes = _exportedPacks.fold<int>(
+      0,
+      (sum, f) => sum + f.sizeBytes,
+    );
+    return Card(
+      key: const ValueKey('pack-exported-files-card'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.md,
+          AppSpacing.md,
+          AppSpacing.xs,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.folder_zip_outlined, size: 18, color: cs.primary),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    '已导出的暂存资源包（${_exportedPacks.length} 个 · ${_formatPackBytes(totalBytes)}）',
+                    style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('pack-exported-clear-all-btn'),
+                  onPressed: _clearAllExportedPacks,
+                  child: const Text('全部清理'),
+                ),
+              ],
+            ),
+            Text(
+              '发送完成后可随时在此删除（或在「缓存管理 → 其他临时缓存」一键清理），不会影响本地漫画与超分缓存。',
+              style: AppTypography.meta(
+                tt,
+              )?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            for (final pack in _exportedPacks)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  pack.fileName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  _formatPackBytes(pack.sizeBytes),
+                  style: AppTypography.meta(
+                    tt,
+                  )?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: '分享',
+                      icon: const Icon(Icons.share_outlined, size: 18),
+                      onPressed: () => _shareFilePath(pack.path),
+                    ),
+                    IconButton(
+                      key: ValueKey('pack-exported-delete-${pack.fileName}'),
+                      tooltip: '删除释放空间',
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      onPressed: () => _deleteSingleExportedPack(pack.path),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -239,6 +380,26 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
       );
     }
     if (_catalog.isEmpty) {
+      if (_exportedPacks.isNotEmpty) {
+        return ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            _buildExportedPacksCard(context),
+            const SizedBox(height: AppSpacing.xl),
+            Icon(
+              Icons.inventory_2_outlined,
+              size: AppIconSize.empty,
+              color: cs.onSurfaceVariant,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              '暂无可导出的离线漫画或超分缓存',
+              textAlign: TextAlign.center,
+              style: tt.titleMedium,
+            ),
+          ],
+        );
+      }
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.xl),
@@ -285,7 +446,13 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
                 _ExportDoneCard(
                   result: _lastResult!,
                   onShare: () => _shareExportedFile(_lastResult!),
+                  onDelete: () =>
+                      _deleteSingleExportedPack(_lastResult!.outputPath),
                 ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              if (_exportedPacks.isNotEmpty) ...[
+                _buildExportedPacksCard(context),
                 const SizedBox(height: AppSpacing.md),
               ],
               Card(
@@ -330,7 +497,7 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
                           Expanded(
                             child: Text(
                               _customOutputDir == null
-                                  ? '导出位置：默认暂存目录（完成后一键系统分享/互传）'
+                                  ? '导出位置：默认暂存目录（完成后一键分享，用完可原地删除）'
                                   : '导出位置：$_customOutputDir',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -518,8 +685,13 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
 class _ExportDoneCard extends StatelessWidget {
   final OfflinePackExportResult result;
   final VoidCallback onShare;
+  final VoidCallback onDelete;
 
-  const _ExportDoneCard({required this.result, required this.onShare});
+  const _ExportDoneCard({
+    required this.result,
+    required this.onShare,
+    required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -561,14 +733,27 @@ class _ExportDoneCard extends StatelessWidget {
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: AppSpacing.sm),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const ValueKey('pack-export-share-btn'),
-              onPressed: onShare,
-              icon: const Icon(Icons.share_rounded, size: AppIconSize.md),
-              label: const Text('一键分享到另一台设备'),
-            ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('pack-export-delete-btn'),
+                onPressed: onDelete,
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: AppIconSize.md,
+                ),
+                label: const Text('用完删除此包'),
+              ),
+              FilledButton.icon(
+                key: const ValueKey('pack-export-share-btn'),
+                onPressed: onShare,
+                icon: const Icon(Icons.share_rounded, size: AppIconSize.md),
+                label: const Text('一键分享到另一台设备'),
+              ),
+            ],
           ),
         ],
       ),

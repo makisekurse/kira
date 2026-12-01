@@ -179,7 +179,9 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
     );
     final progress = _downloads.progressOf(widget.pathWord, chapter.uuid);
     final isSelected = _selectedChapterIds.contains(chapter.uuid);
-    final hasSrCache = (_srCachedCounts[chapter.uuid] ?? 0) > 0;
+    final srInfo = _srChapterCacheInfo[chapter.uuid];
+    final hasSrCache =
+        isDownloaded && srInfo != null && srInfo.isCompleteFor(chapter.size);
 
     // 已下载时右上角有勾选徽标，副标题仍显示页数即可
     final subtitle = isDownloading && progress != null

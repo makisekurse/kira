@@ -305,6 +305,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   // Map 保持插入序，超限时淘汰最早写入的项。
   final Map<String, Size> _imageNaturalSizes = {};
   final Set<String> _failedImageSources = {};
+  final Set<String> _mountedOriginalPageKeys = {};
 
   // 双页拼页与翻页条目状态：按章节 UUID 记录一键错位纠偏断点，不跨章配对。
   final Map<String, List<int>> _pairingRestarts = {};
@@ -499,7 +500,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   void _onSrStateChanged() {
     if (!mounted) return;
-    setState(() {});
+    // 单页原图升级由 ReaderEnhancedImage 独立监听并无闪切换；整页仅在工具栏/画质面板打开时刷新计数，
+    // 避免每算完一页都整页重绘或强拆正在显示的页面组件引发闪屏。
+    if (_qualityPanelOpen || _showToolbar) {
+      setState(() {});
+    }
   }
 
   Future<void> _refreshActiveAiSrModel() async {
@@ -515,8 +520,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (!mounted) return;
     if (_activeAiSrModel?.spec.id != resolved?.spec.id ||
         _activeAiSrModel?.paramPath != resolved?.paramPath) {
-      setState(() => _activeAiSrModel = resolved);
-      unawaited(_syncSrChapterIndices());
+      _activeAiSrModel = resolved;
+      if (!_loading) {
+        setState(() {});
+        unawaited(_syncSrChapterIndices());
+      }
     }
   }
 

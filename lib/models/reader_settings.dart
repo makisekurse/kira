@@ -88,15 +88,15 @@ enum SrPerformanceMode {
   const SrPerformanceMode(this.storageValue);
 
   int get maxNcnnTileSize => switch (this) {
-    SrPerformanceMode.balanced => 256,
-    SrPerformanceMode.performance => 384,
-    SrPerformanceMode.ultra => 512,
+    SrPerformanceMode.balanced => 192,
+    SrPerformanceMode.performance => 256,
+    SrPerformanceMode.ultra => 384,
   };
 
   int get maxRestoreTileSize => switch (this) {
     SrPerformanceMode.balanced => 256,
-    SrPerformanceMode.performance => 384,
-    SrPerformanceMode.ultra => 512,
+    SrPerformanceMode.performance => 320,
+    SrPerformanceMode.ultra => 384,
   };
 
   static SrPerformanceMode fromStorage(String? value) => switch (value) {

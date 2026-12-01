@@ -60,10 +60,9 @@ extension _ReaderChapterData on _ReaderPageState {
       _scrollTailIndex = -1;
     });
     try {
-      // 进章并发预热超分 Worker，避免首张图等待原生库/Vulkan 初始化。
-      if (_activeSrProfile != null) {
-        unawaited(_srQueue.warmUpForProfile(_activeSrProfile));
-      }
+      // 进章前先并行解析已安装的 AI 模型（纯本地文件读取 <2ms），确保首帧即可识别超分状态不闪切；
+      // 不在路由转场动画期间抢跑拉起原生 Vulkan 计算设备，避免与 Flutter Impeller 争抢驱动锁。
+      final aiModelFuture = _refreshActiveAiSrModel();
       final detail =
           (forceRefresh
               ? null
@@ -76,6 +75,7 @@ extension _ReaderChapterData on _ReaderPageState {
             _currentUuid,
             forceRefresh: forceRefresh,
           );
+      await aiModelFuture;
       if (detail.contents.isEmpty) {
         throw StateError('Chapter has no readable pages');
       }
@@ -107,6 +107,7 @@ extension _ReaderChapterData on _ReaderPageState {
         _imageRetryTokens.clear();
         _imageNaturalSizes.clear();
         _failedImageSources.clear();
+        _mountedOriginalPageKeys.clear();
         // 重置连续阅读链：首项即当前章节。
         _chain
           ..clear()

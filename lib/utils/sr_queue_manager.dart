@@ -26,6 +26,8 @@ import 'sr_diagnostics.dart';
 import 'sr_disk_cache.dart';
 import 'sr_image_codec.dart';
 
+export 'sr_disk_cache.dart' show SrChapterCacheInfo;
+
 part 'sr_queue_batch.dart';
 
 typedef SrSourceFileResolver = Future<File?> Function(SrPageSpec spec);
@@ -147,7 +149,7 @@ class SrQueueManager extends ChangeNotifier {
   static const String _keyQueueState = 'sr_queue_state_v1';
   static const int _queueStateVersion = 1;
   static const String _workDirName = 'kira_sr_work';
-  static const int _maxConcurrentEncodes = 2;
+  static const int _maxConcurrentEncodes = 1;
 
   final SrDiskCache diskCache;
   final SrImageCodec _codec;

@@ -854,8 +854,17 @@ extension _ReaderImagePipeline on _ReaderPageState {
     Widget image;
 
     // 命中结构化磁盘超分缓存（含跨模型已导入缓存）且非「原图对比」时：直接首帧直出（0ms 零重算、零闪烁）。
+    // 若该页首帧是以原图 + ReaderEnhancedImage 挂载的，后续算完落盘继续由 ReaderEnhancedImage 原地
+    // 预解码无闪切换，不再整棵销毁替换为 _buildDirectSrCachedImage，彻底消除闪一下的现象。
     final activeProfile = _qualityCompareOriginal ? null : _activeSrProfile;
-    final directHit = _peekDirectSrHit(chapter.uuid, localIndex);
+    final pageMountKey = '${chapter.uuid}|$localIndex';
+    final stayInEnhancer = _mountedOriginalPageKeys.contains(pageMountKey);
+    final directHit = stayInEnhancer
+        ? null
+        : _peekDirectSrHit(chapter.uuid, localIndex);
+    if (directHit == null && !_qualityCompareOriginal) {
+      _mountedOriginalPageKeys.add(pageMountKey);
+    }
 
     if (directHit != null) {
       image = _buildDirectSrCachedImage(

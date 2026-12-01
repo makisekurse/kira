@@ -509,6 +509,7 @@ bool Engine::ensureSlotPool(uint32_t required_dim,
                         VK_IMAGE_USAGE_STORAGE_BIT |
                             VK_IMAGE_USAGE_SAMPLED_BIT,
                         slot, err)) {
+      destroySlotPool();
       return false;
     }
     inter_images_1x_.push_back(slot);
@@ -521,6 +522,7 @@ bool Engine::ensureSlotPool(uint32_t required_dim,
                         VK_IMAGE_USAGE_STORAGE_BIT |
                             VK_IMAGE_USAGE_SAMPLED_BIT,
                         slot, err)) {
+      destroySlotPool();
       return false;
     }
     inter_images_2x_.push_back(slot);

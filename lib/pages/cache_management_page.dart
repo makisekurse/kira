@@ -103,10 +103,14 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   final Set<String> _revealedSensitiveKeys = {};
   bool _selectionMode = false;
   final Set<String> _selectedSectionIds = {};
+  bool _srSectionExpanded = false;
+  final Set<String> _expandedSrComicPaths = {};
+  final Set<String> _expandedSrChapterPaths = {};
   bool _srBatchSelecting = false;
   final Set<String> _selectedSrChapterPaths = {};
   bool _skipSrDeleteConfirmInSession = false;
   final ScrollController _scrollController = ScrollController();
+  final ScrollController _srListScrollController = ScrollController();
   final TextEditingController _kvSearchController = TextEditingController();
   String _kvQuery = '';
   _KvSortMode _kvSortMode = _KvSortMode.name;
@@ -124,6 +128,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _srListScrollController.dispose();
     _kvSearchController.dispose();
     super.dispose();
   }
@@ -244,14 +249,45 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   }
 
   void _pruneSelectedSrChapters(SrCacheInventory inventory) {
-    final validPaths = <String>{
+    final validComicPaths = <String>{
+      for (final comic in inventory.comics) comic.dirPath,
+    };
+    final validChapterPaths = <String>{
       for (final comic in inventory.comics)
         for (final chapter in comic.chapters) chapter.dirPath,
     };
-    _selectedSrChapterPaths.removeWhere((path) => !validPaths.contains(path));
-    if (validPaths.isEmpty) {
+    _expandedSrComicPaths.removeWhere(
+      (path) => !validComicPaths.contains(path),
+    );
+    _expandedSrChapterPaths.removeWhere(
+      (path) => !validChapterPaths.contains(path),
+    );
+    _selectedSrChapterPaths.removeWhere(
+      (path) => !validChapterPaths.contains(path),
+    );
+    if (validChapterPaths.isEmpty) {
       _srBatchSelecting = false;
     }
+  }
+
+  void _toggleSrSectionExpanded() {
+    setState(() => _srSectionExpanded = !_srSectionExpanded);
+  }
+
+  void _toggleSrComicExpanded(String comicDirPath) {
+    setState(() {
+      if (!_expandedSrComicPaths.add(comicDirPath)) {
+        _expandedSrComicPaths.remove(comicDirPath);
+      }
+    });
+  }
+
+  void _toggleSrChapterExpanded(String chapterDirPath) {
+    setState(() {
+      if (!_expandedSrChapterPaths.add(chapterDirPath)) {
+        _expandedSrChapterPaths.remove(chapterDirPath);
+      }
+    });
   }
 
   /// 仅原地重扫超分磁盘缓存清点结果，保持列表滚动位置与所有展开状态纹丝不动。
@@ -373,9 +409,13 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
     final srModelBytes = _srModelSection?.sizeBytes ?? 0;
     final modelsAndFontsBytes = fontBytes + srModelBytes;
     final offlineDownloadsBytes = _offlineDownloads.totalBytes;
-    final maxSectionCardHeight = MediaQuery.sizeOf(context).height * 0.5;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxSectionCardHeight = screenHeight * 0.5;
     final maxSectionEntriesHeight = (maxSectionCardHeight - 73)
         .clamp(96.0, maxSectionCardHeight)
+        .toDouble();
+    final maxSrEntriesHeight = (screenHeight * 0.55)
+        .clamp(240.0, 560.0)
         .toDouble();
     final fontSection = _fontSection;
     final srModelSection = _srModelSection;
@@ -498,10 +538,18 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                   child: _SrDiskCacheSectionCard(
                     inventory: _srDiskInventory,
                     limitMb: UserManager().reader.srCacheLimitMb,
+                    maxEntriesHeight: maxSrEntriesHeight,
+                    expanded: _srSectionExpanded,
+                    expandedComicPaths: _expandedSrComicPaths,
+                    expandedChapterPaths: _expandedSrChapterPaths,
+                    listScrollController: _srListScrollController,
                     formatBytes: _formatBytes,
                     srBatchSelecting: _srBatchSelecting,
                     selectedChapterPaths: _selectedSrChapterPaths,
                     skipConfirmInSession: _skipSrDeleteConfirmInSession,
+                    onToggleExpanded: _toggleSrSectionExpanded,
+                    onToggleComicExpanded: _toggleSrComicExpanded,
+                    onToggleChapterExpanded: _toggleSrChapterExpanded,
                     onLimitChanged: _updateSrDiskLimitMb,
                     onClearAll: _clearAllSrDiskCache,
                     onDeleteComic: _deleteSrComic,

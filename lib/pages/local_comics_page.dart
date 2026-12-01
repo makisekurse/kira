@@ -89,7 +89,7 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
 
   final _downloads = DownloadManager();
   final _srQueue = SrQueueManager.instance;
-  Map<String, int> _srCachedCounts = const {};
+  Map<String, SrChapterCacheInfo> _srChapterCacheInfo = const {};
   final Set<String> _selectedChapterIds = {};
   bool _selectionMode = false;
   bool _reversed = true;
@@ -123,11 +123,11 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
   }
 
   Future<void> _loadSrCachedCounts() async {
-    final counts = await _srQueue.diskCache.scanComicChapterCounts(
+    final info = await _srQueue.diskCache.scanComicChapterCacheInfo(
       widget.pathWord,
     );
     if (!mounted) return;
-    setState(() => _srCachedCounts = counts);
+    setState(() => _srChapterCacheInfo = info);
   }
 
   void _handleChanged() {
@@ -275,12 +275,17 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
           final selected = _selectedChapterIds.contains(chapter.chapterUuid);
           final isLastRead = _lastBrowseId == chapter.chapterUuid;
           final isRead = _readChapterUuids.contains(chapter.chapterUuid);
+          final srInfo = _srChapterCacheInfo[chapter.chapterUuid];
+          final hasCompletedSr =
+              !chapter.isPartial &&
+              srInfo != null &&
+              srInfo.isCompleteFor(chapter.totalPages);
           return _LocalChapterCard(
             summary: chapter,
             selected: selected,
             isLastRead: isLastRead,
             isRead: isRead,
-            hasSrCache: (_srCachedCounts[chapter.chapterUuid] ?? 0) > 0,
+            hasSrCache: hasCompletedSr,
             selectionMode: _selectionMode,
             onRetry: () => _retryChapter(chapter.chapterUuid),
             onTap: () {

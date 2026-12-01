@@ -735,4 +735,77 @@ void main() {
     expect(find.text('第 ch_3 话'), findsNothing);
     expect(find.text('第 ch_4 话'), findsNothing);
   });
+
+  testWidgets('超分磁盘缓存包含大量章节时展开保持有界高度与虚拟化滚动，不撑爆卡片白屏', (tester) async {
+    await _setUpPaths(tester);
+    addTearDown(_tearDownPaths);
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+
+    final comicDir = Directory('${_supportDir.path}/sr_cache/comic_huge')
+      ..createSync(recursive: true);
+    File('${comicDir.path}/_meta.json').writeAsStringSync(
+      jsonEncode({'comicPathWord': 'comic_huge', 'comicName': '超长篇百话漫画'}),
+    );
+    for (var i = 1; i <= 80; i++) {
+      final id = i.toString().padLeft(3, '0');
+      final chapterDir = Directory('${comicDir.path}/ch_$id')
+        ..createSync(recursive: true);
+      File('${chapterDir.path}/_meta.json').writeAsStringSync(
+        jsonEncode({'chapterUuid': 'ch_$id', 'chapterName': '第 $id 话'}),
+      );
+      final pageFile = File('${chapterDir.path}/vk_artcnn_dn/0.jpg')
+        ..createSync(recursive: true);
+      // 递增字节数以便按大小降序排在可预测顺序（ch_080 在前，ch_001 在末）。
+      pageFile.writeAsBytesSync(List<int>.filled(512 + i * 16, 1));
+      File('${pageFile.parent.path}/_meta.json').writeAsStringSync(
+        jsonEncode({'profileId': 'vk_artcnn_dn', 'displayName': 'ArtCNN 2×'}),
+      );
+    }
+
+    await _pumpPage(tester);
+
+    final srTile = find.byKey(const ValueKey('cache-sr-disk-tile'));
+    await tester.ensureVisible(srTile);
+    await tester.tap(srTile);
+    await tester.pumpAndSettle();
+
+    final comicTitle = find.text('超长篇百话漫画');
+    await tester.ensureVisible(comicTitle);
+    await tester.tap(comicTitle);
+    await tester.pumpAndSettle();
+
+    // 卡片总高度必须严格有界（不超过逻辑屏高 960），绝不会撑出数千像素导致 Impeller 白屏。
+    final cardSize = tester.getSize(
+      find.byKey(const ValueKey('cache-sr-disk-card')),
+    );
+    expect(cardSize.height, lessThan(960));
+
+    final listBoxSize = tester.getSize(
+      find.byKey(const ValueKey('cache-sr-disk-list-box')),
+    );
+    expect(listBoxSize.height, lessThanOrEqualTo(560));
+
+    // 虚拟化验证：首部章节可见，尾部第 001 话尚未构建；滚到底部后可正常展开查看具体模型页。
+    expect(find.text('第 080 话'), findsOneWidget);
+    expect(find.text('第 001 话'), findsNothing);
+
+    final innerScrollable = find.descendant(
+      of: find.byKey(const ValueKey('cache-sr-disk-list')),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.text('第 001 话'),
+      300,
+      scrollable: innerScrollable,
+    );
+    expect(find.text('第 001 话'), findsOneWidget);
+
+    await tester.tap(find.text('第 001 话'));
+    await tester.pumpAndSettle();
+    expect(find.text('ArtCNN 2×'), findsOneWidget);
+  });
 }

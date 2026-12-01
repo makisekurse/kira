@@ -1,5 +1,22 @@
 part of 'sr_disk_cache.dart';
 
+class SrChapterCacheInfo {
+  final int maxPages;
+  final bool batchCompleted;
+
+  const SrChapterCacheInfo({
+    required this.maxPages,
+    required this.batchCompleted,
+  });
+
+  /// 仅当整话批量超分完成或已缓存页数覆盖整话页数时，视为该章节超分完成。
+  bool isCompleteFor(int totalPages) {
+    if (maxPages <= 0) return false;
+    if (batchCompleted) return true;
+    return totalPages > 0 && maxPages >= totalPages;
+  }
+}
+
 class SrPruneResult {
   final int deletedChapters;
   final int freedBytes;
