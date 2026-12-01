@@ -28,8 +28,8 @@
 | 安装包字段 | 类型 | 含义 |
 | --- | --- | --- |
 | `name` | string | 完整资产文件名 |
-| `platform` | string | `android` 或 `windows` |
-| `arch` | string | Android：`arm64-v8a` / `armeabi-v7a` / `x86_64`；Windows：`x64` |
+| `platform` | string | `android` |
+| `arch` | string | Android：`arm64-v8a`（仅发布与维护单一 `arm64-v8a` 版本） |
 | `size` | int | 文件大小，单位为字节 |
 | `download_url` | string | GitHub 原始完整下载直链，不内置第三方镜像 |
 | `sha256` | string | 64 位小写十六进制 SHA-256，不含算法前缀 |
@@ -41,7 +41,7 @@
 ## 发布与重试
 
 1. 标签推送与手动发布都检出 `refs/tags/<tag>`；手动入口使用输入标签。创建前要求标签与 `pubspec.yaml` 版本一致，并通过 `--verify-tag` 禁止自动创建缺失标签。
-2. 新 Release 要求本地包含全部 3 种 APK 和 Windows 安装包；发布后读取真实元信息，生成并上传清单。
+2. 新 Release 要求本地包含单一 `arm64-v8a` APK；发布后读取真实元信息，生成并上传清单。
 3. 已存在的公开正式 Release 直接复用，不覆盖安装包。清单缺失时补传；已有清单与生成结果一致时跳过上传。
 4. 包缺失、版本不一致、上传未完成或已有清单内容不同，均失败并保留远端现状，不自动删除或覆盖附件。网络、认证和权限错误不当作 Release 不存在。
 5. 清单失败时 Actions 报错，但已公开的安装包不撤回；可重跑失败的 job。清单成功后，CI 预览渠道同步从正式 Release 下载同一 arm64 包，避免重建包与正式包不一致。

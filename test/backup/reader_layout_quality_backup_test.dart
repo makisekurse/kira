@@ -67,6 +67,10 @@ void main() {
       await settings.setAiSrModelId('cugan_se_denoise2x_2x');
       await settings.setSrOnlyLowRes(false);
       await settings.setSrPrefetchNext(false);
+      await settings.setSrCacheLimitMb(1024);
+      await settings.setSrAutoQueueChapters(5);
+      await settings.setSrBgChargingOnly(true);
+      await settings.setSrBgPauseLowBattery(false);
 
       final document = (await service.capture()).select({
         BackupCategory.settings,
@@ -87,6 +91,10 @@ void main() {
       await settings.setAiSrModelId('');
       await settings.setSrOnlyLowRes(true);
       await settings.setSrPrefetchNext(true);
+      await settings.setSrCacheLimitMb(512);
+      await settings.setSrAutoQueueChapters(0);
+      await settings.setSrBgChargingOnly(false);
+      await settings.setSrBgPauseLowBattery(true);
 
       await service.restore(parsed, {BackupCategory.settings});
 
@@ -105,6 +113,10 @@ void main() {
       expect(settings.aiSrModelId, 'cugan_se_denoise2x_2x');
       expect(settings.srOnlyLowRes, isFalse);
       expect(settings.srPrefetchNext, isFalse);
+      expect(settings.srCacheLimitMb, 1024);
+      expect(settings.srAutoQueueChapters, 5);
+      expect(settings.srBgChargingOnly, isTrue);
+      expect(settings.srBgPauseLowBattery, isFalse);
     },
   );
 }

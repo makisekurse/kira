@@ -195,6 +195,9 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
       }
       if (srModels != null) {
         await ReaderSrModelManager.instance.deleteAllModels();
+        for (final m in srModels.models) {
+          await SrQueueManager.instance.onModelDeleted(m.id);
+        }
         await UserManager().reader.setAiSrEnabled(false);
         await UserManager().reader.setAiSrModelId('');
       }
@@ -371,8 +374,12 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
 
     try {
       await ReaderSrModelManager.instance.deleteAllModels();
+      for (final m in section.models) {
+        await SrQueueManager.instance.onModelDeleted(m.id);
+      }
       await UserManager().reader.setAiSrEnabled(false);
       await UserManager().reader.setAiSrModelId('');
+      await reloadRuntimeSettings();
       if (mounted) {
         showToast(context, l10n.cacheSrModelClearedToast);
       }

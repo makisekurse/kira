@@ -30,7 +30,7 @@ void copyError(const std::string& msg, char* buf, size_t cap) {
 
 bool isCancelled(const int32_t* cancel_gen_ptr, int32_t expected_gen) {
   if (!cancel_gen_ptr) return false;
-  return __atomic_load_n(cancel_gen_ptr, __ATOMIC_RELAXED) != expected_gen;
+  return __atomic_load_n(cancel_gen_ptr, __ATOMIC_ACQUIRE) != expected_gen;
 }
 
 inline int reflect101(int coord, int limit) {
@@ -348,7 +348,11 @@ class Engine {
   }
 
   void shutdown() {
-    savePipelineCache();
+    std::lock_guard<std::mutex> lock(mu_);
+    if (had_successful_gpu_run_ && !pipeline_cache_saved_) {
+      savePipelineCache();
+      pipeline_cache_saved_ = true;
+    }
     net_.clear();
     model_loaded_ = false;
 #if NCNN_VULKAN
@@ -369,6 +373,7 @@ class Engine {
                  int32_t prepadding,
                  int32_t sync_gap,
                  std::string& err) {
+    std::lock_guard<std::mutex> lock(mu_);
     if (!param_path || !bin_path || param_path[0] == '\0' ||
         bin_path[0] == '\0') {
       err = "Invalid model param or bin path";
@@ -413,11 +418,14 @@ class Engine {
                       const int32_t* cancel_gen_ptr,
                       int32_t expected_gen,
                       std::string& err) {
+    std::lock_guard<std::mutex> lock(mu_);
     if (!model_loaded_) {
       err = "No ncnn super-resolution model is loaded";
       return KIRA_NCNN_ERR;
     }
-    if (!src_rgba || !dst_rgba || width <= 0 || height <= 0) {
+    if (!src_rgba || !dst_rgba || width <= 0 || height <= 0 ||
+        static_cast<int64_t>(width) * scale_ > 16384 ||
+        static_cast<int64_t>(height) * scale_ > 16384) {
       err = "Invalid image dimensions or buffers";
       return KIRA_NCNN_ERR;
     }
@@ -550,9 +558,12 @@ class Engine {
 
     writeScaledAlpha(src_rgba, width, height, dst_rgba, scale_, has_alpha);
 
-    if (using_gpu_ && !pipeline_cache_saved_) {
-      savePipelineCache();
-      pipeline_cache_saved_ = true;
+    if (using_gpu_) {
+      had_successful_gpu_run_ = true;
+      if (!pipeline_cache_saved_) {
+        savePipelineCache();
+        pipeline_cache_saved_ = true;
+      }
     }
     return KIRA_NCNN_OK;
   }
@@ -633,9 +644,11 @@ class Engine {
     return true;
   }
 
+  std::mutex mu_;
   ncnn::Net net_;
   bool model_loaded_ = false;
   bool using_gpu_ = false;
+  bool had_successful_gpu_run_ = false;
   int32_t cpu_threads_ = 4;
   int32_t heap_budget_mb_ = 0;
   std::string backend_name_;

@@ -36,27 +36,53 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        val platformToAbi = mapOf(
+            "android-arm" to "armeabi-v7a",
+            "android-arm64" to "arm64-v8a",
+            "android-x64" to "x86_64",
+        )
         val targetPlatforms = (project.findProperty("target-platform") as String?)
             ?.split(",")
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
             ?: emptyList()
-        if (targetPlatforms.isNotEmpty()) {
-            val platformToAbi = mapOf(
-                "android-arm" to "armeabi-v7a",
-                "android-arm64" to "arm64-v8a",
-                "android-x64" to "x86_64",
-            )
-            val resolvedAbis = targetPlatforms.mapNotNull { platformToAbi[it] }
-            if (resolvedAbis.isNotEmpty()) {
-                ndk {
-                    abiFilters.addAll(resolvedAbis)
-                }
-            }
+        // 本仓库仅发布维护单一 arm64-v8a 版本；若显式传入 target-platform（如调试模拟器）则按传入值编译。
+        val resolvedAbis = targetPlatforms
+            .mapNotNull { platformToAbi[it] }
+            .ifEmpty { listOf("arm64-v8a") }
+        ndk {
+            abiFilters.addAll(resolvedAbis)
         }
         externalNativeBuild {
             cmake {
                 cppFlags("-std=c++17")
+                abiFilters(*resolvedAbis.toTypedArray())
+            }
+        }
+    }
+
+    // Flutter 3.44.2 FlutterPlugin.kt 的 configureAbiWithoutSplits 会覆写 defaultConfig.ndk.abiFilters，
+    // 在此通过 packaging.jniLibs.excludes 硬排除非目标架构的 .so，确保单架构 APK 不夹带多余原生库。
+    packaging {
+        val platformToAbi = mapOf(
+            "android-arm" to "armeabi-v7a",
+            "android-arm64" to "arm64-v8a",
+            "android-x64" to "x86_64",
+        )
+        val allKnownAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        val targetPlatforms = (project.findProperty("target-platform") as String?)
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+        val resolvedAbis = targetPlatforms
+            .mapNotNull { platformToAbi[it] }
+            .ifEmpty { listOf("arm64-v8a") }
+        val excludedAbis = allKnownAbis.filterNot { it in resolvedAbis }
+        jniLibs {
+            excludedAbis.forEach { abi ->
+                excludes += "lib/$abi/*.so"
+                excludes += "**/lib/$abi/*.so"
             }
         }
     }
@@ -80,8 +106,7 @@ android {
 
     buildTypes {
         release {
-            // ABI 组成由 `flutter build apk --target-platform` 控制，
-            // 不在此处限制（发布流水线需按 arm/arm64/x86/x86_64 分架构出包）。
+            // 仅维护与发布单一 arm64-v8a 版本。
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

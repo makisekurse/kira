@@ -110,6 +110,10 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   static const _keySrOnlyLowRes = 'reader_sr_only_low_res';
   static const _keySrPrefetchNext = 'reader_sr_prefetch_next';
   static const _keySrPrefetchCount = 'reader_sr_prefetch_count';
+  static const _keySrCacheLimitMb = 'reader_sr_cache_limit_mb';
+  static const _keySrAutoQueueChapters = 'reader_sr_auto_queue_chapters';
+  static const _keySrBgChargingOnly = 'reader_sr_bg_charging_only';
+  static const _keySrBgPauseLowBattery = 'reader_sr_bg_pause_low_battery';
   static const _keyImageGap = 'reader_image_gap';
   static const _keyVolumeKey = 'reader_volume_key';
   static const _keyKeepScreenOn = 'reader_keep_screen_on';
@@ -200,6 +204,10 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   bool _srOnlyLowRes = true;
   bool _srPrefetchNext = true;
   int _srPrefetchCount = 1;
+  int _srCacheLimitMb = 512;
+  int _srAutoQueueChapters = 0;
+  bool _srBgChargingOnly = false;
+  bool _srBgPauseLowBattery = true;
   double _imageGap = 0.0;
   bool _volumeKey = true;
   bool _keepScreenOn = true;
@@ -293,6 +301,15 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   bool get srOnlyLowRes => _srOnlyLowRes;
   bool get srPrefetchNext => _srPrefetchNext;
   int get srPrefetchCount => _srPrefetchCount;
+
+  /// 结构化 WebP 超分磁盘缓存上限（MB，0 表示不限）。
+  static const List<int> srCacheLimitMbOptions = <int>[256, 512, 1024, 2048, 0];
+  static const List<int> srAutoQueueChapterOptions = <int>[0, 1, 3, 5, 10];
+
+  int get srCacheLimitMb => _srCacheLimitMb;
+  int get srAutoQueueChapters => _srAutoQueueChapters;
+  bool get srBgChargingOnly => _srBgChargingOnly;
+  bool get srBgPauseLowBattery => _srBgPauseLowBattery;
 
   /// L2 离线快速增强是否启用（1× 修复或 2× 超分）。
   bool get hasOfflineEnhance =>
@@ -430,6 +447,16 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
         ? storedCount.clamp(0, 5)
         : (_srPrefetchNext ? 1 : 0);
     _srPrefetchNext = _srPrefetchCount > 0;
+    final storedLimit = prefs.getInt(_keySrCacheLimitMb) ?? 512;
+    _srCacheLimitMb = srCacheLimitMbOptions.contains(storedLimit)
+        ? storedLimit
+        : (storedLimit <= 0 ? 0 : storedLimit.clamp(256, 4096));
+    _srAutoQueueChapters = (prefs.getInt(_keySrAutoQueueChapters) ?? 0).clamp(
+      0,
+      10,
+    );
+    _srBgChargingOnly = prefs.getBool(_keySrBgChargingOnly) ?? false;
+    _srBgPauseLowBattery = prefs.getBool(_keySrBgPauseLowBattery) ?? true;
     _imageGap = prefs.getDouble(_keyImageGap) ?? 0.0;
     _volumeKey = prefs.getBool(_keyVolumeKey) ?? true;
     _keepScreenOn = prefs.getBool(_keyKeepScreenOn) ?? true;
@@ -651,6 +678,34 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     _srPrefetchNext = enabled;
     await setInt(_keySrPrefetchCount, clamped);
     await setBool(_keySrPrefetchNext, enabled);
+  }
+
+  Future<void> setSrCacheLimitMb(int value) async {
+    final normalized = srCacheLimitMbOptions.contains(value)
+        ? value
+        : (value <= 0 ? 0 : value.clamp(256, 4096));
+    if (_srCacheLimitMb == normalized) return;
+    _srCacheLimitMb = normalized;
+    await setInt(_keySrCacheLimitMb, normalized);
+  }
+
+  Future<void> setSrAutoQueueChapters(int value) async {
+    final clamped = value.clamp(0, 10);
+    if (_srAutoQueueChapters == clamped) return;
+    _srAutoQueueChapters = clamped;
+    await setInt(_keySrAutoQueueChapters, clamped);
+  }
+
+  Future<void> setSrBgChargingOnly(bool value) async {
+    if (_srBgChargingOnly == value) return;
+    _srBgChargingOnly = value;
+    await setBool(_keySrBgChargingOnly, value);
+  }
+
+  Future<void> setSrBgPauseLowBattery(bool value) async {
+    if (_srBgPauseLowBattery == value) return;
+    _srBgPauseLowBattery = value;
+    await setBool(_keySrBgPauseLowBattery, value);
   }
 
   Future<void> setImageGap(double value) async {

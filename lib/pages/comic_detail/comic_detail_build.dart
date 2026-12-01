@@ -64,6 +64,14 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
 
   Widget _buildDownloadToolbar(ColorScheme cs, TextTheme tt) {
     final pendingCount = _downloads.pendingCountForComic(widget.pathWord);
+    final srActiveCount = _srQueue.activeTaskCountForComic(widget.pathWord);
+    final selectedChapters = _displayChapters
+        .where((c) => _selectedChapterIds.contains(c.uuid))
+        .toList();
+    final downloadableSelectedCount = selectedChapters
+        .where(_isChapterDownloadable)
+        .length;
+    final hasUndownloadedSelected = downloadableSelectedCount > 0;
 
     return SliverToBoxAdapter(
       child: Padding(
@@ -81,15 +89,27 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
                     child: Text(AppLocalizations.of(context)!.selectAll),
                   ),
                   FilledButton(
-                    onPressed: _selectedChapterIds.isEmpty
+                    onPressed: downloadableSelectedCount == 0
                         ? null
                         : _downloadSelectedChapters,
                     child: Text(
                       AppLocalizations.of(
                         context,
                       )!.comicDetailDownloadSelectedCount(
-                        _selectedChapterIds.length,
+                        downloadableSelectedCount,
                       ),
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('comic-detail-sr-batch-btn'),
+                    onPressed: _selectedChapterIds.isEmpty
+                        ? null
+                        : _downloadAndSrSelectedChapters,
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                    label: Text(
+                      hasUndownloadedSelected
+                          ? '下载并超分 (${_selectedChapterIds.length})'
+                          : '批量超分 (${_selectedChapterIds.length})',
                     ),
                   ),
                   OutlinedButton(
@@ -127,6 +147,21 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
                           )
                           .then((_) => _handleDownloadChanged()),
                     ),
+                  if (srActiveCount > 0)
+                    ActionChip(
+                      avatar: Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: cs.primary,
+                      ),
+                      label: Text('超分队列 ($srActiveCount 话)'),
+                      onPressed: () => context
+                          .pushNamed(
+                            AppRoutes.downloadCenter,
+                            queryParameters: {'tab': '2', 'sub': 'sr'},
+                          )
+                          .then((_) => _loadSrCachedCounts()),
+                    ),
                 ],
               ),
       ),
@@ -144,6 +179,7 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
     );
     final progress = _downloads.progressOf(widget.pathWord, chapter.uuid);
     final isSelected = _selectedChapterIds.contains(chapter.uuid);
+    final hasSrCache = (_srCachedCounts[chapter.uuid] ?? 0) > 0;
 
     // 已下载时右上角有勾选徽标，副标题仍显示页数即可
     final subtitle = isDownloading && progress != null
@@ -161,6 +197,7 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
       isLastRead: isLastRead,
       isRead: isRead,
       isDownloaded: isDownloaded,
+      hasSrCache: hasSrCache,
       progressRatio: isDownloading && progress != null ? progress.ratio : null,
       onTap: () {
         if (_selectionMode) {

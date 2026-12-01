@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,16 +8,19 @@ import 'package:material3_expressive_loading_indicator/material3_expressive_load
 import '../l10n/app_localizations.dart';
 import '../models/comic.dart' as comic_model;
 import '../models/comic.dart' hide Theme;
+import '../models/sr_queue_models.dart';
 import '../routing/app_router.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/download_manager.dart';
 import '../utils/reading_history.dart';
+import '../utils/sr_queue_manager.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
 import '../widgets/comic_info_chips.dart';
 import '../widgets/local_content_list_page.dart';
+import '../widgets/sr_profile_picker_sheet.dart';
 import 'comic_detail_page.dart'
     show comicDetailUsesTwoPane, comicDetailInfoPaneWidth, chapterTileExtent;
 
@@ -84,6 +88,8 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
   static const _nextChapterNameMaxLength = 10;
 
   final _downloads = DownloadManager();
+  final _srQueue = SrQueueManager.instance;
+  Map<String, int> _srCachedCounts = const {};
   final Set<String> _selectedChapterIds = {};
   bool _selectionMode = false;
   bool _reversed = true;
@@ -100,13 +106,28 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
   void initState() {
     super.initState();
     _downloads.addListener(_handleChanged);
+    _srQueue.diskCache.addListener(_handleSrCacheChanged);
+    unawaited(_loadSrCachedCounts());
     _loadHistory();
   }
 
   @override
   void dispose() {
+    _srQueue.diskCache.removeListener(_handleSrCacheChanged);
     _downloads.removeListener(_handleChanged);
     super.dispose();
+  }
+
+  void _handleSrCacheChanged() {
+    unawaited(_loadSrCachedCounts());
+  }
+
+  Future<void> _loadSrCachedCounts() async {
+    final counts = await _srQueue.diskCache.scanComicChapterCounts(
+      widget.pathWord,
+    );
+    if (!mounted) return;
+    setState(() => _srCachedCounts = counts);
   }
 
   void _handleChanged() {
@@ -259,6 +280,7 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
             selected: selected,
             isLastRead: isLastRead,
             isRead: isRead,
+            hasSrCache: (_srCachedCounts[chapter.chapterUuid] ?? 0) > 0,
             selectionMode: _selectionMode,
             onRetry: () => _retryChapter(chapter.chapterUuid),
             onTap: () {
@@ -287,7 +309,10 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
                       chapterName: chapter.chapterName,
                     ),
                   )
-                  .then((_) => _loadHistory());
+                  .then((_) {
+                    _loadHistory();
+                    _loadSrCachedCounts();
+                  });
             },
             onLongPress: () => setState(() {
               _selectionMode = true;
@@ -305,6 +330,49 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _batchSrSelected(
+    Comic comic,
+    List<DownloadedChapterSummary> allChapters,
+  ) async {
+    final chosen = allChapters
+        .where((c) => _selectedChapterIds.contains(c.chapterUuid))
+        .toList();
+    if (chosen.isEmpty) return;
+    final picked = await showSrProfilePickerSheet(
+      context,
+      title: '批量离线超分',
+      subtitle: '已选 ${chosen.length} 话离线章节，原图保持只读不覆盖',
+    );
+    if (picked == null || !mounted) return;
+    final comicName = comic.name.isNotEmpty ? comic.name : widget.pathWord;
+    final added = await _srQueue.enqueueChapters(
+      targets: [
+        for (final ch in chosen)
+          SrChapterTarget(
+            comicPathWord: widget.pathWord,
+            comicName: comicName,
+            chapterUuid: ch.chapterUuid,
+            chapterName: ch.chapterName.isNotEmpty
+                ? ch.chapterName
+                : ch.chapterUuid,
+          ),
+      ],
+      profile: picked.profile,
+      onlyLowRes: picked.onlyLowRes,
+    );
+    if (!mounted) return;
+    showToast(
+      context,
+      added > 0
+          ? '已将 $added 话加入后台超分队列（${picked.profile.shortLabel}）'
+          : '所选章节已在超分队列中',
+    );
+    setState(() {
+      _selectedChapterIds.clear();
+      _selectionMode = false;
+    });
   }
 
   Future<void> _deleteSelected() async {
@@ -653,6 +721,14 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
             ),
           if (_selectionMode) ...[
             IconButton(
+              key: const ValueKey('local-comic-batch-sr-btn'),
+              onPressed: _selectedChapterIds.isEmpty
+                  ? null
+                  : () => _batchSrSelected(comic, chapters),
+              icon: const Icon(Icons.auto_awesome_rounded),
+              tooltip: '批量离线超分',
+            ),
+            IconButton(
               onPressed: () => setState(() {
                 _selectedChapterIds
                   ..clear()
@@ -747,6 +823,7 @@ class _LocalChapterCard extends StatelessWidget {
   final bool selected;
   final bool isLastRead;
   final bool isRead;
+  final bool hasSrCache;
   final bool selectionMode;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
@@ -757,6 +834,7 @@ class _LocalChapterCard extends StatelessWidget {
     required this.selected,
     required this.isLastRead,
     required this.isRead,
+    this.hasSrCache = false,
     required this.selectionMode,
     required this.onTap,
     required this.onLongPress,
@@ -880,6 +958,21 @@ class _LocalChapterCard extends StatelessWidget {
             ),
           ),
         ),
+        if (hasSrCache && !selectionMode)
+          Positioned(
+            top: 4,
+            right: 4,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: Icon(Icons.auto_awesome, size: 11, color: cs.onPrimary),
+              ),
+            ),
+          ),
         if (selectionMode)
           Positioned(
             top: 6,

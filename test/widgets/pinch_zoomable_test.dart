@@ -555,4 +555,138 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.isScaleGestureActive, isFalse);
   });
+
+  testWidgets('animateZoomTo 与 animateReset 平滑插值到 1.75× 并复位', (tester) async {
+    final controller = PinchZoomController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PinchZoomable(
+          controller: controller,
+          child: const ColoredBox(color: Colors.white),
+        ),
+      ),
+    );
+
+    controller.animateZoomTo(1.75, focal: const Offset(400, 300));
+    expect(controller.isAnimatingZoom, isTrue);
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controller.scale, greaterThan(1.0));
+    expect(controller.scale, lessThan(1.75));
+
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(controller.isAnimatingZoom, isFalse);
+    expect(controller.scale, closeTo(1.75, 1e-4));
+
+    controller.animateReset();
+    expect(controller.isAnimatingZoom, isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(controller.isAnimatingZoom, isFalse);
+    expect(controller.scale, closeTo(1.0, 1e-4));
+    expect(controller.offset, Offset.zero);
+  });
+
+  testWidgets('Duration.zero（减弱动态效果）时 animateZoomTo 与 animateReset 立即跳变', (
+    tester,
+  ) async {
+    final controller = PinchZoomController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PinchZoomable(
+          controller: controller,
+          child: const ColoredBox(color: Colors.white),
+        ),
+      ),
+    );
+
+    controller.animateZoomTo(
+      1.75,
+      focal: const Offset(200, 150),
+      duration: Duration.zero,
+    );
+    expect(controller.isAnimatingZoom, isFalse);
+    expect(controller.scale, closeTo(1.75, 1e-4));
+
+    controller.animateReset(duration: Duration.zero);
+    expect(controller.isAnimatingZoom, isFalse);
+    expect(controller.scale, closeTo(1.0, 1e-4));
+    expect(controller.offset, Offset.zero);
+  });
+
+  testWidgets('缩放动画中途按下手指立即打断动画，不与手势打架', (tester) async {
+    final controller = PinchZoomController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PinchZoomable(
+          controller: controller,
+          child: const ColoredBox(color: Colors.white),
+        ),
+      ),
+    );
+
+    controller.animateZoomTo(1.75, focal: const Offset(400, 300));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(controller.isAnimatingZoom, isTrue);
+    final midScale = controller.scale;
+
+    final g = await tester.startGesture(const Offset(400, 300));
+    await tester.pump();
+    expect(controller.isAnimatingZoom, isFalse);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(controller.scale, closeTo(midScale, 1e-4));
+    await g.up();
+  });
+
+  testWidgets('globalToLocal 准确扣除组件外边距偏移', (tester) async {
+    final controller = PinchZoomController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 100, top: 60),
+          child: PinchZoomable(
+            controller: controller,
+            child: const ColoredBox(color: Colors.white),
+          ),
+        ),
+      ),
+    );
+
+    final local = controller.globalToLocal(const Offset(250, 200));
+    expect(local, const Offset(150, 140));
+  });
+
+  testWidgets('动画进行中销毁组件不会泄漏 Ticker', (tester) async {
+    final controller = PinchZoomController();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PinchZoomable(
+          controller: controller,
+          child: const ColoredBox(color: Colors.white),
+        ),
+      ),
+    );
+
+    controller.animateZoomTo(
+      1.75,
+      focal: const Offset(400, 300),
+      duration: const Duration(milliseconds: 300),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(controller.isAnimatingZoom, isTrue);
+
+    controller.dispose();
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(controller.isAnimatingZoom, isFalse);
+  });
 }

@@ -37,6 +37,7 @@ class ReaderImageViewer extends StatefulWidget {
   final int pageNumber;
   final int pageCount;
   final ui.Image? enhancedImage;
+  final File? enhancedFile;
   final String? enhancedLabel;
 
   const ReaderImageViewer({
@@ -48,6 +49,7 @@ class ReaderImageViewer extends StatefulWidget {
     required this.pageNumber,
     required this.pageCount,
     this.enhancedImage,
+    this.enhancedFile,
     this.enhancedLabel,
   }) : assert(
          imageBytes != null || isDownloaded || cacheManager != null,
@@ -74,10 +76,13 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   bool _savingImage = false;
   late bool _showEnhanced;
 
+  bool get _hasEnhanced =>
+      widget.enhancedFile != null || widget.enhancedImage != null;
+
   @override
   void initState() {
     super.initState();
-    _showEnhanced = widget.enhancedImage != null;
+    _showEnhanced = _hasEnhanced;
     if (widget.enhancedImage != null) {
       _imageSize = Size(
         widget.enhancedImage!.width.toDouble(),
@@ -256,8 +261,10 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
         return;
       }
       final Uint8List bytes;
-      final savedEnhanced = _showEnhanced && widget.enhancedImage != null;
-      if (savedEnhanced) {
+      final savedEnhanced = _showEnhanced && _hasEnhanced;
+      if (savedEnhanced && widget.enhancedFile != null) {
+        bytes = await widget.enhancedFile!.readAsBytes();
+      } else if (savedEnhanced && widget.enhancedImage != null) {
         final pngData = await widget.enhancedImage!.toByteData(
           format: ui.ImageByteFormat.png,
         );
@@ -348,7 +355,14 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   Widget _buildImage() {
     Widget image;
 
-    if (_showEnhanced && widget.enhancedImage != null) {
+    if (_showEnhanced && widget.enhancedFile != null) {
+      image = Image.file(
+        widget.enhancedFile!,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => const _ReaderImageViewerError(),
+      );
+    } else if (_showEnhanced && widget.enhancedImage != null) {
       image = RawImage(image: widget.enhancedImage, fit: BoxFit.contain);
     } else if (widget.imageBytes != null) {
       image = Image.memory(
@@ -481,7 +495,7 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
                 ),
               ),
             ),
-            if (widget.enhancedImage != null) ...[
+            if (_hasEnhanced) ...[
               const SizedBox(width: AppSpacing.sm),
               InkWell(
                 key: const ValueKey('reader-viewer-enhanced-toggle'),

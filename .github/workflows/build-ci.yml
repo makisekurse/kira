@@ -80,7 +80,7 @@ jobs:
         uses: ./.github/actions/setup-flutter
 
       - name: Cache ncnn Android SDK
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: third_party/ncnn/android
           key: ncnn-android-${{ hashFiles('scripts/fetch_ncnn_sdk.py') }}

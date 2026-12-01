@@ -589,11 +589,13 @@ bool Engine::runTile(int32_t model_id,
   submit.commandBufferCount = 1;
   submit.pCommandBuffers = &cmd_buf_;
   if (vk_.QueueSubmit(queue_, 1, &submit, fence_) != VK_SUCCESS) {
+    vk_.DeviceWaitIdle(device_);
     err = "vkQueueSubmit failed";
     return false;
   }
   if (vk_.WaitForFences(device_, 1, &fence_, VK_TRUE, UINT64_MAX) !=
       VK_SUCCESS) {
+    vk_.DeviceWaitIdle(device_);
     err = "vkWaitForFences failed";
     return false;
   }

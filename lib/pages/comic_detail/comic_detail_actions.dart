@@ -102,8 +102,10 @@ extension _ComicDetailActions on _ComicDetailPageState {
   bool _isChapterQueued(String chapterUuid) =>
       _downloads.isQueued(widget.pathWord, chapterUuid);
 
-  bool _isChapterSelectable(Chapter chapter) =>
+  bool _isChapterDownloadable(Chapter chapter) =>
       !_isChapterDownloaded(chapter.uuid) && !_isChapterQueued(chapter.uuid);
+
+  bool _isChapterSelectable(Chapter chapter) => !_isChapterQueued(chapter.uuid);
 
   void _enterSelectionMode([String? chapterUuid]) {
     _setState(() {
@@ -167,7 +169,7 @@ extension _ComicDetailActions on _ComicDetailPageState {
   Future<void> _downloadSelectedChapters() async {
     final chapters = _displayChapters
         .where((chapter) => _selectedChapterIds.contains(chapter.uuid))
-        .where(_isChapterSelectable)
+        .where(_isChapterDownloadable)
         .toList();
 
     if (chapters.isEmpty) {
@@ -194,6 +196,68 @@ extension _ComicDetailActions on _ComicDetailPageState {
           ? l10n.comicDetailAddedToDownloadQueue(added)
           : l10n.comicDetailSelectedAlreadyDownloadedOrQueued,
     );
+    _exitSelectionMode();
+  }
+
+  Future<void> _downloadAndSrSelectedChapters() async {
+    final comic = _comic;
+    if (comic == null) return;
+    final chapters = _displayChapters
+        .where((chapter) => _selectedChapterIds.contains(chapter.uuid))
+        .where(_isChapterSelectable)
+        .toList();
+    if (chapters.isEmpty) return;
+
+    final hasUndownloaded = chapters.any(_isChapterDownloadable);
+    final picked = await showSrProfilePickerSheet(
+      context,
+      title: hasUndownloaded ? '下载并超分' : '批量离线超分',
+      subtitle: hasUndownloaded
+          ? '已选 ${chapters.length} 话：未下载章节将在下载完成后自动转入后台超分队列'
+          : '已选 ${chapters.length} 话离线章节，将逐话超分并写入独立 WebP 缓存（原图只读不覆盖）',
+      confirmLabel: hasUndownloaded ? '开始下载并超分' : '加入超分队列',
+    );
+    if (picked == null || !mounted) return;
+
+    if (hasUndownloaded) {
+      final result = await _srQueue.enqueueDownloadAndSr(
+        pathWord: widget.pathWord,
+        comic: comic,
+        chapters: chapters,
+        profile: picked.profile,
+        group: _selectedGroup,
+        onlyLowRes: picked.onlyLowRes,
+      );
+      if (!mounted) return;
+      showToast(
+        context,
+        result.srAdded > 0
+            ? '已加入下载与超分队列（${result.srAdded} 话 · ${picked.profile.shortLabel}）'
+            : '所选章节已在超分队列中',
+      );
+    } else {
+      final comicName = comic.name.isNotEmpty ? comic.name : widget.pathWord;
+      final added = await _srQueue.enqueueChapters(
+        targets: [
+          for (final ch in chapters)
+            SrChapterTarget(
+              comicPathWord: widget.pathWord,
+              comicName: comicName,
+              chapterUuid: ch.uuid,
+              chapterName: ch.name.isNotEmpty ? ch.name : ch.uuid,
+            ),
+        ],
+        profile: picked.profile,
+        onlyLowRes: picked.onlyLowRes,
+      );
+      if (!mounted) return;
+      showToast(
+        context,
+        added > 0
+            ? '已将 $added 话加入后台超分队列（${picked.profile.shortLabel}）'
+            : '所选章节已在超分队列中',
+      );
+    }
     _exitSelectionMode();
   }
 

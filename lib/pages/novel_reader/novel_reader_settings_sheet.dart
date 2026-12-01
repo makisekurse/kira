@@ -39,6 +39,7 @@ class NovelReaderSettingsSheet extends StatefulWidget {
     required this.systemBrightness,
     this.fontFamily,
     this.dragPreview,
+    this.showHeader = true,
   });
 
   final NovelReaderSettings settings;
@@ -53,6 +54,9 @@ class NovelReaderSettingsSheet extends StatefulWidget {
   /// 拖动专注遮罩参数时置 true：宿主据此让整个面板淡出，
   /// 并临时显示遮罩；松手恢复原开关状态，不改变已保存的专注开关。
   final ValueNotifier<bool>? dragPreview;
+
+  /// 是否渲染顶部「阅读设置」标题；嵌入独立设置页 Tab 时可置 false。
+  final bool showHeader;
 
   @override
   State<NovelReaderSettingsSheet> createState() =>
@@ -138,11 +142,13 @@ class _NovelReaderSettingsSheetState extends State<NovelReaderSettingsSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            l10n.novelReaderSettings,
-            style: tt.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: AppSpacing.xl),
+          if (widget.showHeader) ...[
+            Text(
+              l10n.novelReaderSettings,
+              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+          ],
           SegmentedButton<NovelReaderMode>(
             showSelectedIcon: false,
             key: const ValueKey('novel-reader-mode'),

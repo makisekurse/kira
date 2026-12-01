@@ -7,6 +7,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -22,9 +23,9 @@ const int kReaderUpscaleMaxOutputPixels = 12 * 1024 * 1024;
 /// 「仅对低清图启用 2×」短边阈值：短边 >= 1200px 视为已高清并跳过超分。
 const int kReaderSrLowResShortEdgeThreshold = 1200;
 
-/// 已超分图像内存 LRU 缓存上限：最多保留 6 张输出（适配多页预热），总计不超过 128 MiB RGBA8。
-const int kReaderSrMaxCachedOutputs = 6;
-const int kReaderSrMaxCacheBytes = 128 * 1024 * 1024;
+/// 已超分图像内存 LRU 缓存上限：最多保留 3 张输出，总计不超过 96 MiB RGBA8。
+const int kReaderSrMaxCachedOutputs = 3;
+const int kReaderSrMaxCacheBytes = 96 * 1024 * 1024;
 
 bool isUpscaleImageSizeAllowed(int width, int height, {int scale = 2}) {
   if (width < 1 || height < 1 || scale < 1 || scale > 4) return false;
@@ -49,6 +50,18 @@ class ReaderSuperResRawOutput {
 
   const ReaderSuperResRawOutput({
     required this.rgba,
+    required this.width,
+    required this.height,
+    required this.backendName,
+  });
+}
+
+class ReaderSuperResFileOutput {
+  final int width;
+  final int height;
+  final String backendName;
+
+  const ReaderSuperResFileOutput({
     required this.width,
     required this.height,
     required this.backendName,
@@ -87,6 +100,20 @@ abstract interface class ReaderSuperResBackend {
   Future<void> releaseResources();
 
   Future<void> dispose();
+}
+
+/// 支持在 Worker Isolate 内直接读写原始 RGBA 临时文件的后端接口（零像素数据经过 UI 线程）。
+abstract interface class ReaderSuperResFileBackend
+    implements ReaderSuperResBackend {
+  Future<ReaderSuperResFileOutput> upscaleRawFile({
+    required InstalledSrModel model,
+    required String rawInPath,
+    required String rawOutPath,
+    required int width,
+    required int height,
+    required int requestGeneration,
+    bool deleteRawInAfter = true,
+  });
 }
 
 // ── Native C ABI FFI 签名 ──────────────────────────────────────────────
@@ -189,7 +216,7 @@ ffi.Pointer<ffi.Uint8> _allocCString(_NcnnAllocDart alloc, String text) {
 }
 
 /// 专职串行后台 Isolate：托管 `libkira_ncnn_sr.so`（Vulkan FP16 + 持久化 PipelineCache + CPU 回退）。
-class NcnnSuperResBackend implements ReaderSuperResBackend {
+class NcnnSuperResBackend implements ReaderSuperResFileBackend {
   final String? libraryPath;
   final int useGpuMode;
 
@@ -207,6 +234,7 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
 
   int _nextJobId = 1;
   final Map<int, Completer<ReaderSuperResRawOutput>> _pending = {};
+  final Map<int, Completer<ReaderSuperResFileOutput>> _pendingFile = {};
 
   @override
   String? get unavailableReason {
@@ -283,6 +311,34 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
             job.complete(
               ReaderSuperResRawOutput(
                 rgba: ttd.materialize().asUint8List(),
+                width: message['width'] as int,
+                height: message['height'] as int,
+                backendName: backend,
+              ),
+            );
+          } else if (status == 'cancelled') {
+            job.completeError(const ReaderRestoreCancelledException());
+          } else if (status == 'unavailable') {
+            final reason = message['error'] as String? ?? 'ncnn 超分引擎不可用';
+            _unavailableReason = reason;
+            job.completeError(ReaderRestoreUnavailableException(reason));
+          } else {
+            job.completeError(
+              StateError(message['error'] as String? ?? 'ncnn 推理失败'),
+            );
+          }
+          return;
+        }
+        if (type == 'fileResult') {
+          final jobId = message['jobId'] as int;
+          final job = _pendingFile.remove(jobId);
+          if (job == null || job.isCompleted) return;
+          final status = message['status'] as String;
+          if (status == 'ok') {
+            final backend = message['backend'] as String? ?? '';
+            if (backend.isNotEmpty) _activeBackendName = backend;
+            job.complete(
+              ReaderSuperResFileOutput(
                 width: message['width'] as int,
                 height: message['height'] as int,
                 backendName: backend,
@@ -379,6 +435,57 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
   }
 
   @override
+  Future<ReaderSuperResFileOutput> upscaleRawFile({
+    required InstalledSrModel model,
+    required String rawInPath,
+    required String rawOutPath,
+    required int width,
+    required int height,
+    required int requestGeneration,
+    bool deleteRawInAfter = true,
+  }) async {
+    await _ensureWorker();
+    if (_generationAddr != 0 &&
+        ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value !=
+            requestGeneration) {
+      if (deleteRawInAfter) _tryDeleteFileSync(rawInPath);
+      throw const ReaderRestoreCancelledException();
+    }
+    final port = _workerPort;
+    if (port == null) {
+      if (deleteRawInAfter) _tryDeleteFileSync(rawInPath);
+      throw ReaderRestoreUnavailableException(
+        _unavailableReason ?? 'ncnn 超分引擎不可用',
+      );
+    }
+
+    final jobId = _nextJobId++;
+    final completer = Completer<ReaderSuperResFileOutput>();
+    _pendingFile[jobId] = completer;
+
+    port.send(<String, Object?>{
+      'type': 'runFile',
+      'jobId': jobId,
+      'modelId': model.spec.id,
+      'paramPath': model.paramPath,
+      'binPath': model.binPath,
+      'inputBlob': model.spec.inputBlob,
+      'outputBlob': model.spec.outputBlob,
+      'scale': model.spec.scale,
+      'prepadding': model.spec.prepadding,
+      'syncGap': model.spec.syncGap ? 1 : 0,
+      'rawInPath': rawInPath,
+      'rawOutPath': rawOutPath,
+      'deleteRawInAfter': deleteRawInAfter,
+      'width': width,
+      'height': height,
+      'generation': requestGeneration,
+    });
+
+    return completer.future;
+  }
+
+  @override
   Future<void> releaseResources() async {
     final pendingInit = _initFuture;
     if (pendingInit != null) {
@@ -411,12 +518,43 @@ class NcnnSuperResBackend implements ReaderSuperResBackend {
       }
     }
     _pending.clear();
+    for (final job in _pendingFile.values) {
+      if (!job.isCompleted) {
+        job.completeError(const ReaderRestoreCancelledException());
+      }
+    }
+    _pendingFile.clear();
   }
 
   @override
   Future<void> dispose() async {
     _disposed = true;
     await releaseResources();
+  }
+}
+
+void _tryDeleteFileSync(String path) {
+  try {
+    final file = File(path);
+    if (file.existsSync()) file.deleteSync();
+  } catch (_) {}
+}
+
+void _writeBytesAtomicallySync(String path, Uint8List bytes) {
+  final target = File(path);
+  target.parent.createSync(recursive: true);
+  final tmp = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp');
+  try {
+    tmp.writeAsBytesSync(bytes);
+    try {
+      tmp.renameSync(target.path);
+    } catch (_) {
+      if (target.existsSync()) target.deleteSync();
+      tmp.renameSync(target.path);
+    }
+  } catch (_) {
+    _tryDeleteFileSync(tmp.path);
+    rethrow;
   }
 }
 
@@ -505,8 +643,10 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       ack?.send(true);
       return;
     }
-    if (type != 'run') return;
+    if (type != 'run' && type != 'runFile') return;
 
+    final isFileMode = type == 'runFile';
+    final resultType = isFileMode ? 'fileResult' : 'result';
     final jobId = raw['jobId'] as int;
     final modelId = raw['modelId'] as String;
     final paramPath = raw['paramPath'] as String;
@@ -519,11 +659,20 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
     final width = raw['width'] as int;
     final height = raw['height'] as int;
     final expectedGen = raw['generation'] as int;
-    final rgbaTtd = raw['rgba'] as TransferableTypedData;
+    final rawInPath = raw['rawInPath'] as String?;
+    final rawOutPath = raw['rawOutPath'] as String?;
+    final deleteRawInAfter = raw['deleteRawInAfter'] as bool? ?? true;
+
+    void cleanupRawIn() {
+      if (isFileMode && deleteRawInAfter && rawInPath != null) {
+        _tryDeleteFileSync(rawInPath);
+      }
+    }
 
     if (genPtr.value != expectedGen) {
+      cleanupRawIn();
       replyPort.send(<String, Object?>{
-        'type': 'result',
+        'type': resultType,
         'jobId': jobId,
         'status': 'cancelled',
       });
@@ -553,8 +702,9 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       free(inPtr.cast());
       free(outPtr.cast());
       if (rc != 0) {
+        cleanupRawIn();
         replyPort.send(<String, Object?>{
-          'type': 'result',
+          'type': resultType,
           'jobId': jobId,
           'status': 'error',
           'error': _readCString(errPtr, errCap),
@@ -564,7 +714,6 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       loadedModelKey = modelKey;
     }
 
-    final srcBytes = rgbaTtd.materialize().asUint8List();
     final srcByteLen = width * height * 4;
     final outW = width * scale;
     final outH = height * scale;
@@ -574,8 +723,9 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
     if (srcPtr == ffi.nullptr || dstPtr == ffi.nullptr) {
       if (srcPtr != ffi.nullptr) free(srcPtr.cast());
       if (dstPtr != ffi.nullptr) free(dstPtr.cast());
+      cleanupRawIn();
       replyPort.send(<String, Object?>{
-        'type': 'result',
+        'type': resultType,
         'jobId': jobId,
         'status': 'error',
         'error': '内存不足，无法分配超分缓冲区',
@@ -584,7 +734,46 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
     }
 
     try {
-      srcPtr.asTypedList(srcByteLen).setAll(0, srcBytes);
+      if (isFileMode) {
+        final inFile = File(rawInPath!);
+        if (!inFile.existsSync() || inFile.lengthSync() != srcByteLen) {
+          cleanupRawIn();
+          replyPort.send(<String, Object?>{
+            'type': resultType,
+            'jobId': jobId,
+            'status': 'error',
+            'error': '输入原始像素文件缺失或大小不匹配',
+          });
+          return;
+        }
+        final raf = inFile.openSync();
+        try {
+          final dstView = srcPtr.asTypedList(srcByteLen);
+          var offset = 0;
+          while (offset < srcByteLen) {
+            final read = raf.readIntoSync(dstView, offset, srcByteLen);
+            if (read <= 0) break;
+            offset += read;
+          }
+          if (offset != srcByteLen) {
+            replyPort.send(<String, Object?>{
+              'type': resultType,
+              'jobId': jobId,
+              'status': 'error',
+              'error': '读取输入原始像素文件不完整',
+            });
+            return;
+          }
+        } finally {
+          raf.closeSync();
+          cleanupRawIn();
+        }
+      } else {
+        final rgbaTtd = raw['rgba'] as TransferableTypedData;
+        final srcBytes = rgbaTtd.materialize().asUint8List();
+        srcPtr.asTypedList(srcByteLen).setAll(0, srcBytes);
+      }
+
       final rc = upscaleRgba(
         engine,
         srcPtr,
@@ -599,7 +788,7 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       );
       if (rc == 1) {
         replyPort.send(<String, Object?>{
-          'type': 'result',
+          'type': resultType,
           'jobId': jobId,
           'status': 'cancelled',
         });
@@ -607,7 +796,7 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       }
       if (rc != 0) {
         replyPort.send(<String, Object?>{
-          'type': 'result',
+          'type': resultType,
           'jobId': jobId,
           'status': 'error',
           'error': _readCString(errPtr, errCap),
@@ -616,22 +805,42 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       }
       if (genPtr.value != expectedGen) {
         replyPort.send(<String, Object?>{
-          'type': 'result',
+          'type': resultType,
           'jobId': jobId,
           'status': 'cancelled',
         });
         return;
       }
 
-      final outCopy = Uint8List.fromList(dstPtr.asTypedList(dstByteLen));
+      final backendName = _readCString(backendNameFn(engine), 128);
+      if (isFileMode) {
+        _writeBytesAtomicallySync(rawOutPath!, dstPtr.asTypedList(dstByteLen));
+        replyPort.send(<String, Object?>{
+          'type': resultType,
+          'jobId': jobId,
+          'status': 'ok',
+          'width': outW,
+          'height': outH,
+          'backend': backendName,
+        });
+      } else {
+        final outCopy = Uint8List.fromList(dstPtr.asTypedList(dstByteLen));
+        replyPort.send(<String, Object?>{
+          'type': resultType,
+          'jobId': jobId,
+          'status': 'ok',
+          'width': outW,
+          'height': outH,
+          'backend': backendName,
+          'rgba': TransferableTypedData.fromList([outCopy]),
+        });
+      }
+    } catch (e) {
       replyPort.send(<String, Object?>{
-        'type': 'result',
+        'type': resultType,
         'jobId': jobId,
-        'status': 'ok',
-        'width': outW,
-        'height': outH,
-        'backend': _readCString(backendNameFn(engine), 128),
-        'rgba': TransferableTypedData.fromList([outCopy]),
+        'status': 'error',
+        'error': '$e',
       });
     } finally {
       free(srcPtr.cast());
@@ -882,6 +1091,18 @@ class ReaderSuperResController {
     }
   }
 
+  void _disposeImageSafely(ui.Image image) {
+    try {
+      final binding = SchedulerBinding.instance;
+      if (binding.schedulerPhase != SchedulerPhase.idle ||
+          binding.hasScheduledFrame) {
+        binding.addPostFrameCallback((_) => image.dispose());
+        return;
+      }
+    } catch (_) {}
+    image.dispose();
+  }
+
   void _putCache(
     String key,
     String sourceKey,
@@ -892,7 +1113,7 @@ class ReaderSuperResController {
     final old = _cache.remove(key);
     if (old != null) {
       _cachedBytes -= old.byteSize;
-      old.image.dispose();
+      _disposeImageSafely(old.image);
     }
     _cache[key] = _CachedSrEntry(
       sourceKey: sourceKey,
@@ -907,7 +1128,7 @@ class ReaderSuperResController {
       final evictKey = _cache.keys.first;
       final evicted = _cache.remove(evictKey)!;
       _cachedBytes -= evicted.byteSize;
-      evicted.image.dispose();
+      _disposeImageSafely(evicted.image);
     }
   }
 
@@ -931,7 +1152,7 @@ class ReaderSuperResController {
 
   void clearCache() {
     for (final entry in _cache.values) {
-      entry.image.dispose();
+      _disposeImageSafely(entry.image);
     }
     _cache.clear();
     _cachedBytes = 0;

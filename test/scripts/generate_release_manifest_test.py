@@ -101,10 +101,10 @@ class ReleaseManifestTest(unittest.TestCase):
         self.assertEqual(data["published_at"], "2026-11-08T04:30:00+08:00")
         self.assertEqual(data["release_notes"], self.release["body"])
         self.assertEqual(data["release_url"], self.release["html_url"])
-        self.assertEqual(len(data["assets"]), 3)
+        self.assertEqual(len(data["assets"]), 1)
         self.assertEqual(
             {(asset["platform"], asset["arch"]) for asset in data["assets"]},
-            {("android", "arm64-v8a"), ("android", "armeabi-v7a"), ("android", "x86_64")},
+            {("android", "arm64-v8a")},
         )
         for asset in data["assets"]:
             payload = self.payloads[asset["name"]]
@@ -216,7 +216,10 @@ class ReleaseManifestTest(unittest.TestCase):
                 self.create_release()
         args = gh.call_args.args
         self.assertEqual(args[:3], ("release", "create", self.tag))
-        self.assertEqual({Path(value).name for value in args[3:6]}, set(self.payloads))
+        self.assertEqual(
+            {Path(value).name for value in args[3 : 3 + len(self.payloads)]},
+            set(self.payloads),
+        )
         self.assertIn("--verify-tag", args)
         self.assertIn(f"--title=App {self.tag}", args)
         self.assertEqual(args[-2:], ("--notes-file", str(self.notes)))

@@ -32,10 +32,11 @@ class ReaderQualityPanel extends StatelessWidget {
   final ValueChanged<bool>? onSrOnlyLowResChanged;
   final ValueChanged<bool>? onSrPrefetchNextChanged;
   final ValueChanged<int>? onSrPrefetchCountChanged;
-  final bool chapterWarmupRunning;
-  final int chapterWarmupDone;
-  final int chapterWarmupTotal;
-  final VoidCallback? onToggleChapterWarmup;
+  final ValueChanged<int>? onSrAutoQueueChaptersChanged;
+  final int currentChapterCachedPages;
+  final int currentChapterTotalPages;
+  final bool currentChapterQueued;
+  final VoidCallback? onEnqueueCurrentChapter;
   final ValueChanged<double> onSharpnessChanged;
   final VoidCallback onResetSharpness;
   final VoidCallback onClose;
@@ -60,10 +61,11 @@ class ReaderQualityPanel extends StatelessWidget {
     this.onSrOnlyLowResChanged,
     this.onSrPrefetchNextChanged,
     this.onSrPrefetchCountChanged,
-    this.chapterWarmupRunning = false,
-    this.chapterWarmupDone = 0,
-    this.chapterWarmupTotal = 0,
-    this.onToggleChapterWarmup,
+    this.onSrAutoQueueChaptersChanged,
+    this.currentChapterCachedPages = 0,
+    this.currentChapterTotalPages = 0,
+    this.currentChapterQueued = false,
+    this.onEnqueueCurrentChapter,
     required this.onSharpnessChanged,
     required this.onResetSharpness,
     required this.onClose,
@@ -99,8 +101,8 @@ class ReaderQualityPanel extends StatelessWidget {
       ReaderRestoreStage.processing => l10n.readerAiSrStatusProcessing,
       ReaderRestoreStage.ready =>
         aiSrStatus.cacheHit
-            ? l10n.readerAiSrStatusReadyCached(backend)
-            : l10n.readerAiSrStatusReadyTimed(aiSrStatus.elapsedMs, backend),
+            ? '磁盘 WebP 直出 · 0 ms'
+            : '现场推理 · ${aiSrStatus.elapsedMs} ms ($backend)',
       ReaderRestoreStage.skippedHighRes =>
         l10n.readerRestoreStatusSkippedHighRes,
       ReaderRestoreStage.tooLarge => l10n.readerRestoreStatusTooLarge,
@@ -128,8 +130,8 @@ class ReaderQualityPanel extends StatelessWidget {
       ReaderRestoreStage.processing => l10n.readerRestoreStatusProcessing,
       ReaderRestoreStage.ready =>
         restoreStatus.cacheHit
-            ? l10n.readerRestoreStatusReadyCached
-            : l10n.readerRestoreStatusReadyTimed(restoreStatus.elapsedMs),
+            ? '磁盘 WebP 直出 · 0 ms'
+            : '现场推理 · ${restoreStatus.elapsedMs} ms',
       ReaderRestoreStage.skippedHighRes =>
         l10n.readerRestoreStatusSkippedHighRes,
       ReaderRestoreStage.tooLarge => l10n.readerRestoreStatusTooLarge,
@@ -637,13 +639,14 @@ class ReaderQualityPanel extends StatelessWidget {
                       ),
                     ),
 
-                    // ── Section 4: 智能阈值、多页后台预热与提前预热本话 ──
+                    // ── Section 4: 智能阈值、自动预热与后台多话队列联动 ──
                     if ((show2xOptions && onSrOnlyLowResChanged != null) ||
                         ((_aiSrActive ||
                                 offlineScale != _OfflineScaleChoice.off) &&
                             (onSrPrefetchCountChanged != null ||
                                 onSrPrefetchNextChanged != null ||
-                                onToggleChapterWarmup != null))) ...[
+                                onSrAutoQueueChaptersChanged != null ||
+                                onEnqueueCurrentChapter != null))) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Material(
                         color: cs.surfaceContainer,
@@ -676,7 +679,7 @@ class ReaderQualityPanel extends StatelessWidget {
                                   onSrPrefetchCountChanged != null) ...[
                                 const SizedBox(height: AppSpacing.xs),
                                 Text(
-                                  '后台预热页数（结果写入磁盘缓存，下次秒开）',
+                                  '自动无缝预热后继页数（WebP 落盘直出）',
                                   style: tt.bodyMedium?.copyWith(
                                     fontWeight: FontWeight.w500,
                                   ),
@@ -720,15 +723,55 @@ class ReaderQualityPanel extends StatelessWidget {
                               if ((_aiSrActive ||
                                       offlineScale !=
                                           _OfflineScaleChoice.off) &&
-                                  onToggleChapterWarmup != null) ...[
+                                  onSrAutoQueueChaptersChanged != null) ...[
+                                const SizedBox(height: AppSpacing.sm),
+                                Text(
+                                  '进入阅读顺延后台超分后续话数',
+                                  style: tt.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Wrap(
+                                  spacing: AppSpacing.xs,
+                                  runSpacing: AppSpacing.xs,
+                                  children: [
+                                    for (final count
+                                        in ReaderSettings
+                                            .srAutoQueueChapterOptions)
+                                      ChoiceChip(
+                                        key: ValueKey(
+                                          'reader-sr-auto-queue-$count',
+                                        ),
+                                        label: Text(
+                                          count == 0 ? '关闭' : '$count 话',
+                                        ),
+                                        selected:
+                                            settings.srAutoQueueChapters ==
+                                            count,
+                                        onSelected: (selected) {
+                                          if (selected) {
+                                            onSrAutoQueueChaptersChanged!(
+                                              count,
+                                            );
+                                          }
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              if ((_aiSrActive ||
+                                      offlineScale !=
+                                          _OfflineScaleChoice.off) &&
+                                  onEnqueueCurrentChapter != null) ...[
                                 const SizedBox(height: AppSpacing.sm),
                                 Row(
                                   children: [
                                     Expanded(
                                       child: Text(
-                                        chapterWarmupRunning
-                                            ? '正在提前预热本话 ($chapterWarmupDone / $chapterWarmupTotal)…'
-                                            : '不看时可一键提前算完本话并缓存',
+                                        currentChapterTotalPages > 0
+                                            ? '本话已缓存 $currentChapterCachedPages / $currentChapterTotalPages 页（退阅读器仍后台续算）'
+                                            : '可将本话加入后台超分队列',
                                         style: tt.bodySmall?.copyWith(
                                           color: cs.onSurfaceVariant,
                                         ),
@@ -737,17 +780,21 @@ class ReaderQualityPanel extends StatelessWidget {
                                     const SizedBox(width: AppSpacing.sm),
                                     FilledButton.tonalIcon(
                                       key: const ValueKey(
-                                        'reader-sr-chapter-warmup-btn',
+                                        'reader-sr-enqueue-chapter-btn',
                                       ),
-                                      onPressed: onToggleChapterWarmup,
+                                      onPressed: currentChapterQueued
+                                          ? null
+                                          : onEnqueueCurrentChapter,
                                       icon: Icon(
-                                        chapterWarmupRunning
-                                            ? Icons.stop_rounded
-                                            : Icons.bolt_rounded,
+                                        currentChapterQueued
+                                            ? Icons.hourglass_top_rounded
+                                            : Icons.playlist_add_rounded,
                                         size: 16,
                                       ),
                                       label: Text(
-                                        chapterWarmupRunning ? '停止' : '预热本话',
+                                        currentChapterQueued
+                                            ? '已在队列'
+                                            : '后台超分本话',
                                       ),
                                     ),
                                   ],

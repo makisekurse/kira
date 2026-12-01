@@ -416,7 +416,12 @@ extension _ReaderPageMode on _ReaderPageState {
       onSingleTap: _handlePageModeTapAt,
       onDoubleTap: (pos) {
         if (isActiveSpread && _activePageZoomController.zoomed) {
-          _activePageZoomController.reset();
+          _activePageZoomController.animateReset(
+            duration: adaptiveDuration(
+              context,
+              _ReaderPageState._doubleTapZoomDuration,
+            ),
+          );
           return;
         }
         if (_doubleTapImageViewerEnabled) {

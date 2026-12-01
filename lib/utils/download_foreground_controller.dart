@@ -11,12 +11,14 @@ import '../models/user_manager.dart';
 import 'app_logger.dart';
 import 'download_manager.dart';
 
-/// 漫画与轻小说下载共享同一个 Android 前台服务。
+/// 漫画、轻小说下载与后台超分队列共享同一个 Android 前台服务。
 class DownloadForegroundController {
   DownloadForegroundController({
     Listenable? listenable,
     List<ComicDownloadTaskInfo> Function()? tasks,
     DownloadActivitySnapshot Function()? activity,
+    bool Function()? hasExtraRunnableWork,
+    String? Function(AppLocalizations)? customText,
     String Function(AppLocalizations)? title,
     String Function(AppLocalizations)? channelName,
     DownloadForegroundGateway? gateway,
@@ -24,6 +26,8 @@ class DownloadForegroundController {
   }) : _listenable = listenable ?? DownloadManager(),
        _activityOf =
            activity ?? (() => comicActivity((tasks ?? _defaultTasks)())),
+       _hasExtraRunnableWork = hasExtraRunnableWork,
+       _customTextOf = customText,
        _genericActivity = activity != null,
        _titleOf = title ?? ((l10n) => l10n.downloadForegroundTitle),
        _channelNameOf =
@@ -36,6 +40,8 @@ class DownloadForegroundController {
 
   final Listenable _listenable;
   final DownloadActivitySnapshot Function() _activityOf;
+  final bool Function()? _hasExtraRunnableWork;
+  final String? Function(AppLocalizations)? _customTextOf;
   final bool _genericActivity;
   final String Function(AppLocalizations) _titleOf;
   final String Function(AppLocalizations) _channelNameOf;
@@ -150,8 +156,11 @@ class DownloadForegroundController {
     final l10n = _resolveL10n();
     final title = _titleOf(l10n);
     final channel = _channelNameOf(l10n);
-    if (activity.hasRunnableWork) {
-      final text = _composeActivityText(l10n, activity);
+    final hasWork =
+        activity.hasRunnableWork || (_hasExtraRunnableWork?.call() ?? false);
+    if (hasWork) {
+      final text =
+          _customTextOf?.call(l10n) ?? _composeActivityText(l10n, activity);
       if (!_serviceWanted) {
         _serviceWanted = true;
         _pendingText = null;

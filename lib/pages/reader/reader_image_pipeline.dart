@@ -19,27 +19,42 @@ extension _ReaderImagePipeline on _ReaderPageState {
   // ── 图片预加载 ──
 
   void _preloadImages(int centerIndex, {int range = 2}) {
-    if (_detail == null || _detail!.isDownloaded) return;
-    final count = _detail!.contents.length;
+    final detail = _detail;
+    if (detail == null) return;
+    final count = detail.contents.length;
+    final profile = _qualityCompareOriginal ? null : _activeSrProfile;
     for (int offset = -range; offset <= range; offset++) {
       final i = centerIndex + offset;
       if (i < 0 || i >= count) continue;
+      final srHit = profile == null
+          ? null
+          : _srQueue.peekCachedPageSync(
+              widget.pathWord,
+              detail.uuid,
+              profile.id,
+              i,
+            );
+      if (srHit != null) {
+        precacheImage(FileImage(srHit), context, onError: (_, _) {});
+        continue;
+      }
+      if (detail.isDownloaded) continue;
       precacheImage(
         CachedNetworkImageProvider(
-          _detail!.contents[i],
+          detail.contents[i],
           cacheManager: _readerImageCacheManager,
         ),
         context,
         onError: (_, _) {},
       );
     }
+    _scheduleNextPageEnhancementPrefetch();
   }
 
   /// 连续阅读预加载：以 (章节索引, 章节内索引) 为中心，预加载相邻图片（跨章）。
   void _preloadChainImages(int chapterIndex, int localIndex, {int range = 2}) {
     if (_chain.isEmpty) return;
-    final chapter = _chain[chapterIndex.clamp(0, _chain.length - 1)];
-    if (chapter.isDownloaded) return;
+    final profile = _qualityCompareOriginal ? null : _activeSrProfile;
     for (int offset = -range; offset <= range; offset++) {
       var ci = chapterIndex;
       var li = localIndex + offset;
@@ -54,6 +69,18 @@ extension _ReaderImagePipeline on _ReaderPageState {
       }
       if (li < 0 || li >= _chain[ci].contents.length) continue;
       final chap = _chain[ci];
+      final srHit = profile == null
+          ? null
+          : _srQueue.peekCachedPageSync(
+              widget.pathWord,
+              chap.uuid,
+              profile.id,
+              li,
+            );
+      if (srHit != null) {
+        precacheImage(FileImage(srHit), context, onError: (_, _) {});
+        continue;
+      }
       if (chap.isDownloaded) continue;
       precacheImage(
         CachedNetworkImageProvider(
@@ -64,6 +91,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
         onError: (_, _) {},
       );
     }
+    _scheduleNextPageEnhancementPrefetch();
   }
 
   // ── 公共图片组件 ──
@@ -250,25 +278,22 @@ extension _ReaderImagePipeline on _ReaderPageState {
     if (localIndex < 0 || localIndex >= chapter.contents.length) return;
 
     final imageSource = chapter.contents[localIndex];
-    final sourceKey = '${chapter.uuid}:$localIndex:$imageSource';
-    ui.Image? enhancedImage;
+    File? enhancedFile;
     String? enhancedLabel;
-    if (!_qualityCompareOriginal) {
-      if (_aiSrActive) {
-        enhancedImage = _superResController.peekCachedForViewer(sourceKey);
-        if (enhancedImage != null) {
-          enhancedLabel = 'AI 2×';
-        }
-      } else if (_user.reader.hasOfflineEnhance) {
-        enhancedImage = _restoreController.peekCachedForViewer(sourceKey);
-        if (enhancedImage != null) {
-          enhancedLabel =
-              _user.reader.fastUpscaleMode != ReaderFastUpscaleMode.off
-              ? '2×'
-              : '1×';
-        }
+    final profile = _qualityCompareOriginal ? null : _activeSrProfile;
+    if (profile != null) {
+      final hit = _srQueue.peekCachedPageSync(
+        widget.pathWord,
+        chapter.uuid,
+        profile.id,
+        localIndex,
+      );
+      if (hit != null && await hit.exists()) {
+        enhancedFile = hit;
+        enhancedLabel = profile.shortLabel;
       }
     }
+    if (!mounted) return;
 
     // 打开图片查看器期间暂停自动滚动，与设置面板/评论面板保持一致
     _pauseAutoScrollForOverlay();
@@ -280,7 +305,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
           cacheManager: _readerImageCacheManager,
           pageNumber: localIndex + 1,
           pageCount: chapter.contents.length,
-          enhancedImage: enhancedImage,
+          enhancedFile: enhancedFile,
           enhancedLabel: enhancedLabel,
         ),
       ),
@@ -387,7 +412,12 @@ extension _ReaderImagePipeline on _ReaderPageState {
             ? _activePageZoomController
             : _scrollZoomController;
         if (zoomCtrl.zoomed) {
-          zoomCtrl.reset();
+          zoomCtrl.animateReset(
+            duration: adaptiveDuration(
+              context,
+              _ReaderPageState._doubleTapZoomDuration,
+            ),
+          );
           return;
         }
         if (_doubleTapImageViewerEnabled) {
@@ -408,87 +438,107 @@ extension _ReaderImagePipeline on _ReaderPageState {
     );
   }
 
-  void _cancelSrPrefetchStream() {
-    _srPrefetchToken++;
-    if (_srPrefetchStream != null && _srPrefetchListener != null) {
-      _srPrefetchStream!.removeListener(_srPrefetchListener!);
+  int get _currentChapterSrCachedCount {
+    final detail = _detail;
+    final profile = _activeSrProfile;
+    if (detail == null || profile == null) return 0;
+    return _srQueue.diskCache.cachedPageCountSync(
+      widget.pathWord,
+      detail.uuid,
+      profile.id,
+    );
+  }
+
+  bool get _isCurrentChapterInSrQueue {
+    final detail = _detail;
+    final profile = _activeSrProfile;
+    if (detail == null || profile == null) return false;
+    final taskId = SrChapterTask.idFor(
+      widget.pathWord,
+      detail.uuid,
+      profile.id,
+    );
+    for (final task in _srQueue.batchTasks) {
+      if (task.taskId == taskId &&
+          (task.isRunnable ||
+              task.status == SrChapterTaskStatus.waitingDownload)) {
+        return true;
+      }
     }
-    _srPrefetchStream = null;
-    _srPrefetchListener = null;
+    return false;
   }
 
-  ImageProvider _imageProviderForPage(ChapterDetail chapter, int localIndex) {
-    final source = chapter.contents[localIndex];
-    final screenSize = MediaQuery.sizeOf(context);
-    final memCacheWidth = _isHorizontalScrollMode
-        ? (screenSize.height * MediaQuery.devicePixelRatioOf(context)).round()
-        : (screenSize.width * MediaQuery.devicePixelRatioOf(context)).round();
-    return chapter.isDownloaded
-        ? ResizeImage.resizeIfNeeded(
-            _isHorizontalScrollMode ? null : memCacheWidth,
-            _isHorizontalScrollMode ? memCacheWidth : null,
-            FileImage(File(source)),
-          )
-        : ResizeImage.resizeIfNeeded(
-            memCacheWidth,
-            null,
-            CachedNetworkImageProvider(
-              source,
-              cacheManager: _readerImageCacheManager,
-            ),
-          );
-  }
+  SrPageSpec _pageSpecFor(
+    ChapterDetail chapter,
+    int localIndex,
+    SrProfile profile,
+  ) => SrPageSpec(
+    comicPathWord: widget.pathWord,
+    comicName: widget.comicName?.trim().isNotEmpty == true
+        ? widget.comicName!.trim()
+        : widget.pathWord,
+    chapterUuid: chapter.uuid,
+    chapterName: chapter.name.isNotEmpty ? chapter.name : widget.chapterName,
+    pageIndex: localIndex,
+    totalPages: chapter.contents.length,
+    imageSource: chapter.contents[localIndex],
+    isDownloaded: chapter.isDownloaded,
+    profile: profile,
+    onlyLowRes: _user.reader.srOnlyLowRes,
+  );
 
-  Future<ImageInfo?> _resolvePageImageInfo(ImageProvider provider) {
-    final completer = Completer<ImageInfo?>();
-    final stream = provider.resolve(ImageConfiguration.empty);
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        stream.removeListener(listener);
-        if (!completer.isCompleted) {
-          completer.complete(info);
-        } else {
-          info.dispose();
-        }
-      },
-      onError: (_, _) {
-        stream.removeListener(listener);
-        if (!completer.isCompleted) completer.complete(null);
-      },
-    );
-    stream.addListener(listener);
-    return completer.future.timeout(
-      const Duration(seconds: 20),
-      onTimeout: () {
-        stream.removeListener(listener);
-        return null;
-      },
-    );
-  }
-
-  /// 多页后台预热（默认 1 页，可配置 0/1/2/3/5 页）：顺序预计算后继页并写入内存+磁盘缓存。
-  void _scheduleNextPageEnhancementPrefetch() {
-    final prefetchCount = _user.reader.srPrefetchCount;
-    if (!mounted ||
-        prefetchCount <= 0 ||
-        _chapterWarmupRunning ||
-        _qualityCompareOriginal ||
-        _chain.isEmpty) {
+  /// 扫描阅读链内所有章节在当前超分配置下的磁盘 WebP 索引，并更新 LRU 保护范围。
+  Future<void> _syncSrChapterIndices() async {
+    if (!mounted || _chain.isEmpty) return;
+    final profile = _activeSrProfile;
+    _srQueue.setActiveReadingChapters([
+      for (final ch in _chain)
+        SrDiskCache.chapterScopeKey(widget.pathWord, ch.uuid),
+    ]);
+    if (profile == null) {
+      _srQueue.setPrefetchPages(const []);
       return;
     }
-    final aiModel = _aiSrActive ? _activeAiSrModel : null;
-    final reader = _user.reader;
-    final restoreSelection = ReaderRestoreSelection(
-      mode: reader.restoreMode,
-      level: reader.activeRestoreLevel,
-      fastUpscaleMode: reader.fastUpscaleMode,
-    );
-    if (aiModel == null && !restoreSelection.isActive) return;
+    await _srQueue.init();
+    for (final ch in List<ChapterDetail>.of(_chain)) {
+      await _srQueue.diskCache.loadChapterIndex(
+        widget.pathWord,
+        ch.uuid,
+        profile.id,
+      );
+    }
+    final detail = _detail;
+    if (detail != null) {
+      unawaited(
+        _srQueue.diskCache.touchChapter(
+          widget.pathWord,
+          detail.uuid,
+          chapterName: detail.name,
+          totalPages: detail.contents.length,
+        ),
+      );
+    }
+    if (!mounted) return;
+    _setState(() {});
+    _scheduleNextPageEnhancementPrefetch();
+  }
 
-    final targets = <(ChapterDetail, int, ImageProvider)>[];
+  /// P1 自动无缝预热：顺序将当前页后继 1..N 页（接近章尾时自动跨入下一话）投递至全局调度器。
+  void _scheduleNextPageEnhancementPrefetch() {
+    final prefetchCount = _user.reader.srPrefetchCount;
+    final profile = _activeSrProfile;
+    if (!mounted ||
+        prefetchCount <= 0 ||
+        _qualityCompareOriginal ||
+        profile == null ||
+        _chain.isEmpty) {
+      _srQueue.setPrefetchPages(const []);
+      return;
+    }
+
+    final specs = <SrPageSpec>[];
     var ci = _chainIndex.clamp(0, _chain.length - 1);
-    var li = _currentPage; // _currentPage is 1-based => next page localIndex
+    var li = _currentPage; // _currentPage 为 1-based，正好指向下一页 0-based 索引
     for (var step = 0; step < prefetchCount; step++) {
       while (ci < _chain.length && li >= _chain[ci].contents.length) {
         li -= _chain[ci].contents.length;
@@ -501,135 +551,136 @@ extension _ReaderImagePipeline on _ReaderPageState {
         break;
       }
       final ch = _chain[ci];
-      targets.add((ch, li, _imageProviderForPage(ch, li)));
+      specs.add(_pageSpecFor(ch, li, profile));
       li++;
     }
-    if (targets.isEmpty) return;
-
-    _cancelSrPrefetchStream();
-    final token = _srPrefetchToken;
-    unawaited(() async {
-      for (final (ch, idx, provider) in targets) {
-        if (!mounted || token != _srPrefetchToken || _chapterWarmupRunning) {
-          return;
-        }
-        final info = await _resolvePageImageInfo(provider);
-        if (info == null) continue;
-        try {
-          if (!mounted || token != _srPrefetchToken || _chapterWarmupRunning) {
-            return;
-          }
-          final sourceKey = '${ch.uuid}:$idx:${ch.contents[idx]}';
-          if (aiModel != null) {
-            await _superResController.prefetchImage(
-              sourceKey: sourceKey,
-              sourceImage: info.image,
-              model: aiModel,
-              onlyLowRes: reader.srOnlyLowRes,
-            );
-          } else {
-            await _restoreController.prefetchImage(
-              sourceKey: sourceKey,
-              sourceImage: info.image,
-              selection: restoreSelection,
-              onlyLowRes: reader.srOnlyLowRes,
-            );
-          }
-        } finally {
-          info.dispose();
-        }
-      }
-    }());
+    _srQueue.setPrefetchPages(specs);
   }
 
-  /// 一键提前预热当前整话到持久化磁盘缓存（可随时点击停止）。
-  void _toggleChapterWarmup() {
-    if (_chapterWarmupRunning) {
-      _chapterWarmupToken++;
-      _setState(() => _chapterWarmupRunning = false);
-      _restoreController.bumpGeneration();
-      _superResController.bumpGeneration();
-      return;
-    }
-    final chapter = _detail;
-    if (!mounted || chapter == null || chapter.contents.isEmpty) return;
-    final aiModel = _aiSrActive ? _activeAiSrModel : null;
-    final reader = _user.reader;
-    final restoreSelection = ReaderRestoreSelection(
-      mode: reader.restoreMode,
-      level: reader.activeRestoreLevel,
-      fastUpscaleMode: reader.fastUpscaleMode,
+  /// 将当前正在观看的一话投递至全局 P2 后台超分队列（退出阅读器后仍继续完成）。
+  Future<void> _enqueueCurrentChapterToSrQueue() async {
+    final detail = _detail;
+    final profile = _activeSrProfile;
+    if (!mounted || detail == null || profile == null) return;
+    final comicName = widget.comicName?.trim().isNotEmpty == true
+        ? widget.comicName!.trim()
+        : widget.pathWord;
+    final added = await _srQueue.enqueueChapters(
+      targets: [
+        SrChapterTarget(
+          comicPathWord: widget.pathWord,
+          comicName: comicName,
+          chapterUuid: detail.uuid,
+          chapterName: detail.name.isNotEmpty
+              ? detail.name
+              : widget.chapterName,
+        ),
+      ],
+      profile: profile,
+      onlyLowRes: _user.reader.srOnlyLowRes,
+      preferDownloaded: detail.isDownloaded,
     );
-    if (aiModel == null && !restoreSelection.isActive) return;
+    if (!mounted) return;
+    showToast(context, added > 0 ? '已将本话加入后台超分队列' : '本话已在超分队列中');
+  }
 
-    _cancelSrPrefetchStream();
-    final total = chapter.contents.length;
-    final startIdx = (_currentPage - 1).clamp(0, total - 1);
-    final order = <int>[
-      for (var i = startIdx; i < total; i++) i,
-      for (var i = 0; i < startIdx; i++) i,
-    ];
-    final providers = [
-      for (final idx in order) (idx, _imageProviderForPage(chapter, idx)),
-    ];
+  /// 进入阅读时按「顺延超分后续 N 话」设置自动将后续话投递至 P2 后台队列。
+  Future<void> _enqueueAutoChainChapters() async {
+    if (_localTestSrQueue != null) return;
+    final count = _user.reader.srAutoQueueChapters;
+    final detail = _detail;
+    final profile = _activeSrProfile;
+    if (!mounted || count <= 0 || detail == null || profile == null) return;
 
-    final token = ++_chapterWarmupToken;
-    _setState(() {
-      _chapterWarmupRunning = true;
-      _chapterWarmupDone = 0;
-      _chapterWarmupTotal = total;
-    });
+    final dedupKey = '${detail.uuid}|${profile.id}|$count';
+    if (!_autoChainedFromChapters.add(dedupKey)) return;
 
-    unawaited(() async {
-      var done = 0;
-      try {
-        for (final (idx, provider) in providers) {
-          if (!mounted || token != _chapterWarmupToken) return;
-          final info = await _resolvePageImageInfo(provider);
-          if (info != null) {
-            try {
-              if (!mounted || token != _chapterWarmupToken) return;
-              final sourceKey = '${chapter.uuid}:$idx:${chapter.contents[idx]}';
-              if (aiModel != null) {
-                await _superResController.prefetchImage(
-                  sourceKey: sourceKey,
-                  sourceImage: info.image,
-                  model: aiModel,
-                  onlyLowRes: reader.srOnlyLowRes,
-                  forceDiskWarmup: true,
-                );
-              } else {
-                await _restoreController.prefetchImage(
-                  sourceKey: sourceKey,
-                  sourceImage: info.image,
-                  selection: restoreSelection,
-                  onlyLowRes: reader.srOnlyLowRes,
-                  forceDiskWarmup: true,
-                );
-              }
-            } finally {
-              info.dispose();
-            }
+    final comicName = widget.comicName?.trim().isNotEmpty == true
+        ? widget.comicName!.trim()
+        : widget.pathWord;
+    final targets = <SrChapterTarget>[];
+
+    // 1. 优先从本地漫画详情缓存中按当前话顺序向后取 N 话。
+    try {
+      final cached = await ComicDetailRepository(
+        widget.pathWord,
+      ).loadFromCache();
+      final chapters = cached?.chapters;
+      if (chapters != null && chapters.isNotEmpty) {
+        final ordered = List<Chapter>.of(chapters)
+          ..sort(DownloadManager.chapterDownloadOrder);
+        final idx = ordered.indexWhere((c) => c.uuid == detail.uuid);
+        if (idx >= 0) {
+          for (
+            var i = idx + 1;
+            i < ordered.length && targets.length < count;
+            i++
+          ) {
+            final ch = ordered[i];
+            targets.add(
+              SrChapterTarget(
+                comicPathWord: widget.pathWord,
+                comicName: comicName,
+                chapterUuid: ch.uuid,
+                chapterName: ch.name.isNotEmpty ? ch.name : ch.uuid,
+              ),
+            );
           }
-          done++;
-          if (mounted && token == _chapterWarmupToken) {
-            _setState(() => _chapterWarmupDone = done);
-          }
-        }
-        if (mounted && token == _chapterWarmupToken) {
-          showToast(context, '本话预热完成（已缓存 $done 页）');
-        }
-      } finally {
-        if (mounted && token == _chapterWarmupToken) {
-          _setState(() => _chapterWarmupRunning = false);
         }
       }
-    }());
+    } catch (_) {}
+
+    // 2. 离线漫画无详情缓存时，从已下载章节列表顺序向后取 N 话。
+    if (targets.isEmpty) {
+      await _downloads.init();
+      final downloaded = _downloads.downloadedChapters(widget.pathWord);
+      final idx = downloaded.indexWhere((c) => c.chapterUuid == detail.uuid);
+      if (idx >= 0) {
+        for (
+          var i = idx + 1;
+          i < downloaded.length && targets.length < count;
+          i++
+        ) {
+          final ch = downloaded[i];
+          targets.add(
+            SrChapterTarget(
+              comicPathWord: widget.pathWord,
+              comicName: comicName,
+              chapterUuid: ch.chapterUuid,
+              chapterName: ch.chapterName.isNotEmpty
+                  ? ch.chapterName
+                  : ch.chapterUuid,
+            ),
+          );
+        }
+      }
+    }
+
+    // 3. 兜底至少把当前话已知的 `detail.next` 入队。
+    if (targets.isEmpty && detail.next != null && detail.next!.isNotEmpty) {
+      targets.add(
+        SrChapterTarget(
+          comicPathWord: widget.pathWord,
+          comicName: comicName,
+          chapterUuid: detail.next!,
+          chapterName: '下一话',
+        ),
+      );
+    }
+
+    if (targets.isEmpty) return;
+    await _srQueue.enqueueChapters(
+      targets: targets,
+      profile: profile,
+      onlyLowRes: _user.reader.srOnlyLowRes,
+      preferDownloaded: detail.isDownloaded,
+    );
   }
 
   Widget _buildEnhancedOrPlainImage({
+    required ChapterDetail chapter,
+    required int localIndex,
     required ImageProvider imageProvider,
-    required String sourceKey,
     required BoxFit fit,
     required Alignment alignment,
     required double? width,
@@ -637,43 +688,108 @@ extension _ReaderImagePipeline on _ReaderPageState {
     required bool enhanceActive,
   }) {
     final reader = _user.reader;
-    final restoreSelection = ReaderRestoreSelection(
-      mode: reader.restoreMode,
-      level: reader.activeRestoreLevel,
-      fastUpscaleMode: reader.fastUpscaleMode,
-    );
-    final aiModel = _aiSrActive ? _activeAiSrModel : null;
-    if (_qualityCompareOriginal ||
-        (aiModel == null &&
-            !restoreSelection.isActive &&
-            reader.sharpness <= 0)) {
+    final profile = _activeSrProfile;
+    if (_qualityCompareOriginal || (profile == null && reader.sharpness <= 0)) {
       return Image(
         image: imageProvider,
         fit: fit,
         alignment: alignment,
         width: width,
         height: height,
+        gaplessPlayback: true,
       );
     }
     return ReaderEnhancedImage(
       imageProvider: imageProvider,
-      sourceKey: sourceKey,
+      srPageSpec: profile != null
+          ? _pageSpecFor(chapter, localIndex, profile)
+          : null,
+      srQueue: profile != null ? _srQueue : null,
       fit: fit,
       alignment: alignment,
       width: width,
       height: height,
       sharpness: reader.sharpness,
-      restoreSelection: restoreSelection,
-      restoreController: _restoreController,
-      aiSrModel: aiModel,
-      superResController: _superResController,
-      onlyLowRes: reader.srOnlyLowRes,
       compareOriginal: _qualityCompareOriginal,
       active: enhanceActive,
       onRestoreStatus: _handleRestoreStatusChanged,
       onAiSrStatus: _handleAiSrStatusChanged,
       onSharpenApplied: _handleSharpenAppliedChanged,
       onEnhancedReady: _scheduleNextPageEnhancementPrefetch,
+    );
+  }
+
+  Widget _buildDirectSrCachedImage({
+    required File srFile,
+    required SrProfile profile,
+    required ChapterDetail chapter,
+    required int localIndex,
+    required int retryKey,
+    required String imageSource,
+    required BoxFit imageFit,
+    required Alignment alignment,
+    required bool useFullViewport,
+    required double? estimatedPlaceholderW,
+    required double? estimatedPlaceholderH,
+    required bool enhanceActive,
+  }) {
+    _clearImageRetryState(retryKey);
+    if (enhanceActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        const status = ReaderRestoreStatus(
+          ReaderRestoreStage.ready,
+          cacheHit: true,
+          detail: '磁盘 WebP 直出',
+        );
+        if (profile.isAiNcnn) {
+          _handleAiSrStatusChanged(status);
+        } else {
+          _handleRestoreStatusChanged(status);
+        }
+      });
+    }
+    final provider = FileImage(srFile);
+    return Image(
+      key: ValueKey('reader-sr-direct-${srFile.path}'),
+      image: provider,
+      fit: imageFit,
+      alignment: alignment,
+      width: _isHorizontalScrollMode ? null : double.infinity,
+      height: useFullViewport ? double.infinity : null,
+      gaplessPlayback: true,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (frame == 0 && !_imageNaturalSizes.containsKey(imageSource)) {
+          _resolveAndCacheImageSize(provider, imageSource);
+        }
+        if (frame == null) {
+          return Container(
+            width: _isHorizontalScrollMode
+                ? estimatedPlaceholderW
+                : double.infinity,
+            height: useFullViewport
+                ? double.infinity
+                : (estimatedPlaceholderH ?? 400),
+            color: ReaderChrome.surface,
+          );
+        }
+        return child;
+      },
+      errorBuilder: (_, _, _) {
+        // 缓存文件意外丢失时刷新索引并回退原图。
+        unawaited(
+          _srQueue.diskCache.loadChapterIndex(
+            widget.pathWord,
+            chapter.uuid,
+            profile.id,
+          ),
+        );
+        return Container(
+          width: estimatedPlaceholderW,
+          height: estimatedPlaceholderH ?? 400,
+          color: ReaderChrome.surface,
+        );
+      },
     );
   }
 
@@ -709,7 +825,33 @@ extension _ReaderImagePipeline on _ReaderPageState {
 
     Widget image;
 
-    if (chapter.isDownloaded) {
+    // 命中结构化磁盘 WebP 超分缓存且非「原图对比」时：直接首帧 FileImage 直出（0ms 零闪烁、省一半纹理内存）。
+    final activeProfile = _qualityCompareOriginal ? null : _activeSrProfile;
+    final directSrFile = activeProfile == null
+        ? null
+        : _srQueue.peekCachedPageSync(
+            widget.pathWord,
+            chapter.uuid,
+            activeProfile.id,
+            localIndex,
+          );
+
+    if (directSrFile != null && activeProfile != null) {
+      image = _buildDirectSrCachedImage(
+        srFile: directSrFile,
+        profile: activeProfile,
+        chapter: chapter,
+        localIndex: localIndex,
+        retryKey: key,
+        imageSource: imageSource,
+        imageFit: imageFit,
+        alignment: alignment,
+        useFullViewport: useFullViewport,
+        estimatedPlaceholderW: estimatedPlaceholderW,
+        estimatedPlaceholderH: estimatedPlaceholderH,
+        enhanceActive: enhanceActive,
+      );
+    } else if (chapter.isDownloaded) {
       _clearImageRetryState(key);
       final fileProvider = ResizeImage.resizeIfNeeded(
         _isHorizontalScrollMode ? null : memCacheWidth,
@@ -751,8 +893,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
             return child;
           }
           return _buildEnhancedOrPlainImage(
+            chapter: chapter,
+            localIndex: localIndex,
             imageProvider: fileProvider,
-            sourceKey: '${chapter.uuid}:$localIndex:$imageSource',
             fit: imageFit,
             alignment: alignment,
             width: _isHorizontalScrollMode ? null : double.infinity,
@@ -821,8 +964,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
           // 图片加载成功后，异步解析其原始尺寸并缓存。
           _resolveAndCacheImageSize(imageProvider, imageSource);
           final loadedImage = _buildEnhancedOrPlainImage(
+            chapter: chapter,
+            localIndex: localIndex,
             imageProvider: imageProvider,
-            sourceKey: '${chapter.uuid}:$localIndex:$imageSource',
             fit: imageFit,
             alignment: alignment,
             width: _isHorizontalScrollMode ? null : double.infinity,

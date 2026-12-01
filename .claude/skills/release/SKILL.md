@@ -40,7 +40,7 @@ disable-model-invocation: true
 1. 获取触发的 workflow run ID、URL，后台运行 `gh run watch <run-id> --exit-status` 等待完成。
 2. 构建失败时直接报告失败 job 与真实报错日志，不谎称成功。
 3. 正式版构建成功后，核对：
-   - GitHub Release 非 draft、非 prerelease，包含预期的 Android 三架构安装包（`arm64-v8a` / `armeabi-v7a` / `x86_64`）及 `release.json`；
+   - GitHub Release 非 draft、非 prerelease，包含单一 Android `arm64-v8a` 安装包（不再发布 `armeabi-v7a` / `x86_64`）及 `release.json`；
    - Release 正文与 `docs/CHANGELOG.md` 一致；
    - `sync-ci-release` 已将对应 build number 的 `arm64-v8a` APK 与日志同步至固定 `CI` 预发布。
 4. 交付时明确汇报：**commit 短 SHA、版本号/标签、本次核心改动摘要、Release 链接与构建产物状态**。

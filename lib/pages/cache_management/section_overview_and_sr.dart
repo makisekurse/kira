@@ -1,0 +1,424 @@
+part of '../cache_management_page.dart';
+
+class _StorageOverviewCard extends StatelessWidget {
+  const _StorageOverviewCard({
+    required this.regenerableBytes,
+    required this.modelsAndFontsBytes,
+    required this.offlineDownloadsBytes,
+    required this.localPrefsBytes,
+    required this.localEntryCount,
+    required this.formatBytes,
+    required this.onSafeClean,
+  });
+
+  final int regenerableBytes;
+  final int modelsAndFontsBytes;
+  final int offlineDownloadsBytes;
+  final int localPrefsBytes;
+  final int localEntryCount;
+  final String Function(int bytes) formatBytes;
+  final VoidCallback onSafeClean;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final grandTotal =
+        regenerableBytes +
+        modelsAndFontsBytes +
+        offlineDownloadsBytes +
+        localPrefsBytes;
+
+    final segments = <(Color, String, int)>[
+      (cs.primary, l10n.cacheRegenerableLabel, regenerableBytes),
+      (cs.tertiary, l10n.cacheModelsAndFontsLabel, modelsAndFontsBytes),
+      (cs.secondary, l10n.cacheOfflineDownloadsLabel, offlineDownloadsBytes),
+      (cs.outline, l10n.cacheLocalPrefsAndHistoryLabel, localPrefsBytes),
+    ];
+
+    return Card(
+      color: cs.surfaceBright,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${l10n.cacheOverviewTitle} · ${formatBytes(grandTotal)}',
+                        style: tt.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        l10n.cacheSummary(
+                          localEntryCount,
+                          formatBytes(grandTotal),
+                        ),
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('cache-safe-clean-btn'),
+                  onPressed: regenerableBytes > 0 ? onSafeClean : null,
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.cleaning_services_rounded, size: 16),
+                  label: Text(l10n.cacheSafeCleanButton),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                height: 8,
+                child: grandTotal <= 0
+                    ? ColoredBox(color: cs.surfaceContainerHighest)
+                    : Row(
+                        children: [
+                          for (final (color, _, bytes) in segments)
+                            if (bytes > 0)
+                              Expanded(
+                                flex: (bytes * 1000 / grandTotal).ceil().clamp(
+                                  1,
+                                  1000,
+                                ),
+                                child: ColoredBox(color: color),
+                              ),
+                        ],
+                      ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: 4,
+              children: [
+                for (final (color, label, bytes) in segments)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '$label ${formatBytes(bytes)}',
+                        style: tt.labelSmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SrDiskCacheSectionCard extends StatelessWidget {
+  const _SrDiskCacheSectionCard({
+    required this.inventory,
+    required this.limitMb,
+    required this.formatBytes,
+    required this.onLimitChanged,
+    required this.onClearAll,
+    required this.onDeleteComic,
+    required this.onDeleteChapter,
+    required this.onDeleteProfile,
+  });
+
+  final SrCacheInventory inventory;
+  final int limitMb;
+  final String Function(int bytes) formatBytes;
+  final ValueChanged<int> onLimitChanged;
+  final VoidCallback onClearAll;
+  final ValueChanged<SrCacheComicEntry> onDeleteComic;
+  final ValueChanged<SrCacheChapterEntry> onDeleteChapter;
+  final ValueChanged<SrCacheProfileEntry> onDeleteProfile;
+
+  String _limitLabel(AppLocalizations l10n, int mb) {
+    if (mb <= 0) return l10n.cacheSrDiskLimitUnlimited;
+    if (mb >= 1024 && mb % 1024 == 0) return '${mb ~/ 1024} GB';
+    return '$mb MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final isEmpty = inventory.comics.isEmpty && inventory.totalBytes == 0;
+
+    return Card(
+      key: const ValueKey('cache-sr-disk-card'),
+      color: cs.surfaceBright,
+      child: ExpansionTile(
+        key: const ValueKey('cache-sr-disk-tile'),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: const Icon(Icons.auto_fix_high_outlined),
+        title: Text(l10n.cacheSrDiskSection),
+        subtitle: Text(
+          isEmpty
+              ? '${l10n.cacheSrDiskEmpty} · ${_limitLabel(l10n, limitMb)}'
+              : '${inventory.totalPages} 页 · ${formatBytes(inventory.totalBytes)} · ${_limitLabel(l10n, limitMb)}',
+          style: tt.bodySmall,
+        ),
+        children: [
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.cacheSrDiskLimitLabel,
+                        style: tt.labelMedium?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('cache-sr-disk-clear-all'),
+                      onPressed: isEmpty ? null : onClearAll,
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                      label: Text(l10n.cacheClearButton),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final mb in ReaderSettings.srCacheLimitMbOptions)
+                      ChoiceChip(
+                        key: ValueKey('cache-sr-limit-$mb'),
+                        label: Text(_limitLabel(l10n, mb)),
+                        selected: limitMb == mb,
+                        onSelected: (selected) {
+                          if (selected) onLimitChanged(mb);
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (!isEmpty) ...[
+            const Divider(height: 1),
+            for (final comic in inventory.comics)
+              ExpansionTile(
+                shape: const Border(),
+                collapsedShape: const Border(),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                title: Text(
+                  comic.comicName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${comic.chapters.length} 话 · ${comic.pageCount} 页 · ${formatBytes(comic.bytes)}',
+                  style: tt.bodySmall,
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: l10n.deleteButton,
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: () => onDeleteComic(comic),
+                    ),
+                    const Icon(Icons.expand_more_rounded),
+                  ],
+                ),
+                children: [
+                  for (final chapter in comic.chapters)
+                    ExpansionTile(
+                      shape: const Border(),
+                      collapsedShape: const Border(),
+                      tilePadding: const EdgeInsets.only(left: 28, right: 16),
+                      title: Text(
+                        chapter.chapterName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${chapter.pageCount} 页 · ${formatBytes(chapter.bytes)}',
+                        style: tt.bodySmall,
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: l10n.deleteButton,
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                            ),
+                            onPressed: () => onDeleteChapter(chapter),
+                          ),
+                          const Icon(Icons.expand_more_rounded),
+                        ],
+                      ),
+                      children: [
+                        for (final profile in chapter.profiles)
+                          ListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.only(
+                              left: 44,
+                              right: 16,
+                            ),
+                            title: Text(profile.displayName),
+                            subtitle: Text(
+                              '${profile.pageCount} 页 · ${formatBytes(profile.bytes)}',
+                              style: tt.bodySmall,
+                            ),
+                            trailing: IconButton(
+                              tooltip: l10n.deleteButton,
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                              ),
+                              onPressed: () => onDeleteProfile(profile),
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _OtherTempCacheCard extends StatelessWidget {
+  const _OtherTempCacheCard({
+    required this.items,
+    required this.formatBytes,
+    required this.onClearItem,
+  });
+
+  final List<_TempDiagnosticItem> items;
+  final String Function(int bytes) formatBytes;
+  final ValueChanged<_TempDiagnosticItem> onClearItem;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final totalCount = items.fold<int>(0, (sum, i) => sum + i.fileCount);
+    final totalBytes = items.fold<int>(0, (sum, i) => sum + i.sizeBytes);
+
+    return Card(
+      key: const ValueKey('cache-other-temp-card'),
+      color: cs.surfaceBright,
+      child: ExpansionTile(
+        key: const ValueKey('cache-other-temp-tile'),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: const Icon(Icons.folder_delete_outlined),
+        title: Text(l10n.cacheOtherTempSection),
+        subtitle: Text(
+          l10n.cacheFileCountSize(totalCount, formatBytes(totalBytes)),
+          style: tt.bodySmall,
+        ),
+        children: [
+          const Divider(height: 1),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            ListTile(
+              dense: true,
+              leading: Icon(items[i].icon, size: 20),
+              title: Text(items[i].label),
+              subtitle: Text(
+                l10n.cacheFileCountSize(
+                  items[i].fileCount,
+                  formatBytes(items[i].sizeBytes),
+                ),
+                style: tt.bodySmall,
+              ),
+              trailing: TextButton(
+                onPressed: items[i].isEmpty
+                    ? null
+                    : () => onClearItem(items[i]),
+                child: Text(l10n.cacheClearButton),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _OfflineDownloadsSummaryCard extends StatelessWidget {
+  const _OfflineDownloadsSummaryCard({
+    required this.summary,
+    required this.formatBytes,
+    required this.onOpenDownloadCenter,
+  });
+
+  final _OfflineDownloadsSummary summary;
+  final String Function(int bytes) formatBytes;
+  final VoidCallback onOpenDownloadCenter;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    return Card(
+      key: const ValueKey('cache-offline-downloads-card'),
+      color: cs.surfaceBright,
+      child: ListTile(
+        leading: const Icon(Icons.download_done_rounded),
+        title: Text(
+          '${l10n.cacheOfflineDownloadsLabel} · ${formatBytes(summary.totalBytes)}',
+        ),
+        subtitle: Text(
+          '漫画 ${summary.comicCount} 部 (${formatBytes(summary.comicBytes)}) · '
+          '轻小说 ${summary.novelCount} 部 (${formatBytes(summary.novelBytes)})',
+          style: tt.bodySmall,
+        ),
+        trailing: FilledButton.tonal(
+          onPressed: onOpenDownloadCenter,
+          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+          child: Text(l10n.cacheOpenDownloadCenter),
+        ),
+      ),
+    );
+  }
+}

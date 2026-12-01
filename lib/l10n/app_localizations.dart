@@ -8176,6 +8176,204 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已删除全部 AI 超分模型'**
   String get cacheSrModelClearedToast;
+
+  /// No description provided for @readerSettingsPageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读设置'**
+  String get readerSettingsPageTitle;
+
+  /// No description provided for @readerSettingsComicTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画阅读'**
+  String get readerSettingsComicTab;
+
+  /// No description provided for @readerSettingsNovelTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'轻小说阅读'**
+  String get readerSettingsNovelTab;
+
+  /// No description provided for @readerSettingsLivePreviewHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'部分依赖实时画面的参数（遮罩亮度拖动、画质原图实时对比）进入阅读器后可实时预览'**
+  String get readerSettingsLivePreviewHint;
+
+  /// No description provided for @cacheOverviewTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'存储占用概览'**
+  String get cacheOverviewTitle;
+
+  /// No description provided for @cacheRegenerableLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'安全可再生缓存'**
+  String get cacheRegenerableLabel;
+
+  /// No description provided for @cacheModelsAndFontsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型与字体'**
+  String get cacheModelsAndFontsLabel;
+
+  /// No description provided for @cacheOfflineDownloadsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线下载（只读）'**
+  String get cacheOfflineDownloadsLabel;
+
+  /// No description provided for @cacheOfflineDownloadsDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线保存的漫画与轻小说不会被缓存清理触碰，如需管理请前往下载中心'**
+  String get cacheOfflineDownloadsDesc;
+
+  /// No description provided for @cacheOpenDownloadCenter.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往下载中心'**
+  String get cacheOpenDownloadCenter;
+
+  /// No description provided for @cacheLocalPrefsAndHistoryLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'偏好与历史数据'**
+  String get cacheLocalPrefsAndHistoryLabel;
+
+  /// No description provided for @cacheSafeCleanButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键清理可再生缓存'**
+  String get cacheSafeCleanButton;
+
+  /// No description provided for @cacheSafeCleanConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清理安全可再生缓存'**
+  String get cacheSafeCleanConfirmTitle;
+
+  /// No description provided for @cacheSafeCleanConfirmContent.
+  ///
+  /// In zh, this message translates to:
+  /// **'将清理图片缓存、轻小说正文缓存、持久化超分缓存与临时/诊断文件（共 {size}）。不会触碰偏好设置、账号凭据、阅读历史、书签、字体/AI 模型与离线下载。'**
+  String cacheSafeCleanConfirmContent(String size);
+
+  /// No description provided for @cacheSafeCleanDoneToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清理安全可再生缓存（释放 {size}）'**
+  String cacheSafeCleanDoneToast(String size);
+
+  /// No description provided for @cacheSafeCleanNothingToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前没有可清理的可再生缓存'**
+  String get cacheSafeCleanNothingToast;
+
+  /// No description provided for @cacheSrDiskSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'持久化超分缓存'**
+  String get cacheSrDiskSection;
+
+  /// No description provided for @cacheSrDiskLimitLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'缓存容量上限'**
+  String get cacheSrDiskLimitLabel;
+
+  /// No description provided for @cacheSrDiskLimitUnlimited.
+  ///
+  /// In zh, this message translates to:
+  /// **'不限'**
+  String get cacheSrDiskLimitUnlimited;
+
+  /// No description provided for @cacheSrDiskEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无持久化超分缓存'**
+  String get cacheSrDiskEmpty;
+
+  /// No description provided for @cacheSrDiskClearAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空超分缓存'**
+  String get cacheSrDiskClearAll;
+
+  /// No description provided for @cacheSrDiskClearedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清理持久化超分缓存'**
+  String get cacheSrDiskClearedToast;
+
+  /// No description provided for @cacheOtherTempSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'其他临时与诊断缓存'**
+  String get cacheOtherTempSection;
+
+  /// No description provided for @cacheLegacySrLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'旧版超分临时残留'**
+  String get cacheLegacySrLabel;
+
+  /// No description provided for @cacheNcnnShaderLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'ncnn Vulkan 着色器缓存'**
+  String get cacheNcnnShaderLabel;
+
+  /// No description provided for @cacheAppLogsLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地诊断日志'**
+  String get cacheAppLogsLabel;
+
+  /// No description provided for @cacheUpdateApkLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新安装包临时文件'**
+  String get cacheUpdateApkLabel;
+
+  /// No description provided for @cacheViewDetails.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开明细'**
+  String get cacheViewDetails;
+
+  /// No description provided for @cacheKvSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索键名或值…'**
+  String get cacheKvSearchHint;
+
+  /// No description provided for @cacheKvSortByName.
+  ///
+  /// In zh, this message translates to:
+  /// **'按名称'**
+  String get cacheKvSortByName;
+
+  /// No description provided for @cacheKvSortBySize.
+  ///
+  /// In zh, this message translates to:
+  /// **'按体积'**
+  String get cacheKvSortBySize;
+
+  /// No description provided for @cacheSingleFontDeletedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除字体「{name}」'**
+  String cacheSingleFontDeletedToast(String name);
+
+  /// No description provided for @cacheSingleSrModelDeletedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除 AI 模型「{name}」'**
+  String cacheSingleSrModelDeletedToast(String name);
 }
 
 class _AppLocalizationsDelegate

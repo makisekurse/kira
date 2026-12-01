@@ -1,6 +1,6 @@
 part of '../cache_management_page.dart';
 
-class _FileCacheSectionCard extends StatelessWidget {
+class _FileCacheSectionCard extends StatefulWidget {
   const _FileCacheSectionCard({
     required this.section,
     required this.selectionMode,
@@ -8,6 +8,7 @@ class _FileCacheSectionCard extends StatelessWidget {
     required this.sizeLabel,
     required this.onToggleSelected,
     required this.onClear,
+    required this.onDeleteFile,
   });
 
   final _FileCacheSection section;
@@ -16,37 +17,108 @@ class _FileCacheSectionCard extends StatelessWidget {
   final String sizeLabel;
   final VoidCallback onToggleSelected;
   final VoidCallback onClear;
+  final ValueChanged<_FileDetailEntry> onDeleteFile;
+
+  @override
+  State<_FileCacheSectionCard> createState() => _FileCacheSectionCardState();
+}
+
+class _FileCacheSectionCardState extends State<_FileCacheSectionCard> {
+  bool _expanded = false;
+
+  @override
+  void didUpdateWidget(covariant _FileCacheSectionCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectionMode || widget.section.isEmpty) {
+      _expanded = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final subtitle = l10n.cacheFileCountSize(section.fileCount, sizeLabel);
+    final section = widget.section;
+    final subtitle = l10n.cacheFileCountSize(
+      section.fileCount,
+      widget.sizeLabel,
+    );
+    final canExpand =
+        !widget.selectionMode && !section.isEmpty && section.items.isNotEmpty;
 
     return Card(
       color: cs.surfaceBright,
-      child: selectionMode
+      child: widget.selectionMode
           ? ListTile(
               enabled: !section.isEmpty,
-              onTap: section.isEmpty ? null : onToggleSelected,
+              onTap: section.isEmpty ? null : widget.onToggleSelected,
               leading: Checkbox(
-                value: selected,
-                onChanged: section.isEmpty ? null : (_) => onToggleSelected(),
+                value: widget.selected,
+                onChanged: section.isEmpty
+                    ? null
+                    : (_) => widget.onToggleSelected(),
               ),
               title: Text(section.label),
               subtitle: Text(subtitle, style: tt.bodySmall),
               trailing: Icon(section.icon),
             )
-          : ListTile(
-              leading: Icon(section.icon),
-              title: Text(section.label),
-              subtitle: Text(subtitle, style: tt.bodySmall),
-              trailing: FilledButton.tonalIcon(
-                onPressed: section.isEmpty ? null : onClear,
-                icon: const Icon(Icons.cleaning_services_rounded),
-                label: Text(l10n.cacheClearButton),
-              ),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  onTap: canExpand
+                      ? () => setState(() => _expanded = !_expanded)
+                      : null,
+                  leading: Icon(section.icon),
+                  title: Text(section.label),
+                  subtitle: Text(subtitle, style: tt.bodySmall),
+                  trailing: FilledButton.tonalIcon(
+                    onPressed: section.isEmpty ? null : widget.onClear,
+                    icon: const Icon(Icons.cleaning_services_rounded),
+                    label: Text(l10n.cacheClearButton),
+                  ),
+                ),
+                if (_expanded && canExpand) ...[
+                  const Divider(height: 1),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: ListView.builder(
+                      primary: false,
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      itemCount: section.items.length,
+                      itemBuilder: (context, index) {
+                        final item = section.items[index];
+                        return ListTile(
+                          dense: true,
+                          title: Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            _FontCacheSectionCard._formatFileSize(
+                              item.sizeBytes,
+                            ),
+                            style: tt.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          trailing: IconButton(
+                            tooltip: l10n.deleteButton,
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                            ),
+                            onPressed: () => widget.onDeleteFile(item),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ],
             ),
     );
   }
@@ -60,6 +132,7 @@ class _FontCacheSectionCard extends StatelessWidget {
     required this.sizeLabel,
     required this.onToggleSelected,
     required this.onClear,
+    required this.onDeleteFont,
   });
 
   final _FontCacheSection section;
@@ -68,6 +141,7 @@ class _FontCacheSectionCard extends StatelessWidget {
   final String sizeLabel;
   final VoidCallback onToggleSelected;
   final VoidCallback onClear;
+  final ValueChanged<_FontCacheEntry> onDeleteFont;
 
   @override
   Widget build(BuildContext context) {
@@ -102,9 +176,15 @@ class _FontCacheSectionCard extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.text_fields),
                     title: Text(font.name),
-                    trailing: Text(
+                    subtitle: Text(
                       _FontCacheSectionCard._formatFileSize(font.sizeBytes),
                       style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    trailing: IconButton(
+                      key: ValueKey('cache-delete-font-${font.id}'),
+                      tooltip: l10n.deleteButton,
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: () => onDeleteFont(font),
                     ),
                   ),
                 Padding(
@@ -142,6 +222,7 @@ class _SrModelCacheSectionCard extends StatelessWidget {
     required this.sizeLabel,
     required this.onToggleSelected,
     required this.onClear,
+    required this.onDeleteModel,
   });
 
   final _SrModelCacheSection section;
@@ -150,6 +231,7 @@ class _SrModelCacheSectionCard extends StatelessWidget {
   final String sizeLabel;
   final VoidCallback onToggleSelected;
   final VoidCallback onClear;
+  final ValueChanged<_SrModelCacheEntry> onDeleteModel;
 
   @override
   Widget build(BuildContext context) {
@@ -184,9 +266,15 @@ class _SrModelCacheSectionCard extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.memory_outlined),
                     title: Text(model.name),
-                    trailing: Text(
+                    subtitle: Text(
                       _FontCacheSectionCard._formatFileSize(model.sizeBytes),
                       style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    trailing: IconButton(
+                      key: ValueKey('cache-delete-sr-model-${model.id}'),
+                      tooltip: l10n.deleteButton,
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: () => onDeleteModel(model),
                     ),
                   ),
                 Padding(

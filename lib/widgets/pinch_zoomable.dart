@@ -102,11 +102,20 @@ class PinchZoomController extends ChangeNotifier {
   Size _viewportSize = Size.zero;
   double _scale = 1.0;
   Offset _offset = Offset.zero;
+  Offset? Function(Offset globalPosition)? _globalToLocal;
 
   Ticker? _flingTicker;
   FrictionSimulation? _flingSimulation;
   Offset? _flingDirection;
   double _flingLastPosition = 0;
+
+  Ticker? _zoomTicker;
+  double _zoomStartScale = 1.0;
+  double _zoomEndScale = 1.0;
+  Offset _zoomStartOffset = Offset.zero;
+  Offset _zoomEndOffset = Offset.zero;
+  Duration _zoomDuration = Duration.zero;
+  Curve _zoomCurve = Curves.easeOutCubic;
 
   /// 缩放手势进行中收到的惯性请求（快速双指抬起场景），手势结束后启动。
   Offset? _deferredFlingVelocity;
@@ -115,6 +124,13 @@ class PinchZoomController extends ChangeNotifier {
   Offset get offset => _offset;
 
   bool get zoomed => _scale > zoomedThreshold;
+  bool get isAnimatingZoom => _zoomTicker != null;
+
+  /// 将屏幕全局坐标转换为当前 [PinchZoomable] 视口内的局部坐标；未挂载时原样返回。
+  Offset? globalToLocal(Offset? globalPosition) {
+    if (globalPosition == null) return null;
+    return _globalToLocal?.call(globalPosition) ?? globalPosition;
+  }
 
   /// 缩放手势识别器是否正占用当前手势（从起算到所有指针抬起/取消）。
   ///
@@ -136,6 +152,7 @@ class PinchZoomController extends ChangeNotifier {
     required Offset focalDelta,
     required double lastCumulativeScale,
   }) {
+    stopZoomAnimation();
     final scaleDelta = cumulativeScale / lastCumulativeScale;
     if (scaleDelta > 0 && scaleDelta.isFinite && scaleDelta != 1) {
       final sceneFocal = (focal - _offset) / _scale;
@@ -151,12 +168,14 @@ class PinchZoomController extends ChangeNotifier {
   /// 调用无效果。
   void pan(Offset delta) {
     if (delta == Offset.zero || !zoomed) return;
+    stopZoomAnimation();
     _applyPan(delta);
   }
 
   /// 外部程序化缩放到指定倍率（默认以视口中心为焦点），供实时画质预览进入时放大。
   void zoomTo(double targetScale, {Offset? focal}) {
     stopFling();
+    stopZoomAnimation();
     final nextScale = targetScale.clamp(minScale, maxScale);
     if (_viewportSize.isEmpty) {
       _scale = nextScale;
@@ -171,6 +190,109 @@ class PinchZoomController extends ChangeNotifier {
     _offset = anchor - sceneFocal * _scale;
     _clampOffset();
     notifyListeners();
+  }
+
+  /// 带平滑动画缩放到指定倍率（以 [focal] 为局部视口焦点）；[duration] 为零时直接跳变。
+  void animateZoomTo(
+    double targetScale, {
+    Offset? focal,
+    Duration duration = const Duration(milliseconds: 220),
+    Curve curve = Curves.easeOutCubic,
+  }) {
+    if (duration <= Duration.zero) {
+      zoomTo(targetScale, focal: focal);
+      return;
+    }
+    stopFling();
+    stopZoomAnimation();
+    final nextScale = targetScale.clamp(minScale, maxScale);
+    final Offset targetOffset;
+    if (_viewportSize.isEmpty) {
+      targetOffset = Offset.zero;
+    } else {
+      final anchor =
+          focal ?? Offset(_viewportSize.width / 2, _viewportSize.height / 2);
+      final sceneFocal = (anchor - _offset) / _scale;
+      targetOffset = _clampedOffsetFor(
+        nextScale,
+        anchor - sceneFocal * nextScale,
+      );
+    }
+    _startZoomAnimation(
+      endScale: nextScale,
+      endOffset: targetOffset,
+      duration: duration,
+      curve: curve,
+    );
+  }
+
+  /// 带平滑动画复位到初始状态（1.0×，无平移）；[duration] 为零时直接复位。
+  void animateReset({
+    Duration duration = const Duration(milliseconds: 220),
+    Curve curve = Curves.easeOutCubic,
+  }) {
+    if (duration <= Duration.zero) {
+      reset();
+      return;
+    }
+    stopFling();
+    stopZoomAnimation();
+    if (_scale == 1 && _offset == Offset.zero) return;
+    _startZoomAnimation(
+      endScale: 1.0,
+      endOffset: Offset.zero,
+      duration: duration,
+      curve: curve,
+    );
+  }
+
+  void _startZoomAnimation({
+    required double endScale,
+    required Offset endOffset,
+    required Duration duration,
+    required Curve curve,
+  }) {
+    if ((_scale - endScale).abs() < 1e-4 &&
+        (_offset - endOffset).distance < 0.5) {
+      _scale = endScale;
+      _offset = endOffset;
+      _clampOffset();
+      notifyListeners();
+      return;
+    }
+    _zoomStartScale = _scale;
+    _zoomEndScale = endScale;
+    _zoomStartOffset = _offset;
+    _zoomEndOffset = endOffset;
+    _zoomDuration = duration;
+    _zoomCurve = curve;
+    _zoomTicker = Ticker(_onZoomTick)..start();
+  }
+
+  void _onZoomTick(Duration elapsed) {
+    final totalUs = _zoomDuration.inMicroseconds;
+    final rawT = totalUs <= 0
+        ? 1.0
+        : (elapsed.inMicroseconds / totalUs).clamp(0.0, 1.0);
+    final curvedT = _zoomCurve.transform(rawT);
+    _scale = _zoomStartScale + (_zoomEndScale - _zoomStartScale) * curvedT;
+    _offset =
+        Offset.lerp(_zoomStartOffset, _zoomEndOffset, curvedT) ??
+        _zoomEndOffset;
+    _clampOffset();
+    if (rawT >= 1.0) {
+      _scale = _zoomEndScale;
+      _offset = _zoomEndOffset;
+      _clampOffset();
+      stopZoomAnimation();
+    }
+    notifyListeners();
+  }
+
+  void stopZoomAnimation() {
+    _zoomTicker?.stop();
+    _zoomTicker?.dispose();
+    _zoomTicker = null;
   }
 
   /// 惯性滑行：沿 [velocity]（逻辑像素/秒）方向按摩擦衰减继续平移。
@@ -203,6 +325,7 @@ class PinchZoomController extends ChangeNotifier {
     final speed = velocity.distance;
     if (speed < minFlingVelocity || !zoomed) return;
     stopFling();
+    stopZoomAnimation();
     _flingDirection = velocity / speed;
     _flingSimulation = FrictionSimulation(flingDrag, 0, speed);
     _flingLastPosition = 0;
@@ -242,15 +365,20 @@ class PinchZoomController extends ChangeNotifier {
   /// 平移夹紧在"子内容始终覆盖视口"的范围内；scale == 1 时范围归零，
   /// 视图自动回到原位。
   void _clampOffset() {
-    _offset = Offset(
-      _offset.dx.clamp(_viewportSize.width * (1 - _scale), 0.0),
-      _offset.dy.clamp(_viewportSize.height * (1 - _scale), 0.0),
+    _offset = _clampedOffsetFor(_scale, _offset);
+  }
+
+  Offset _clampedOffsetFor(double scale, Offset value) {
+    return Offset(
+      value.dx.clamp(_viewportSize.width * (1 - scale), 0.0),
+      value.dy.clamp(_viewportSize.height * (1 - scale), 0.0),
     );
   }
 
   /// 复位到初始状态（未缩放、无平移）。
   void reset() {
     stopFling();
+    stopZoomAnimation();
     if (_scale == 1 && _offset == Offset.zero) return;
     _scale = 1;
     _offset = Offset.zero;
@@ -260,6 +388,8 @@ class PinchZoomController extends ChangeNotifier {
   @override
   void dispose() {
     stopFling();
+    stopZoomAnimation();
+    _globalToLocal = null;
     super.dispose();
   }
 }
@@ -270,6 +400,25 @@ class _PinchZoomableState extends State<PinchZoomable> {
       widget.controller ?? (_internalController ??= PinchZoomController());
 
   bool _lastZoomed = false;
+
+  Offset? _convertGlobalToLocal(Offset globalPosition) {
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+    return renderObject.globalToLocal(globalPosition);
+  }
+
+  void _bindController(PinchZoomController controller) {
+    controller.addListener(_handleControllerChanged);
+    controller._globalToLocal = _convertGlobalToLocal;
+  }
+
+  void _unbindController(PinchZoomController? controller) {
+    if (controller == null) return;
+    controller.removeListener(_handleControllerChanged);
+    if (controller._globalToLocal == _convertGlobalToLocal) {
+      controller._globalToLocal = null;
+    }
+  }
 
   void _handleControllerChanged() {
     if (_controller.zoomed != _lastZoomed) {
@@ -283,17 +432,15 @@ class _PinchZoomableState extends State<PinchZoomable> {
   void initState() {
     super.initState();
     _lastZoomed = _controller.zoomed;
-    _controller.addListener(_handleControllerChanged);
+    _bindController(_controller);
   }
 
   @override
   void didUpdateWidget(covariant PinchZoomable oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
-      (oldWidget.controller ?? _internalController)?.removeListener(
-        _handleControllerChanged,
-      );
-      _controller.addListener(_handleControllerChanged);
+      _unbindController(oldWidget.controller ?? _internalController);
+      _bindController(_controller);
       _lastZoomed = _controller.zoomed;
     }
     if (oldWidget.active && !widget.active) {
@@ -303,7 +450,7 @@ class _PinchZoomableState extends State<PinchZoomable> {
 
   @override
   void dispose() {
-    _controller.removeListener(_handleControllerChanged);
+    _unbindController(_controller);
     _internalController?.dispose();
     super.dispose();
   }
@@ -328,9 +475,12 @@ class _PinchZoomableState extends State<PinchZoomable> {
                   }),
             },
             child: Listener(
-              // 新手指按下立即刹停惯性滑行（滚动模式由外层 Listener 处理，
+              // 新手指按下立即刹停惯性滑行与缩放动画（滚动模式由外层 Listener 处理，
               // 这里兜底覆盖翻页模式等没有外层处理的场景）。
-              onPointerDown: (_) => _controller.stopFling(),
+              onPointerDown: (_) {
+                _controller.stopFling();
+                _controller.stopZoomAnimation();
+              },
               child: Transform(
                 transform: _controller.transform,
                 child: widget.child,
@@ -349,9 +499,10 @@ class _PinchZoomableState extends State<PinchZoomable> {
   void _handleScaleStart(ScaleStartDetails details) {
     _lastCumulativeScale = 1.0;
     // 手势重新启动（含中途抬指后剩余手指继续拖动，识别器从 accepted
-    // 重新回到 started 的重启）时刹停遗留的惯性滑行并丢弃未消费的
+    // 重新回到 started 的重启）时刹停遗留的惯性滑行/缩放动画并丢弃未消费的
     // 速度，避免滑行与新平移叠加抖动；正常松手的惯性不经过这里。
     _controller.stopFling();
+    _controller.stopZoomAnimation();
     _controller._isScaleGestureActive = true;
   }
 

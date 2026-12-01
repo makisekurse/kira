@@ -1,7 +1,7 @@
 part of '../profile_page.dart';
 
 extension _ProfileCards on _ProfilePageState {
-  /// 第一块设置卡片：账号 / 通用 / 外观 / 网络。
+  /// 第一块设置卡片：账号 / 通用 / 外观 / 网络 / 阅读设置。
   Widget _buildGeneralSettingsCard() {
     final l10n = AppLocalizations.of(context)!;
     return SettingTileGroup(
@@ -33,6 +33,13 @@ extension _ProfileCards on _ProfilePageState {
           title: Text(l10n.networkTitle),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.pushNamed(AppRoutes.network),
+        ),
+        ListTile(
+          key: const ValueKey('profile-reader-settings-entry'),
+          leading: const _SettingIcon(icon: Icons.chrome_reader_mode_outlined),
+          title: Text(l10n.readerSettingsPageTitle),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.pushNamed(AppRoutes.readerSettings),
         ),
       ],
     );
@@ -183,9 +190,12 @@ extension _ProfileCards on _ProfilePageState {
     await _loadContinueRecord();
   }
 
-  /// 第二块设置卡片：下载中心 / 浏览历史 / 书签 / 继续阅读 / 阅读统计。
+  /// 第二块设置卡片：下载中心 / 浏览历史 / 书签 / 缓存管理 / 继续阅读。
   Widget _buildDataSettingsCard() {
     final l10n = AppLocalizations.of(context)!;
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final cacheBytes = _totalCacheBytes;
     return SettingTileGroup(
       children: [
         ListTile(
@@ -205,6 +215,25 @@ extension _ProfileCards on _ProfilePageState {
           title: Text(l10n.bookmarksTitle),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.pushNamed(AppRoutes.bookmarks),
+        ),
+        ListTile(
+          key: const ValueKey('profile-cache-management-entry'),
+          leading: const _SettingIcon(icon: Icons.cleaning_services_outlined),
+          title: Text(l10n.cacheManagementTitle),
+          subtitle: cacheBytes != null && cacheBytes > 0
+              ? Text(
+                  _ProfilePageState._formatBytes(cacheBytes),
+                  style: AppTypography.meta(
+                    tt,
+                  )?.copyWith(color: cs.onSurfaceVariant),
+                )
+              : null,
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            await context.pushNamed(AppRoutes.cacheManagement);
+            if (!mounted) return;
+            unawaited(_loadCacheSizeSummary());
+          },
         ),
         ?_buildContinueReadingTile(),
         ?_buildContinueNovelTile(),

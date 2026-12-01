@@ -33,6 +33,7 @@ import 'utils/kira_links.dart';
 import 'utils/network_proxy.dart';
 import 'utils/novel_download_manager.dart';
 import 'utils/settings_backup.dart';
+import 'utils/sr_queue_manager.dart';
 import 'widgets/backup_recovery_app.dart';
 import 'widgets/startup_failure_app.dart';
 
@@ -194,8 +195,14 @@ Future<void> _bootstrap() async {
   // 离线库可能包含大量小说文件：恢复队列、探测清单与自动续传都不该挡在
   // 首帧之前，否则开屏白屏时长随用户下载量线性增长。首帧渲染完再跑。
   unawaited(_startupStep('novel_downloads', novelDownloads.init));
-  // 两种下载共用一个前台服务，避免各自启停互相覆盖通知状态。
-  final downloadListenable = Listenable.merge([comicDownloads, novelDownloads]);
+  final srQueue = SrQueueManager.instance;
+  unawaited(_startupStep('sr_queue', srQueue.init));
+  // 漫画/轻小说下载与后台超分队列共用同一个前台服务，避免各自启停互相覆盖通知状态。
+  final downloadListenable = Listenable.merge([
+    comicDownloads,
+    novelDownloads,
+    srQueue,
+  ]);
   await _startupStep(
     'download_foreground',
     () async => DownloadForegroundController(
@@ -203,6 +210,18 @@ Future<void> _bootstrap() async {
       activity: () =>
           DownloadForegroundController.comicActivity(comicDownloads.tasks) +
           novelDownloads.activity,
+      hasExtraRunnableWork: () => srQueue.hasActiveBackgroundWork,
+      customText: (l10n) {
+        final srText = srQueue.foregroundNotificationText;
+        if (srText == null) return null;
+        final combined =
+            DownloadForegroundController.comicActivity(comicDownloads.tasks) +
+            novelDownloads.activity;
+        if (combined.hasRunnableWork) {
+          return '${DownloadForegroundController.composeActivityText(l10n, combined)} · $srText';
+        }
+        return srText;
+      },
       title: (l10n) => l10n.downloadForegroundGenericTitle,
       channelName: (l10n) => l10n.downloadForegroundGenericChannel,
     ).attach(),
@@ -415,6 +434,7 @@ class _KiraAppState extends ConsumerState<KiraApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    unawaited(SrQueueManager.instance.onAppLifecycleChanged(state));
     if (state == AppLifecycleState.resumed) {
       ref.read(networkAutoTestSchedulerProvider).poke();
       ref.read(backupSchedulerProvider).poke();

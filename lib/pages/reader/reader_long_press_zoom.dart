@@ -79,6 +79,9 @@ class _ReaderLongPressZoomSensitivityControlState
   }
 }
 
+/// 阅读器快捷放大默认倍率（长按单指放大与双击缩放共用同一来源）。
+const double kReaderQuickZoomScale = 1.75;
+
 /// Adds an optional one-finger magnifier interaction without changing the
 /// reader's existing tap and double-tap behavior.
 class ReaderLongPressZoomSurface extends StatefulWidget {
@@ -90,7 +93,7 @@ class ReaderLongPressZoomSurface extends StatefulWidget {
     this.onZoomStarted,
     this.onZoomEnded,
     this.holdDuration = const Duration(milliseconds: 250),
-    this.zoomScale = 1.75,
+    this.zoomScale = kReaderQuickZoomScale,
     this.panSensitivity = 2.0,
     this.contentScrollAxis,
   });

@@ -125,6 +125,8 @@ extension _ReaderChapterData on _ReaderPageState {
       }
       _autoAdvancingChapter = false;
       _saveReadingHistory();
+      unawaited(_syncSrChapterIndices());
+      unawaited(_enqueueAutoChainChapters());
       unawaited(_preloadComments());
       // 提前读取漫画名/标签，让图片加载统计埋点能尽早拿到完整 meta。
       unawaited(_comicMetaFromCache());

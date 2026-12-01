@@ -5,14 +5,17 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material3_expressive_loading_indicator/material3_expressive_loading_indicator.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
+import '../models/reader_settings.dart';
 import '../models/secure_credential_store.dart';
 import '../models/user_manager.dart';
 import '../repositories/novel_repository.dart';
+import '../routing/app_router.dart';
 import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
@@ -20,10 +23,15 @@ import '../theme/app_status_colors.dart';
 import '../utils/app_logger.dart';
 import '../utils/app_storage.dart';
 import '../utils/font_manager.dart';
+import '../utils/novel_download_manager.dart';
+import '../utils/novel_download_store.dart';
 import '../utils/novel_illustration_cache.dart';
 import '../utils/reading_history.dart';
 import '../utils/settings_reload.dart';
+import '../utils/sr_disk_cache.dart';
+import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
+import 'reader/reader_sr_disk_cache.dart';
 import 'reader/reader_sr_model_manager.dart';
 
 part 'cache_management/cache_models.dart';
@@ -31,7 +39,9 @@ part 'cache_management/entry_format.dart';
 part 'cache_management/entry_tile.dart';
 part 'cache_management/section_cards.dart';
 part 'cache_management/section_cleanup.dart';
+part 'cache_management/section_cleanup_extra.dart';
 part 'cache_management/section_load.dart';
+part 'cache_management/section_overview_and_sr.dart';
 
 class CacheManagementPage extends StatefulWidget {
   const CacheManagementPage({super.key});
@@ -84,11 +94,17 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   List<_CacheSection> _sections = const [];
   List<_FileCacheSection> _imageCacheSections = const [];
   _FileCacheSection? _novelTextSection;
+  SrCacheInventory _srDiskInventory = SrCacheInventory.empty;
+  List<_TempDiagnosticItem> _otherTempItems = const [];
+  _OfflineDownloadsSummary _offlineDownloads = const _OfflineDownloadsSummary();
   _FontCacheSection? _fontSection;
   _SrModelCacheSection? _srModelSection;
   final Set<String> _revealedSensitiveKeys = {};
   bool _selectionMode = false;
   final Set<String> _selectedSectionIds = {};
+  final TextEditingController _kvSearchController = TextEditingController();
+  String _kvQuery = '';
+  _KvSortMode _kvSortMode = _KvSortMode.name;
 
   /// extension part 文件里的成员不是 State 子类成员，不能直接调用受保护的
   /// [setState]，统一经由这个转发方法。
@@ -98,6 +114,12 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   void initState() {
     super.initState();
     _loadEntries();
+  }
+
+  @override
+  void dispose() {
+    _kvSearchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadEntries() async {
@@ -165,6 +187,9 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
 
       final imageCacheSections = await _loadImageCacheSections();
       final novelTextSection = await _loadNovelTextSection();
+      final srDiskInventory = await _loadSrDiskInventory();
+      final otherTempItems = await _loadOtherTempItems();
+      final offlineDownloads = await _loadOfflineDownloadsSummary();
       final fontSection = await _loadFontSection();
       final srModelSection = await _loadSrModelSection();
 
@@ -173,6 +198,9 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
         _sections = sections;
         _imageCacheSections = imageCacheSections;
         _novelTextSection = novelTextSection;
+        _srDiskInventory = srDiskInventory;
+        _otherTempItems = otherTempItems;
+        _offlineDownloads = offlineDownloads;
         _fontSection = fontSection;
         _srModelSection = srModelSection;
         final sectionIds = <String>{
@@ -238,6 +266,47 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
     }
   }
 
+  List<_CacheSection> _filteredAndSortedSections() {
+    final query = _kvQuery.trim().toLowerCase();
+    final result = <_CacheSection>[];
+    for (final section in _sections) {
+      var items = section.entries;
+      if (query.isNotEmpty) {
+        items = items
+            .where((entry) => entry.key.toLowerCase().contains(query))
+            .toList(growable: false);
+      } else {
+        items = List<_CacheEntry>.of(items);
+      }
+      if (items.isEmpty) continue;
+      if (_kvSortMode == _KvSortMode.size) {
+        items = List<_CacheEntry>.of(items)
+          ..sort((a, b) {
+            final cmp = b.sizeBytes.compareTo(a.sizeBytes);
+            return cmp != 0 ? cmp : a.key.compareTo(b.key);
+          });
+      }
+      result.add(
+        _CacheSection(
+          category: section.category,
+          entries: items,
+          cacheGroup: section.cacheGroup,
+        ),
+      );
+    }
+    if (_kvSortMode == _KvSortMode.size) {
+      result.sort((a, b) => b.sizeBytes.compareTo(a.sizeBytes));
+    }
+    return result;
+  }
+
+  void _openDownloadCenter() {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.pushNamed(AppRoutes.downloadCenter);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -255,16 +324,26 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
       0,
       (sum, section) => sum + section.sizeBytes,
     );
+    final novelTextSection = _novelTextSection;
+    final novelTextBytes = novelTextSection?.sizeBytes ?? 0;
+    final srDiskBytes = _srDiskInventory.totalBytes;
+    final otherTempBytes = _otherTempItems.fold<int>(
+      0,
+      (sum, item) => sum + item.sizeBytes,
+    );
+    final regenerableBytes =
+        imageCacheBytes + novelTextBytes + srDiskBytes + otherTempBytes;
     final fontBytes = _fontSection?.sizeBytes ?? 0;
     final srModelBytes = _srModelSection?.sizeBytes ?? 0;
-    final novelTextSection = _novelTextSection;
-    final totalBytes = localBytes + imageCacheBytes + fontBytes + srModelBytes;
+    final modelsAndFontsBytes = fontBytes + srModelBytes;
+    final offlineDownloadsBytes = _offlineDownloads.totalBytes;
     final maxSectionCardHeight = MediaQuery.sizeOf(context).height * 0.5;
     final maxSectionEntriesHeight = (maxSectionCardHeight - 73)
         .clamp(96.0, maxSectionCardHeight)
         .toDouble();
     final fontSection = _fontSection;
     final srModelSection = _srModelSection;
+    final visibleSections = _filteredAndSortedSections();
 
     return Scaffold(
       appBar: AppBar(
@@ -307,14 +386,15 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
-                Card(
-                  color: cs.surfaceBright,
-                  child: ListTile(
-                    leading: const Icon(Icons.info_outline_rounded),
-                    title: Text(
-                      l10n.cacheSummary(localTotal, _formatBytes(totalBytes)),
-                    ),
-                  ),
+                _StorageOverviewCard(
+                  regenerableBytes: regenerableBytes,
+                  modelsAndFontsBytes: modelsAndFontsBytes,
+                  offlineDownloadsBytes: offlineDownloadsBytes,
+                  localPrefsBytes: localBytes,
+                  localEntryCount: localTotal,
+                  formatBytes: _formatBytes,
+                  onSafeClean: () =>
+                      _safeCleanRegenerableCaches(regenerableBytes),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 if (_imageCacheSections.isNotEmpty) ...[
@@ -329,7 +409,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                   ),
                   ..._imageCacheSections.map(
                     (section) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.only(bottom: 8),
                       child: _FileCacheSectionCard(
                         section: section,
                         selectionMode: _selectionMode,
@@ -338,10 +418,12 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                         onToggleSelected: () =>
                             _toggleImageSectionSelected(section),
                         onClear: () => _deleteImageCacheSection(section),
+                        onDeleteFile: (item) =>
+                            _deleteSingleCacheFile(section, item),
                       ),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.sm),
                 ],
                 if (novelTextSection != null) ...[
                   Padding(
@@ -365,10 +447,42 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                       onToggleSelected: () =>
                           _toggleNovelTextSectionSelected(novelTextSection),
                       onClear: () => _deleteNovelTextSection(novelTextSection),
+                      onDeleteFile: (item) =>
+                          _deleteSingleCacheFile(novelTextSection, item),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.sm),
                 ],
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _SrDiskCacheSectionCard(
+                    inventory: _srDiskInventory,
+                    limitMb: UserManager().reader.srCacheLimitMb,
+                    formatBytes: _formatBytes,
+                    onLimitChanged: _updateSrDiskLimitMb,
+                    onClearAll: _clearAllSrDiskCache,
+                    onDeleteComic: _deleteSrComic,
+                    onDeleteChapter: _deleteSrChapter,
+                    onDeleteProfile: _deleteSrProfile,
+                  ),
+                ),
+                if (_otherTempItems.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _OtherTempCacheCard(
+                      items: _otherTempItems,
+                      formatBytes: _formatBytes,
+                      onClearItem: _clearOtherTempItem,
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _OfflineDownloadsSummaryCard(
+                    summary: _offlineDownloads,
+                    formatBytes: _formatBytes,
+                    onOpenDownloadCenter: _openDownloadCenter,
+                  ),
+                ),
                 if (fontSection != null) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
@@ -389,9 +503,10 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                       onToggleSelected: () =>
                           _toggleFontSectionSelected(fontSection),
                       onClear: () => _deleteFontSection(fontSection),
+                      onDeleteFont: _deleteSingleFont,
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.sm),
                 ],
                 if (srModelSection != null) ...[
                   Padding(
@@ -413,9 +528,10 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                       onToggleSelected: () =>
                           _toggleSrModelSectionSelected(srModelSection),
                       onClear: () => _deleteSrModelSection(srModelSection),
+                      onDeleteModel: _deleteSingleSrModel,
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.sm),
                 ],
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
@@ -456,7 +572,62 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     ),
                   ),
                 ),
-                if (_sections.isEmpty)
+                if (_sections.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('cache-kv-search-field'),
+                            controller: _kvSearchController,
+                            onChanged: (value) =>
+                                setState(() => _kvQuery = value),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: l10n.cacheKvSearchHint,
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              suffixIcon: _kvQuery.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      icon: const Icon(Icons.close_rounded),
+                                      onPressed: () {
+                                        _kvSearchController.clear();
+                                        setState(() => _kvQuery = '');
+                                      },
+                                    ),
+                              border: OutlineInputBorder(
+                                borderRadius: AppRadius.mdR,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        SegmentedButton<_KvSortMode>(
+                          key: const ValueKey('cache-kv-sort-toggle'),
+                          showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          segments: [
+                            ButtonSegment(
+                              value: _KvSortMode.name,
+                              label: Text(l10n.cacheKvSortByName),
+                            ),
+                            ButtonSegment(
+                              value: _KvSortMode.size,
+                              label: Text(l10n.cacheKvSortBySize),
+                            ),
+                          ],
+                          selected: {_kvSortMode},
+                          onSelectionChanged: (selection) =>
+                              setState(() => _kvSortMode = selection.first),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (visibleSections.isEmpty)
                   Card(
                     color: cs.surfaceBright,
                     child: Padding(
@@ -465,7 +636,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     ),
                   )
                 else
-                  ..._sections.map(
+                  ...visibleSections.map(
                     (section) => Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Card(

@@ -10,6 +10,7 @@ import '../l10n/app_localizations.dart';
 import '../models/chapter.dart';
 import '../models/comic.dart' as comic_model;
 import '../models/comic.dart' hide Theme;
+import '../models/sr_queue_models.dart';
 import '../repositories/comic_detail_repository.dart';
 import '../routing/app_router.dart';
 import '../theme/app_radius.dart';
@@ -23,6 +24,7 @@ import '../utils/network_error.dart';
 import '../utils/novel_download_manager.dart';
 import '../utils/reading_history.dart';
 import '../utils/share_origin.dart';
+import '../utils/sr_queue_manager.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
 import '../widgets/app_hero.dart';
@@ -31,6 +33,7 @@ import '../widgets/comic_info_chips.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/download_settings_sheet.dart';
 import '../widgets/error_retry_view.dart';
+import '../widgets/sr_profile_picker_sheet.dart';
 import 'comic_comments_sheet.dart';
 import 'comic_detail/reading_actions.dart';
 
@@ -141,6 +144,8 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   double _readingActionsHeight = 0;
 
   final _bookmarkStore = BookmarkStore();
+  final _srQueue = SrQueueManager.instance;
+  Map<String, int> _srCachedCounts = const {};
 
   /// 这部漫画是否已出现在书签页（只有分组也算）。
   bool _bookmarkGrouped = false;
@@ -156,15 +161,36 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     _lastBrowseName = widget.lastBrowseName;
     _downloads.addListener(_handleDownloadChanged);
     _bookmarkStore.addListener(_handleBookmarkChanged);
+    _srQueue.addListener(_handleSrQueueChanged);
+    _srQueue.diskCache.addListener(_handleSrCacheChanged);
+    unawaited(_loadSrCachedCounts());
     unawaited(_loadBookmarkGroup());
     unawaited(_initializePage());
   }
 
   @override
   void dispose() {
+    _srQueue.diskCache.removeListener(_handleSrCacheChanged);
+    _srQueue.removeListener(_handleSrQueueChanged);
     _bookmarkStore.removeListener(_handleBookmarkChanged);
     _downloads.removeListener(_handleDownloadChanged);
     super.dispose();
+  }
+
+  void _handleSrQueueChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _handleSrCacheChanged() {
+    unawaited(_loadSrCachedCounts());
+  }
+
+  Future<void> _loadSrCachedCounts() async {
+    final counts = await _srQueue.diskCache.scanComicChapterCounts(
+      widget.pathWord,
+    );
+    if (!mounted) return;
+    setState(() => _srCachedCounts = counts);
   }
 
   Future<void> _loadBookmarkGroup() async {

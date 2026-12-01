@@ -2,10 +2,9 @@ name: Build & Release
 
 # 推送正式版 v* tag 触发，
 # 也支持手动 dispatch：
-# 1. 三个 ABI 的 APK 并行构建（arm / arm64 / x86_64，flutter build apk 不支持 32 位 x86），
-#    复用 scripts/build_apk.ps1
+# 1. 仅构建并发布单一 Android arm64-v8a APK，复用 scripts/build_apk.ps1
 # 2. 直接创建公开 GitHub Release（标题 "App vX.Y.Z"，正文取标签快照内的 docs/CHANGELOG.md），
-#    上传全部产物；日志须在提交与推送标签前完成审查
+#    上传产物；日志须在提交与推送标签前完成审查
 # 3. 读取已发布安装包的元信息，生成并上传 release.json；失败重跑不覆盖安装包
 # 4. 清单上传成功后，将正式 Release 的 arm64 APK 与更新说明同步到固定 CI 预发布
 on:
@@ -29,18 +28,8 @@ concurrency:
 
 jobs:
   build-android:
-    name: Build APK (${{ matrix.abi }})
+    name: Build APK (arm64-v8a)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target-platform: android-arm
-            abi: armeabi-v7a
-          - target-platform: android-arm64
-            abi: arm64-v8a
-          - target-platform: android-x64
-            abi: x86_64
     steps:
       - uses: actions/checkout@v6
         with:
@@ -113,7 +102,7 @@ jobs:
         uses: ./.github/actions/setup-flutter
 
       - name: Cache ncnn Android SDK
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: third_party/ncnn/android
           key: ncnn-android-${{ hashFiles('scripts/fetch_ncnn_sdk.py') }}
@@ -153,12 +142,26 @@ jobs:
         shell: pwsh
         env:
           COPY_AUTH_KEY: ${{ secrets.COPY_AUTH_KEY }}
-        run: scripts/build_apk.ps1 -TargetPlatform ${{ matrix.target-platform }} -Abi ${{ matrix.abi }}
+        run: scripts/build_apk.ps1 -TargetPlatform android-arm64 -Abi arm64-v8a
+
+      - name: Verify single-ABI arm64-v8a APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find build/app/outputs/flutter-apk -maxdepth 1 -name 'kira-*-arm64-v8a.apk' -print -quit)"
+          test -s "$apk"
+          ls -lh "$apk"
+          if unzip -Z1 "$apk" | grep -E '^lib/(armeabi-v7a|x86|x86_64)/'; then
+            echo "::error::Unexpected non-arm64-v8a native libraries found in APK"
+            exit 1
+          fi
+          unzip -Z1 "$apk" | grep -E '^lib/arm64-v8a/libkira_ncnn_sr\.so$'
+          unzip -Z1 "$apk" | grep -E '^lib/arm64-v8a/libkira_restore\.so$'
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: apk-${{ matrix.abi }}
+          name: apk-arm64-v8a
           path: build/app/outputs/flutter-apk/kira-*.apk
           if-no-files-found: error
 

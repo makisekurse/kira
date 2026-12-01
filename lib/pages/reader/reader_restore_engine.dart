@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/reader_settings.dart';
@@ -19,9 +20,9 @@ const int kReaderRestoreMaxDimension = 16384;
 const int kReaderSharpenMaxPixels = 8 * 1024 * 1024;
 const int kReaderSharpenMaxDimension = 4096;
 
-/// 已增强图像结果内存缓存上限：最多保留 6 份输出（适配多页预热），总计不超过 128 MiB RGBA8。
-const int kReaderRestoreMaxCachedOutputs = 6;
-const int kReaderRestoreMaxCacheBytes = 128 * 1024 * 1024;
+/// 已增强图像结果内存缓存上限：最多保留 3 份输出，总计不超过 96 MiB RGBA8。
+const int kReaderRestoreMaxCachedOutputs = 3;
+const int kReaderRestoreMaxCacheBytes = 96 * 1024 * 1024;
 
 bool isRestoreImageSizeAllowed(int width, int height, {int scale = 1}) {
   if (scale > 1) {
@@ -158,7 +159,14 @@ class ReaderRestoreCancelledException implements Exception {
   const ReaderRestoreCancelledException();
 }
 
-/// 底层 RGBA8 -> RGBA8 同尺寸修复计算后端（生产走 Android Vulkan FFI，测试可注入替身）。
+class ReaderRestoreFileOutput {
+  final int width;
+  final int height;
+
+  const ReaderRestoreFileOutput({required this.width, required this.height});
+}
+
+/// 底层 RGBA8 -> RGBA8 同尺寸/2× 修复计算后端（生产走 Android Vulkan FFI，测试可注入替身）。
 abstract interface class ReaderRestoreBackend {
   String? get unavailableReason;
 
@@ -176,6 +184,21 @@ abstract interface class ReaderRestoreBackend {
   Future<void> releaseGpuResources();
 
   Future<void> dispose();
+}
+
+/// 支持在 Worker Isolate 内直接读写原始 RGBA 临时文件的 Vulkan 后端接口。
+abstract interface class ReaderRestoreFileBackend
+    implements ReaderRestoreBackend {
+  Future<ReaderRestoreFileOutput> processRawFile({
+    required int modelId,
+    required Uint8List packBytes,
+    required String rawInPath,
+    required String rawOutPath,
+    required int width,
+    required int height,
+    required int requestGeneration,
+    bool deleteRawInAfter = true,
+  });
 }
 
 // ── Native C ABI FFI 签名 ──────────────────────────────────────────────
@@ -249,7 +272,7 @@ String _readCString(ffi.Pointer<ffi.Uint8> ptr, int maxLen) {
 }
 
 /// 专职串行后台 Isolate：持有单个 Vulkan 设备/管线与 2 组模型缓存，块间实时检查取消。
-class VulkanRestoreBackend implements ReaderRestoreBackend {
+class VulkanRestoreBackend implements ReaderRestoreFileBackend {
   final String? libraryPath;
   final bool allowSoftware;
 
@@ -266,6 +289,7 @@ class VulkanRestoreBackend implements ReaderRestoreBackend {
 
   int _nextJobId = 1;
   final Map<int, Completer<Uint8List>> _pending = {};
+  final Map<int, Completer<ReaderRestoreFileOutput>> _pendingFile = {};
 
   @override
   String? get unavailableReason {
@@ -320,6 +344,31 @@ class VulkanRestoreBackend implements ReaderRestoreBackend {
           if (status == 'ok') {
             final ttd = message['rgba'] as TransferableTypedData;
             job.complete(ttd.materialize().asUint8List());
+          } else if (status == 'cancelled') {
+            job.completeError(const ReaderRestoreCancelledException());
+          } else if (status == 'unavailable') {
+            final reason = message['error'] as String? ?? 'Vulkan 不可用';
+            _unavailableReason = reason;
+            job.completeError(ReaderRestoreUnavailableException(reason));
+          } else {
+            job.completeError(
+              StateError(message['error'] as String? ?? 'Vulkan 计算失败'),
+            );
+          }
+          return;
+        }
+        if (type == 'fileResult') {
+          final jobId = message['jobId'] as int;
+          final job = _pendingFile.remove(jobId);
+          if (job == null || job.isCompleted) return;
+          final status = message['status'] as String;
+          if (status == 'ok') {
+            job.complete(
+              ReaderRestoreFileOutput(
+                width: message['width'] as int,
+                height: message['height'] as int,
+              ),
+            );
           } else if (status == 'cancelled') {
             job.completeError(const ReaderRestoreCancelledException());
           } else if (status == 'unavailable') {
@@ -404,6 +453,52 @@ class VulkanRestoreBackend implements ReaderRestoreBackend {
   }
 
   @override
+  Future<ReaderRestoreFileOutput> processRawFile({
+    required int modelId,
+    required Uint8List packBytes,
+    required String rawInPath,
+    required String rawOutPath,
+    required int width,
+    required int height,
+    required int requestGeneration,
+    bool deleteRawInAfter = true,
+  }) async {
+    await _ensureWorker();
+    if (_generationAddr != 0 &&
+        ffi.Pointer<ffi.Int32>.fromAddress(_generationAddr).value !=
+            requestGeneration) {
+      if (deleteRawInAfter) _tryDeleteRestoreFileSync(rawInPath);
+      throw const ReaderRestoreCancelledException();
+    }
+    final port = _workerPort;
+    if (port == null) {
+      if (deleteRawInAfter) _tryDeleteRestoreFileSync(rawInPath);
+      throw ReaderRestoreUnavailableException(
+        _unavailableReason ?? 'Vulkan 修复不可用',
+      );
+    }
+
+    final jobId = _nextJobId++;
+    final completer = Completer<ReaderRestoreFileOutput>();
+    _pendingFile[jobId] = completer;
+
+    port.send(<String, Object?>{
+      'type': 'runFile',
+      'jobId': jobId,
+      'modelId': modelId,
+      'pack': TransferableTypedData.fromList([packBytes]),
+      'rawInPath': rawInPath,
+      'rawOutPath': rawOutPath,
+      'deleteRawInAfter': deleteRawInAfter,
+      'width': width,
+      'height': height,
+      'generation': requestGeneration,
+    });
+
+    return completer.future;
+  }
+
+  @override
   Future<void> releaseGpuResources() async {
     final pendingInit = _initFuture;
     if (pendingInit != null) {
@@ -435,12 +530,43 @@ class VulkanRestoreBackend implements ReaderRestoreBackend {
       }
     }
     _pending.clear();
+    for (final job in _pendingFile.values) {
+      if (!job.isCompleted) {
+        job.completeError(const ReaderRestoreCancelledException());
+      }
+    }
+    _pendingFile.clear();
   }
 
   @override
   Future<void> dispose() async {
     _disposed = true;
     await releaseGpuResources();
+  }
+}
+
+void _tryDeleteRestoreFileSync(String path) {
+  try {
+    final file = File(path);
+    if (file.existsSync()) file.deleteSync();
+  } catch (_) {}
+}
+
+void _writeRestoreBytesAtomicallySync(String path, Uint8List bytes) {
+  final target = File(path);
+  target.parent.createSync(recursive: true);
+  final tmp = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp');
+  try {
+    tmp.writeAsBytesSync(bytes);
+    try {
+      tmp.renameSync(target.path);
+    } catch (_) {
+      if (target.existsSync()) target.deleteSync();
+      tmp.renameSync(target.path);
+    }
+  } catch (_) {
+    _tryDeleteRestoreFileSync(tmp.path);
+    rethrow;
   }
 }
 
@@ -526,19 +652,30 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
       ack?.send(true);
       return;
     }
-    if (type != 'run') return;
+    if (type != 'run' && type != 'runFile') return;
 
+    final isFileMode = type == 'runFile';
+    final resultType = isFileMode ? 'fileResult' : 'result';
     final jobId = raw['jobId'] as int;
     final modelId = raw['modelId'] as int;
     final width = raw['width'] as int;
     final height = raw['height'] as int;
     final expectedGen = raw['generation'] as int;
     final packTtd = raw['pack'] as TransferableTypedData;
-    final rgbaTtd = raw['rgba'] as TransferableTypedData;
+    final rawInPath = raw['rawInPath'] as String?;
+    final rawOutPath = raw['rawOutPath'] as String?;
+    final deleteRawInAfter = raw['deleteRawInAfter'] as bool? ?? true;
+
+    void cleanupRawIn() {
+      if (isFileMode && deleteRawInAfter && rawInPath != null) {
+        _tryDeleteRestoreFileSync(rawInPath);
+      }
+    }
 
     if (genPtr.value != expectedGen) {
+      cleanupRawIn();
       replyPort.send(<String, Object?>{
-        'type': 'result',
+        'type': resultType,
         'jobId': jobId,
         'status': 'cancelled',
       });
@@ -559,8 +696,9 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
       );
       free(packPtr.cast());
       if (rc != 0) {
+        cleanupRawIn();
         replyPort.send(<String, Object?>{
-          'type': 'result',
+          'type': resultType,
           'jobId': jobId,
           'status': 'error',
           'error': _readCString(errPtr, errCap),
@@ -574,16 +712,18 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
 
     final modelScale = getModelScale?.call(engine, modelId) ?? 1;
     final safeScale = modelScale >= 2 ? 2 : 1;
-    final srcBytes = rgbaTtd.materialize().asUint8List();
+    final outW = width * safeScale;
+    final outH = height * safeScale;
     final srcByteLen = width * height * 4;
-    final dstByteLen = width * safeScale * height * safeScale * 4;
+    final dstByteLen = outW * outH * 4;
     final srcPtr = alloc(srcByteLen).cast<ffi.Uint8>();
     final dstPtr = alloc(dstByteLen).cast<ffi.Uint8>();
     if (srcPtr == ffi.nullptr || dstPtr == ffi.nullptr) {
       if (srcPtr != ffi.nullptr) free(srcPtr.cast());
       if (dstPtr != ffi.nullptr) free(dstPtr.cast());
+      cleanupRawIn();
       replyPort.send(<String, Object?>{
-        'type': 'result',
+        'type': resultType,
         'jobId': jobId,
         'status': 'error',
         'error': '内存不足，无法分配画质增强缓冲区',
@@ -591,13 +731,52 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
       return;
     }
     try {
-      srcPtr.asTypedList(srcByteLen).setAll(0, srcBytes);
+      if (isFileMode) {
+        final inFile = File(rawInPath!);
+        if (!inFile.existsSync() || inFile.lengthSync() != srcByteLen) {
+          cleanupRawIn();
+          replyPort.send(<String, Object?>{
+            'type': resultType,
+            'jobId': jobId,
+            'status': 'error',
+            'error': '输入原始像素文件缺失或大小不匹配',
+          });
+          return;
+        }
+        final raf = inFile.openSync();
+        try {
+          final dstView = srcPtr.asTypedList(srcByteLen);
+          var offset = 0;
+          while (offset < srcByteLen) {
+            final read = raf.readIntoSync(dstView, offset, srcByteLen);
+            if (read <= 0) break;
+            offset += read;
+          }
+          if (offset != srcByteLen) {
+            replyPort.send(<String, Object?>{
+              'type': resultType,
+              'jobId': jobId,
+              'status': 'error',
+              'error': '读取输入原始像素文件不完整',
+            });
+            return;
+          }
+        } finally {
+          raf.closeSync();
+          cleanupRawIn();
+        }
+      } else {
+        final rgbaTtd = raw['rgba'] as TransferableTypedData;
+        final srcBytes = rgbaTtd.materialize().asUint8List();
+        srcPtr.asTypedList(srcByteLen).setAll(0, srcBytes);
+      }
+
       const tileSize = 256;
       for (var y = 0; y < height; y += tileSize) {
         for (var x = 0; x < width; x += tileSize) {
           if (genPtr.value != expectedGen) {
             replyPort.send(<String, Object?>{
-              'type': 'result',
+              'type': resultType,
               'jobId': jobId,
               'status': 'cancelled',
             });
@@ -617,7 +796,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
           );
           if (rc != 0) {
             replyPort.send(<String, Object?>{
-              'type': 'result',
+              'type': resultType,
               'jobId': jobId,
               'status': 'error',
               'error': _readCString(errPtr, errCap),
@@ -629,19 +808,40 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
 
       if (genPtr.value != expectedGen) {
         replyPort.send(<String, Object?>{
-          'type': 'result',
+          'type': resultType,
           'jobId': jobId,
           'status': 'cancelled',
         });
         return;
       }
 
-      final outCopy = Uint8List.fromList(dstPtr.asTypedList(dstByteLen));
+      if (isFileMode) {
+        _writeRestoreBytesAtomicallySync(
+          rawOutPath!,
+          dstPtr.asTypedList(dstByteLen),
+        );
+        replyPort.send(<String, Object?>{
+          'type': resultType,
+          'jobId': jobId,
+          'status': 'ok',
+          'width': outW,
+          'height': outH,
+        });
+      } else {
+        final outCopy = Uint8List.fromList(dstPtr.asTypedList(dstByteLen));
+        replyPort.send(<String, Object?>{
+          'type': resultType,
+          'jobId': jobId,
+          'status': 'ok',
+          'rgba': TransferableTypedData.fromList([outCopy]),
+        });
+      }
+    } catch (e) {
       replyPort.send(<String, Object?>{
-        'type': 'result',
+        'type': resultType,
         'jobId': jobId,
-        'status': 'ok',
-        'rgba': TransferableTypedData.fromList([outCopy]),
+        'status': 'error',
+        'error': '$e',
       });
     } finally {
       free(srcPtr.cast());
@@ -915,11 +1115,23 @@ class ReaderRestoreController {
     }
   }
 
+  void _disposeImageSafely(ui.Image image) {
+    try {
+      final binding = SchedulerBinding.instance;
+      if (binding.schedulerPhase != SchedulerPhase.idle ||
+          binding.hasScheduledFrame) {
+        binding.addPostFrameCallback((_) => image.dispose());
+        return;
+      }
+    } catch (_) {}
+    image.dispose();
+  }
+
   void _putCache(String key, String sourceKey, ui.Image image, int byteSize) {
     final old = _cache.remove(key);
     if (old != null) {
       _cachedBytes -= old.byteSize;
-      old.image.dispose();
+      _disposeImageSafely(old.image);
     }
     _cache[key] = _CachedRestoreEntry(sourceKey, image, byteSize);
     _cachedBytes += byteSize;
@@ -929,7 +1141,7 @@ class ReaderRestoreController {
       final evictKey = _cache.keys.first;
       final evicted = _cache.remove(evictKey)!;
       _cachedBytes -= evicted.byteSize;
-      evicted.image.dispose();
+      _disposeImageSafely(evicted.image);
     }
   }
 
@@ -954,7 +1166,7 @@ class ReaderRestoreController {
 
   void clearCache() {
     for (final entry in _cache.values) {
-      entry.image.dispose();
+      _disposeImageSafely(entry.image);
     }
     _cache.clear();
     _cachedBytes = 0;

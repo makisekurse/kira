@@ -35,6 +35,7 @@ import '../pages/novel_reader_page.dart';
 import '../pages/profile_page.dart';
 import '../pages/ranking_page.dart';
 import '../pages/reader_page.dart';
+import '../pages/reader_settings_page.dart';
 import '../pages/recommend_page.dart';
 import '../pages/search_page.dart';
 import '../pages/stats_page.dart';
@@ -58,6 +59,7 @@ final class AppRoutes {
   // Top-level pages
   static const comicDetail = 'comic_detail';
   static const reader = 'reader';
+  static const readerSettings = 'reader_settings';
   static const novelHome = 'novel_home';
   static const novelDetail = 'novel_detail';
   static const novelFilter = 'novel_filter';
@@ -500,7 +502,11 @@ GoRouter createAppRouter() {
         builder: (context, state) {
           final initialTab =
               int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0;
-          return DownloadCenterPage(initialTab: initialTab);
+          final sub = state.uri.queryParameters['sub'];
+          return DownloadCenterPage(
+            initialTab: initialTab,
+            initialQueueSub: sub,
+          );
         },
       ),
       GoRoute(
@@ -563,6 +569,14 @@ GoRouter createAppRouter() {
         path: '/cache-management',
         name: AppRoutes.cacheManagement,
         builder: (_, _) => const CacheManagementPage(),
+      ),
+      GoRoute(
+        path: '/reader-settings',
+        name: AppRoutes.readerSettings,
+        builder: (_, state) {
+          final tab = int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0;
+          return ReaderSettingsPage(initialTab: tab);
+        },
       ),
     ],
   );

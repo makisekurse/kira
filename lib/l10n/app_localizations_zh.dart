@@ -4473,6 +4473,114 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cacheSrModelClearedToast => '已删除全部 AI 超分模型';
+
+  @override
+  String get readerSettingsPageTitle => '阅读设置';
+
+  @override
+  String get readerSettingsComicTab => '漫画阅读';
+
+  @override
+  String get readerSettingsNovelTab => '轻小说阅读';
+
+  @override
+  String get readerSettingsLivePreviewHint =>
+      '部分依赖实时画面的参数（遮罩亮度拖动、画质原图实时对比）进入阅读器后可实时预览';
+
+  @override
+  String get cacheOverviewTitle => '存储占用概览';
+
+  @override
+  String get cacheRegenerableLabel => '安全可再生缓存';
+
+  @override
+  String get cacheModelsAndFontsLabel => '模型与字体';
+
+  @override
+  String get cacheOfflineDownloadsLabel => '离线下载（只读）';
+
+  @override
+  String get cacheOfflineDownloadsDesc => '离线保存的漫画与轻小说不会被缓存清理触碰，如需管理请前往下载中心';
+
+  @override
+  String get cacheOpenDownloadCenter => '前往下载中心';
+
+  @override
+  String get cacheLocalPrefsAndHistoryLabel => '偏好与历史数据';
+
+  @override
+  String get cacheSafeCleanButton => '一键清理可再生缓存';
+
+  @override
+  String get cacheSafeCleanConfirmTitle => '清理安全可再生缓存';
+
+  @override
+  String cacheSafeCleanConfirmContent(String size) {
+    return '将清理图片缓存、轻小说正文缓存、持久化超分缓存与临时/诊断文件（共 $size）。不会触碰偏好设置、账号凭据、阅读历史、书签、字体/AI 模型与离线下载。';
+  }
+
+  @override
+  String cacheSafeCleanDoneToast(String size) {
+    return '已清理安全可再生缓存（释放 $size）';
+  }
+
+  @override
+  String get cacheSafeCleanNothingToast => '当前没有可清理的可再生缓存';
+
+  @override
+  String get cacheSrDiskSection => '持久化超分缓存';
+
+  @override
+  String get cacheSrDiskLimitLabel => '缓存容量上限';
+
+  @override
+  String get cacheSrDiskLimitUnlimited => '不限';
+
+  @override
+  String get cacheSrDiskEmpty => '暂无持久化超分缓存';
+
+  @override
+  String get cacheSrDiskClearAll => '清空超分缓存';
+
+  @override
+  String get cacheSrDiskClearedToast => '已清理持久化超分缓存';
+
+  @override
+  String get cacheOtherTempSection => '其他临时与诊断缓存';
+
+  @override
+  String get cacheLegacySrLabel => '旧版超分临时残留';
+
+  @override
+  String get cacheNcnnShaderLabel => 'ncnn Vulkan 着色器缓存';
+
+  @override
+  String get cacheAppLogsLabel => '本地诊断日志';
+
+  @override
+  String get cacheUpdateApkLabel => '更新安装包临时文件';
+
+  @override
+  String get cacheViewDetails => '展开明细';
+
+  @override
+  String get cacheKvSearchHint => '搜索键名或值…';
+
+  @override
+  String get cacheKvSortByName => '按名称';
+
+  @override
+  String get cacheKvSortBySize => '按体积';
+
+  @override
+  String cacheSingleFontDeletedToast(String name) {
+    return '已删除字体「$name」';
+  }
+
+  @override
+  String cacheSingleSrModelDeletedToast(String name) {
+    return '已删除 AI 模型「$name」';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -8944,4 +9052,112 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get cacheSrModelClearedToast => '已刪除全部 AI 超分模型';
+
+  @override
+  String get readerSettingsPageTitle => '閱讀設定';
+
+  @override
+  String get readerSettingsComicTab => '漫畫閱讀';
+
+  @override
+  String get readerSettingsNovelTab => '輕小說閱讀';
+
+  @override
+  String get readerSettingsLivePreviewHint =>
+      '部分依賴即時畫面的參數（遮罩亮度拖動、畫質原圖即時對比）進入閱讀器後可即時預覽';
+
+  @override
+  String get cacheOverviewTitle => '儲存佔用概覽';
+
+  @override
+  String get cacheRegenerableLabel => '安全可再生快取';
+
+  @override
+  String get cacheModelsAndFontsLabel => '模型與字型';
+
+  @override
+  String get cacheOfflineDownloadsLabel => '離線下載（唯讀）';
+
+  @override
+  String get cacheOfflineDownloadsDesc => '離線儲存的漫畫與輕小說不會被快取清理觸碰，如需管理請前往下載中心';
+
+  @override
+  String get cacheOpenDownloadCenter => '前往下載中心';
+
+  @override
+  String get cacheLocalPrefsAndHistoryLabel => '偏好與歷史資料';
+
+  @override
+  String get cacheSafeCleanButton => '一鍵清理可再生快取';
+
+  @override
+  String get cacheSafeCleanConfirmTitle => '清理安全可再生快取';
+
+  @override
+  String cacheSafeCleanConfirmContent(String size) {
+    return '將清理圖片快取、輕小說正文快取、持久化超分快取與暫存/診斷檔案（共 $size）。不會觸碰偏好設定、帳號憑證、閱讀歷史、書籤、字型/AI 模型與離線下載。';
+  }
+
+  @override
+  String cacheSafeCleanDoneToast(String size) {
+    return '已清理安全可再生快取（釋放 $size）';
+  }
+
+  @override
+  String get cacheSafeCleanNothingToast => '目前沒有可清理的可再生快取';
+
+  @override
+  String get cacheSrDiskSection => '持久化超分快取';
+
+  @override
+  String get cacheSrDiskLimitLabel => '快取容量上限';
+
+  @override
+  String get cacheSrDiskLimitUnlimited => '不限';
+
+  @override
+  String get cacheSrDiskEmpty => '暫無持久化超分快取';
+
+  @override
+  String get cacheSrDiskClearAll => '清空超分快取';
+
+  @override
+  String get cacheSrDiskClearedToast => '已清理持久化超分快取';
+
+  @override
+  String get cacheOtherTempSection => '其他暫存與診斷快取';
+
+  @override
+  String get cacheLegacySrLabel => '舊版超分暫存殘留';
+
+  @override
+  String get cacheNcnnShaderLabel => 'ncnn Vulkan 著色器快取';
+
+  @override
+  String get cacheAppLogsLabel => '本機診斷日誌';
+
+  @override
+  String get cacheUpdateApkLabel => '更新安裝包暫存檔案';
+
+  @override
+  String get cacheViewDetails => '展開明細';
+
+  @override
+  String get cacheKvSearchHint => '搜尋鍵名或值…';
+
+  @override
+  String get cacheKvSortByName => '按名稱';
+
+  @override
+  String get cacheKvSortBySize => '按體積';
+
+  @override
+  String cacheSingleFontDeletedToast(String name) {
+    return '已刪除字型「$name」';
+  }
+
+  @override
+  String cacheSingleSrModelDeletedToast(String name) {
+    return '已刪除 AI 模型「$name」';
+  }
 }

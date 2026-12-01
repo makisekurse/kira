@@ -2795,6 +2795,67 @@
       }
     }
   },
-  "cacheSrModelClearedToast": "已刪除全部 AI 超分模型"
+  "cacheSrModelClearedToast": "已刪除全部 AI 超分模型",
+  "readerSettingsPageTitle": "閱讀設定",
+  "readerSettingsComicTab": "漫畫閱讀",
+  "readerSettingsNovelTab": "輕小說閱讀",
+  "readerSettingsLivePreviewHint": "部分依賴即時畫面的參數（遮罩亮度拖動、畫質原圖即時對比）進入閱讀器後可即時預覽",
+  "cacheOverviewTitle": "儲存佔用概覽",
+  "cacheRegenerableLabel": "安全可再生快取",
+  "cacheModelsAndFontsLabel": "模型與字型",
+  "cacheOfflineDownloadsLabel": "離線下載（唯讀）",
+  "cacheOfflineDownloadsDesc": "離線儲存的漫畫與輕小說不會被快取清理觸碰，如需管理請前往下載中心",
+  "cacheOpenDownloadCenter": "前往下載中心",
+  "cacheLocalPrefsAndHistoryLabel": "偏好與歷史資料",
+  "cacheSafeCleanButton": "一鍵清理可再生快取",
+  "cacheSafeCleanConfirmTitle": "清理安全可再生快取",
+  "cacheSafeCleanConfirmContent": "將清理圖片快取、輕小說正文快取、持久化超分快取與暫存/診斷檔案（共 {size}）。不會觸碰偏好設定、帳號憑證、閱讀歷史、書籤、字型/AI 模型與離線下載。",
+  "@cacheSafeCleanConfirmContent": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "cacheSafeCleanDoneToast": "已清理安全可再生快取（釋放 {size}）",
+  "@cacheSafeCleanDoneToast": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "cacheSafeCleanNothingToast": "目前沒有可清理的可再生快取",
+  "cacheSrDiskSection": "持久化超分快取",
+  "cacheSrDiskLimitLabel": "快取容量上限",
+  "cacheSrDiskLimitUnlimited": "不限",
+  "cacheSrDiskEmpty": "暫無持久化超分快取",
+  "cacheSrDiskClearAll": "清空超分快取",
+  "cacheSrDiskClearedToast": "已清理持久化超分快取",
+  "cacheOtherTempSection": "其他暫存與診斷快取",
+  "cacheLegacySrLabel": "舊版超分暫存殘留",
+  "cacheNcnnShaderLabel": "ncnn Vulkan 著色器快取",
+  "cacheAppLogsLabel": "本機診斷日誌",
+  "cacheUpdateApkLabel": "更新安裝包暫存檔案",
+  "cacheViewDetails": "展開明細",
+  "cacheKvSearchHint": "搜尋鍵名或值…",
+  "cacheKvSortByName": "按名稱",
+  "cacheKvSortBySize": "按體積",
+  "cacheSingleFontDeletedToast": "已刪除字型「{name}」",
+  "@cacheSingleFontDeletedToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cacheSingleSrModelDeletedToast": "已刪除 AI 模型「{name}」",
+  "@cacheSingleSrModelDeletedToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }
 

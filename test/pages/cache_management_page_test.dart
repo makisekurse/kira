@@ -526,4 +526,83 @@ void main() {
 
     expect(novelDir.existsSync(), isFalse);
   });
+
+  testWidgets('一键清理可再生缓存会清除超分与临时缓存，但绝不删除离线下载与偏好设置', (tester) async {
+    await _setUpPaths(tester);
+    addTearDown(_tearDownPaths);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'banner_visible': false,
+      'mystery_key': 'keep-me',
+    });
+
+    final srPageFile = File(
+      '${_supportDir.path}/sr_cache/comic_x/ch_1/vk_artcnn_dn/0.webp',
+    )..createSync(recursive: true);
+    srPageFile.writeAsBytesSync(List<int>.filled(2048, 7));
+
+    final ncnnShaderFile = File('${_tempDir.path}/kira_ncnn_cache/shader.bin')
+      ..createSync(recursive: true);
+    ncnnShaderFile.writeAsBytesSync(List<int>.filled(1024, 3));
+
+    final offlineFile = File(
+      '${_supportDir.path}/comic_downloads/comic_x/ch_1/0.jpg',
+    )..createSync(recursive: true);
+    offlineFile.writeAsBytesSync(List<int>.filled(4096, 9));
+
+    await _pumpPage(tester);
+
+    final safeCleanBtn = find.byKey(const ValueKey('cache-safe-clean-btn'));
+    expect(safeCleanBtn, findsOneWidget);
+
+    await tester.runAsync(() async {
+      await tester.tap(safeCleanBtn);
+      await tester.pump(const Duration(milliseconds: 300));
+      final confirmBtn = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, '清空'),
+      );
+      await tester.tap(confirmBtn);
+      for (var i = 0; i < 200; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+        if (!srPageFile.existsSync() &&
+            find.byType(ExpressiveLoadingIndicator).evaluate().isEmpty) {
+          break;
+        }
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(srPageFile.existsSync(), isFalse);
+    expect(ncnnShaderFile.existsSync(), isFalse);
+    expect(offlineFile.existsSync(), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('mystery_key'), 'keep-me');
+    expect(prefs.getBool('banner_visible'), isFalse);
+  });
+
+  testWidgets('KV 键名搜索可按关键字过滤分组条目', (tester) async {
+    await _setUpPaths(tester);
+    addTearDown(_tearDownPaths);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'banner_visible': false,
+      'alpha_unique_key': 'v1',
+      'beta_other_key': 'v2',
+    });
+
+    await _pumpPage(tester);
+
+    final searchField = find.byKey(const ValueKey('cache-kv-search-field'));
+    await tester.scrollUntilVisible(
+      searchField,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(searchField, 'alpha_unique');
+    await tester.pumpAndSettle();
+
+    await _expandSection(tester, '其他数据');
+    expect(find.text('alpha_unique_key'), findsOneWidget);
+    expect(find.text('beta_other_key'), findsNothing);
+  });
 }

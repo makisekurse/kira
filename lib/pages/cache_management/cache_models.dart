@@ -1,5 +1,7 @@
 part of '../cache_management_page.dart';
 
+enum _KvSortMode { name, size }
+
 class _CacheSection {
   const _CacheSection({
     required this.category,
@@ -52,6 +54,18 @@ class _CacheEntry {
   }
 }
 
+class _FileDetailEntry {
+  const _FileDetailEntry({
+    required this.path,
+    required this.name,
+    required this.sizeBytes,
+  });
+
+  final String path;
+  final String name;
+  final int sizeBytes;
+}
+
 class _FileCacheSection {
   const _FileCacheSection({
     required this.id,
@@ -62,6 +76,7 @@ class _FileCacheSection {
     required this.fileCount,
     required this.sizeBytes,
     required this.icon,
+    this.items = const [],
   });
 
   final String id;
@@ -72,15 +87,62 @@ class _FileCacheSection {
   final int fileCount;
   final int sizeBytes;
   final IconData icon;
+  final List<_FileDetailEntry> items;
 
   bool get isEmpty => fileCount == 0 && sizeBytes == 0;
 }
 
 class _DirectoryStats {
-  const _DirectoryStats({this.fileCount = 0, this.sizeBytes = 0});
+  const _DirectoryStats({
+    this.fileCount = 0,
+    this.sizeBytes = 0,
+    this.items = const [],
+  });
 
   final int fileCount;
   final int sizeBytes;
+  final List<_FileDetailEntry> items;
+}
+
+enum _TempDiagnosticKind { legacySr, ncnnShader, appLogs, updateApk }
+
+class _TempDiagnosticItem {
+  const _TempDiagnosticItem({
+    required this.id,
+    required this.kind,
+    required this.label,
+    required this.icon,
+    required this.fileCount,
+    required this.sizeBytes,
+    required this.targetPath,
+  });
+
+  final String id;
+  final _TempDiagnosticKind kind;
+  final String label;
+  final IconData icon;
+  final int fileCount;
+  final int sizeBytes;
+  final String targetPath;
+
+  bool get isEmpty => fileCount == 0 && sizeBytes == 0;
+}
+
+class _OfflineDownloadsSummary {
+  const _OfflineDownloadsSummary({
+    this.comicBytes = 0,
+    this.comicCount = 0,
+    this.novelBytes = 0,
+    this.novelCount = 0,
+  });
+
+  final int comicBytes;
+  final int comicCount;
+  final int novelBytes;
+  final int novelCount;
+
+  int get totalBytes => comicBytes + novelBytes;
+  bool get isEmpty => totalBytes == 0 && comicCount == 0 && novelCount == 0;
 }
 
 class _FontCacheEntry {

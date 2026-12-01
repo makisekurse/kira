@@ -29,6 +29,7 @@ class ChapterCard extends StatelessWidget {
   final bool isLastRead;
   final bool isRead;
   final bool isDownloaded;
+  final bool hasSrCache;
   final double? progressRatio;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -41,6 +42,7 @@ class ChapterCard extends StatelessWidget {
     required this.isLastRead,
     required this.isRead,
     required this.isDownloaded,
+    this.hasSrCache = false,
     required this.onTap,
     this.onLongPress,
     this.progressRatio,
@@ -155,6 +157,25 @@ class ChapterCard extends StatelessWidget {
               ),
             ),
           ),
+          if (hasSrCache)
+            Positioned(
+              top: 4,
+              left: 4,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  shape: BoxShape.circle,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(
+                    Icons.auto_awesome,
+                    size: 11,
+                    color: cs.onPrimary,
+                  ),
+                ),
+              ),
+            ),
           if (isDownloaded)
             const Positioned(top: 4, right: 4, child: _DownloadedBadge()),
           if (progressRatio != null)

@@ -268,6 +268,7 @@ extension _ReaderChain on _ReaderPageState {
       });
       // 追加后立即预加载该话评论，使分隔区评论按钮能显示数量
       if (_user.commentPreload) unawaited(_preloadComments(chapter: next));
+      unawaited(_syncSrChapterIndices());
       _scheduleChainLoadingReset(isPrev: false);
     } catch (e, stack) {
       _loadingNextChainChapter = false;
@@ -362,6 +363,7 @@ extension _ReaderChain on _ReaderPageState {
       }
       // 拼接后预加载该话评论，使分隔区评论按钮能显示数量
       if (_user.commentPreload) unawaited(_preloadComments(chapter: prev));
+      unawaited(_syncSrChapterIndices());
       _scheduleChainLoadingReset(isPrev: true);
       return true;
     } catch (e, stack) {
@@ -439,6 +441,15 @@ extension _ReaderChain on _ReaderPageState {
     _chainIndex = chapterIndex;
     _detail = newDetail;
     _currentUuid = newDetail.uuid;
+    unawaited(
+      _srQueue.diskCache.touchChapter(
+        widget.pathWord,
+        newDetail.uuid,
+        chapterName: newDetail.name,
+        totalPages: newDetail.contents.length,
+      ),
+    );
+    unawaited(_enqueueAutoChainChapters());
     if (_isPageMode) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;

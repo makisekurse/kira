@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../models/sr_queue_models.dart';
 import '../models/user_manager.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_status_colors.dart';
 import '../utils/download_manager.dart';
 import '../utils/novel_download_manager.dart';
+import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
 import '../widgets/download_settings_sheet.dart';
 import '../widgets/select_tile.dart';
@@ -17,19 +19,24 @@ import 'local_novels_page.dart';
 
 part 'download_center_page_parts/queue_view.dart';
 part 'download_center_page_parts/queue_cards.dart';
+part 'download_center_page_parts/sr_queue_view.dart';
 
 class DownloadCenterPage extends StatefulWidget {
   /// 0：漫画；1：轻小说；2：下载队列。
   /// 轻小说开关关闭时没有小说页：1 落到漫画，≥2 落到队列。
   final int initialTab;
+  final String? initialQueueSub;
   final DownloadManager? comicDownloads;
   final NovelDownloadManager? novelDownloads;
+  final SrQueueManager? srQueue;
 
   const DownloadCenterPage({
     super.key,
     this.initialTab = 0,
+    this.initialQueueSub,
     this.comicDownloads,
     this.novelDownloads,
+    this.srQueue,
   });
 
   @override
@@ -41,12 +48,15 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
   TabController? _tabController;
   late final _comicDownloads = widget.comicDownloads ?? DownloadManager();
   late final _novelDownloads = widget.novelDownloads ?? NovelDownloadManager();
+  late final _srQueue = widget.srQueue ?? SrQueueManager.instance;
   late bool _showNovel;
+  late int _queueSubIndex;
 
   @override
   void initState() {
     super.initState();
     _showNovel = UserManager().showNovel;
+    _queueSubIndex = widget.initialQueueSub == 'sr' ? 1 : 0;
     _tabController = _showNovel
         ? TabController(
             length: 3,
@@ -60,11 +70,16 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
           );
     _comicDownloads.addListener(_onQueueChanged);
     _novelDownloads.addListener(_onQueueChanged);
+    _srQueue.addListener(_onQueueChanged);
+    UserManager().reader.addListener(_onQueueChanged);
     unawaited(_novelDownloads.init());
+    unawaited(_srQueue.init());
   }
 
   @override
   void dispose() {
+    UserManager().reader.removeListener(_onQueueChanged);
+    _srQueue.removeListener(_onQueueChanged);
     _comicDownloads.removeListener(_onQueueChanged);
     _novelDownloads.removeListener(_onQueueChanged);
     _tabController?.dispose();
@@ -79,8 +94,16 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final controller = _tabController!;
+    final srActiveCount = _srQueue.batchTasks
+        .where(
+          (t) =>
+              t.isRunnable || t.status == SrChapterTaskStatus.waitingDownload,
+        )
+        .length;
     final queueCount =
-        _comicDownloads.tasks.length + _novelDownloads.tasks.length;
+        _comicDownloads.tasks.length +
+        _novelDownloads.tasks.length +
+        srActiveCount;
 
     return Scaffold(
       appBar: AppBar(
@@ -128,23 +151,57 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
 
   Widget _buildQueueTab() {
     final summary = _comicDownloads.lastBatchSummary;
+    final downloadCount =
+        _comicDownloads.tasks.length + _novelDownloads.tasks.length;
+    final srCount = _srQueue.batchTasks.length;
+
     return Column(
       children: [
-        if (summary != null)
-          _BatchSummaryBanner(
-            summary: summary,
-            onRetry: _retryFailedBatch,
-            onDismiss: _comicDownloads.clearBatchSummary,
-          ),
-        Expanded(
-          child: _withSettingsFab(
-            _UnifiedDownloadQueueView(
-              comicDownloads: _comicDownloads,
-              novelDownloads: _novelDownloads,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              key: const ValueKey('download-center-queue-sub-segment'),
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                  value: 0,
+                  icon: const Icon(Icons.downloading_outlined, size: 16),
+                  label: Text(
+                    downloadCount > 0 ? '下载队列 ($downloadCount)' : '下载队列',
+                  ),
+                ),
+                ButtonSegment(
+                  value: 1,
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                  label: Text(srCount > 0 ? '超分队列 ($srCount)' : '超分队列'),
+                ),
+              ],
+              selected: {_queueSubIndex},
+              onSelectionChanged: (v) =>
+                  setState(() => _queueSubIndex = v.first),
             ),
-            'download_settings_queue',
           ),
         ),
+        if (_queueSubIndex == 0) ...[
+          if (summary != null)
+            _BatchSummaryBanner(
+              summary: summary,
+              onRetry: _retryFailedBatch,
+              onDismiss: _comicDownloads.clearBatchSummary,
+            ),
+          Expanded(
+            child: _withSettingsFab(
+              _UnifiedDownloadQueueView(
+                comicDownloads: _comicDownloads,
+                novelDownloads: _novelDownloads,
+              ),
+              'download_settings_queue',
+            ),
+          ),
+        ] else
+          Expanded(child: _SrQueueView(srQueue: _srQueue)),
       ],
     );
   }
