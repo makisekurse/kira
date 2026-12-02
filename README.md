@@ -35,7 +35,7 @@
 
 - **GPU 边缘锐化**：基于 Flutter Fragment Shader 的邻域亮度防光晕锐化，支持 `0–100%`（5% 一档）精细调节。
 - **离线快速增强（1× 修复 / 2× 超分，Android Vulkan）**：原生 Android Vulkan Compute 引擎（KAKV v1/v2），内置 MIT 协议 [Anime4K](https://github.com/bloc97/Anime4K) 1× `Restore / RestoreSoft`（`S / M / L / VL / UL` 五档）与 2× 去噪超分（`M / L`），以及 MIT 协议 [ArtCNN](https://github.com/Artoriuz/ArtCNN) 2× 清晰/去噪模型，支持磁盘持久化 `VkPipelineCache`、动态大分块单 FFI 整图推理与退后台显存轻裁剪。
-- **AI 高质量 2× 超分（Android ncnn）**：集成 `Tencent/ncnn` 引擎（Vulkan GPU 持久分配器复用、CPU 自动兜底、OOM 自动半减 Tile 防闪退），支持精选 2× 模型（Real-ESRGAN Compact、Real-CUGAN Pro/SE）按需镜像下载与 SHA-256 校验，亦支持导入自定义 `.param/.bin` 模型。
+- **AI 高质量 2× 超分（Android ncnn）**：集成 `Tencent/ncnn` 引擎（Vulkan GPU 持久分配器复用、CPU 自动兜底、OOM 自动半减 Tile 防闪退、后台线程降权与翻页/滑动交互期 Tile 边界零取消 GPU 让路），支持精选 2× 模型（Real-ESRGAN Compact、Real-CUGAN Pro/SE）按需镜像下载与 SHA-256 校验，亦支持导入自定义 `.param/.bin` 模型；阅读器会话自动启用 256 MiB 纹理缓存与双轴等比封顶解码、停稳错峰预加载及 `RepaintBoundary` 隔离，兼顾 120Hz/144Hz 旗舰高刷翻页流畅度与 2× 精修画质。
 - **三级重叠流水线、智能磁盘缓存与真后台保活队列**：采用「预解码 ‖ GPU 推理 ‖ 异步编码落盘」三级并行流水线与独立编解码线程池，提供三档推理性能（均衡 / 高性能 / 旗舰极速）与智能落盘格式（默认不透明硬件 `JPEG q=92`、含透明自动 `WebP`，可切纯 `WebP`）；非 AI 的 Vulkan 离线增强默认采用「阅后即删」临时会话缓存（切章/退页/切后台即刻自动清理，不占用持久超分空间），可在缓存管理与阅读设置中按需开启持久落盘；AI 精修与后台队列命中缓存首帧 `0 ms` 直出，支持跨档位复用与已下载章节免淘汰保护；「下载中心 → 队列」内置前台服务保活诊断（通知权限/电池优化一键引导、通知栏快捷暂停）、超分耗时/原生崩溃诊断与可选亮屏。
 
 ### 4. 双设备离线迁移（`.kirapack`）与精细缓存管理

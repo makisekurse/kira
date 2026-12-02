@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.BufferedInputStream
@@ -31,20 +32,26 @@ internal object SrImageCodecChannel {
     private val decodeThreadIdx = AtomicInteger(1)
     private val encodeThreadIdx = AtomicInteger(1)
 
-    private val decodePool: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
-        Thread(runnable, "kira-sr-decode-${decodeThreadIdx.getAndIncrement()}").apply {
+    private fun backgroundThread(name: String, runnable: Runnable): Thread =
+        Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            } catch (_: Throwable) {
+            }
+            runnable.run()
+        }, name).apply {
             isDaemon = true
-            priority = Thread.NORM_PRIORITY - 1
+            priority = Thread.MIN_PRIORITY + 1
         }
+
+    private val decodePool: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
+        backgroundThread("kira-sr-decode-${decodeThreadIdx.getAndIncrement()}", runnable)
     }
 
     private val encodePool: ExecutorService = Executors.newFixedThreadPool(
         Runtime.getRuntime().availableProcessors().coerceIn(2, 3),
     ) { runnable ->
-        Thread(runnable, "kira-sr-encode-${encodeThreadIdx.getAndIncrement()}").apply {
-            isDaemon = true
-            priority = Thread.NORM_PRIORITY - 1
-        }
+        backgroundThread("kira-sr-encode-${encodeThreadIdx.getAndIncrement()}", runnable)
     }
 
     fun configure(engine: FlutterEngine) {

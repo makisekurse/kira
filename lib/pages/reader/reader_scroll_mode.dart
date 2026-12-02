@@ -297,11 +297,15 @@ extension _ReaderScrollMode on _ReaderPageState {
         // 按下的瞬间列表若还在惯性滚动，这次触摸只是刹车（见 FlingBrakeTapGuard）。
         _flingBrakeGuard.onPointerDown(DateTime.now());
         _onAutoScrollTouchStart();
+        _srQueue.setUiInteractionActive(true);
       },
       onPointerMove: _handleScrollPointerPan,
       onPointerUp: (event) {
         _scrollTouchFingers--;
         _onAutoScrollTouchEnd();
+        if (_scrollTouchFingers <= 0 && _scrollingPosition == null) {
+          _srQueue.setUiInteractionActive(false);
+        }
         // 单指拖动结束：按松手速度沿平移轴启动惯性滑行（放大状态与
         // 最小速度由控制器内部校验）。
         if (_scrollTouchFingers == 0 && _scrollPanGestureActive) {
@@ -316,6 +320,9 @@ extension _ReaderScrollMode on _ReaderPageState {
       onPointerCancel: (event) {
         _scrollTouchFingers--;
         _onAutoScrollTouchEnd();
+        if (_scrollTouchFingers <= 0 && _scrollingPosition == null) {
+          _srQueue.setUiInteractionActive(false);
+        }
       },
       child: GestureDetector(
         onTap: _handleReadingSurfaceTap,
@@ -327,8 +334,14 @@ extension _ReaderScrollMode on _ReaderPageState {
             }
             if (n case ScrollStartNotification(context: final context?)) {
               _scrollingPosition = Scrollable.maybeOf(context)?.position;
+              if (!_autoScrollActive) {
+                _srQueue.setUiInteractionActive(true);
+              }
             } else if (n is ScrollEndNotification) {
               _scrollingPosition = null;
+              if (_scrollTouchFingers <= 0) {
+                _srQueue.setUiInteractionActive(false);
+              }
               // 拖动/惯性结束：补做被推迟的链首裁剪。
               _flushPendingChainPrune();
             }

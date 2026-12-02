@@ -115,6 +115,7 @@ class SrDiagnostics extends ChangeNotifier {
   int _lastHeapBudgetMb = 0;
   bool _loadedBreadcrumb = false;
   String? _breadcrumbPath;
+  Future<void> _breadcrumbWriteTail = Future<void>.value();
 
   List<SrPageTimingRecord> get recentRecords =>
       List<SrPageTimingRecord>.unmodifiable(_history);
@@ -222,7 +223,7 @@ class SrDiagnostics extends ChangeNotifier {
       startedAt: DateTime.now(),
       completed: false,
     );
-    _writeBreadcrumbSync(crumb);
+    _enqueueBreadcrumbWrite(crumb);
   }
 
   void markNativeStageCompleted({
@@ -243,7 +244,7 @@ class SrDiagnostics extends ChangeNotifier {
       startedAt: DateTime.now(),
       completed: true,
     );
-    _writeBreadcrumbSync(crumb);
+    _enqueueBreadcrumbWrite(crumb);
   }
 
   void recordPage(SrPageTimingRecord record) {
@@ -264,10 +265,12 @@ class SrDiagnostics extends ChangeNotifier {
     _previousInterruptedBreadcrumb = null;
     final path = _breadcrumbPath;
     if (path != null) {
-      try {
-        final file = File(path);
-        if (file.existsSync()) file.deleteSync();
-      } catch (_) {}
+      _breadcrumbWriteTail = _breadcrumbWriteTail.then((_) async {
+        try {
+          final file = File(path);
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      });
     }
     notifyListeners();
   }
@@ -277,11 +280,15 @@ class SrDiagnostics extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _writeBreadcrumbSync(SrNativeBreadcrumb crumb) {
+  void _enqueueBreadcrumbWrite(SrNativeBreadcrumb crumb) {
     final path = _breadcrumbPath;
     if (path == null) return;
-    try {
-      File(path).writeAsStringSync(jsonEncode(crumb.toJson()), flush: true);
-    } catch (_) {}
+    final encoded = jsonEncode(crumb.toJson());
+    // 串行异步写入且不触发同步 fsync，彻底避免每页超分在 UI 线程造成 5~30ms 阻塞尖峰。
+    _breadcrumbWriteTail = _breadcrumbWriteTail.then((_) async {
+      try {
+        await File(path).writeAsString(encoded);
+      } catch (_) {}
+    });
   }
 }

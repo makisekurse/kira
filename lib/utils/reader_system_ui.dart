@@ -10,14 +10,17 @@ import 'app_platform.dart';
 class ReaderSystemUi {
   static const _channel = MethodChannel('io.github.caolib.kira/volume');
   bool _restored = false;
+  bool? _lastToolbarVisible;
 
   void enter() {
     if (_restored) return;
     unawaited(_setCutoutMode('enableImmersive'));
   }
 
-  void setToolbarVisible(bool visible) {
+  void setToolbarVisible(bool visible, {bool force = false}) {
     if (_restored) return;
+    if (!force && _lastToolbarVisible == visible) return;
+    _lastToolbarVisible = visible;
     unawaited(_setSystemBars(visible));
   }
 
@@ -25,6 +28,7 @@ class ReaderSystemUi {
   void restore() {
     if (_restored) return;
     _restored = true;
+    _lastToolbarVisible = null;
     unawaited(_setSystemBars(true));
     unawaited(_setCutoutMode('disableImmersive'));
   }

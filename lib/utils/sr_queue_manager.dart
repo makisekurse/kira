@@ -188,6 +188,11 @@ class SrQueueManager extends ChangeNotifier {
   final ValueNotifier<int> ephemeralRevision = ValueNotifier<int>(0);
   int _ephemeralGeneration = 0;
 
+  // 阅读器翻页/手动滑动交互期让路门控：不取消在途推理，在 Tile/步骤边界挂起把 GPU 让给 Flutter Impeller。
+  final ValueNotifier<bool> uiInteractionActive = ValueNotifier<bool>(false);
+  Completer<void>? _uiIdleCompleter;
+  Timer? _uiInteractionSafetyTimer;
+
   bool _initialized = false;
   Future<void>? _initFuture;
   bool _disposed = false;
@@ -682,8 +687,54 @@ class SrQueueManager extends ChangeNotifier {
     return _generation;
   }
 
+  /// 通知调度器阅读器正处于翻页/手动滑动交互期：
+  /// - 立即通过原生原子标志让在途 ncnn 推理于 Tile 边界无损挂起，把 Adreno GPU 让给 Flutter Impeller；
+  /// - 暂停拉起新的 P0/P1/P2 解码与推理步骤，停稳释放后微秒级无缝续算；
+  /// - 内置 [maxHold] 安全超时看门狗，防止异常手势取消导致队列永久停滞。
+  void setUiInteractionActive(
+    bool active, {
+    Duration maxHold = const Duration(milliseconds: 650),
+  }) {
+    if (_disposed) return;
+    if (active) {
+      _uiInteractionSafetyTimer?.cancel();
+      _uiInteractionSafetyTimer = Timer(maxHold, () {
+        _uiInteractionSafetyTimer = null;
+        if (!_disposed && uiInteractionActive.value) {
+          setUiInteractionActive(false);
+        }
+      });
+      if (!uiInteractionActive.value) {
+        uiInteractionActive.value = true;
+        _uiIdleCompleter ??= Completer<void>();
+        _superResBackend.setUiBusy(true);
+      }
+      return;
+    }
+
+    _uiInteractionSafetyTimer?.cancel();
+    _uiInteractionSafetyTimer = null;
+    if (!uiInteractionActive.value) return;
+    uiInteractionActive.value = false;
+    _superResBackend.setUiBusy(false);
+    final idle = _uiIdleCompleter;
+    _uiIdleCompleter = null;
+    if (idle != null && !idle.isCompleted) {
+      idle.complete();
+    }
+    _schedulePump();
+  }
+
+  Future<void> _waitForUiIdle() async {
+    while (!_disposed && uiInteractionActive.value) {
+      final completer = _uiIdleCompleter ??= Completer<void>();
+      await completer.future;
+    }
+  }
+
   void _schedulePump() {
     if (_pumping || _disposed || _cacheLockDepth > 0) return;
+    if (uiInteractionActive.value) return;
     unawaited(_pumpLoop());
   }
 
@@ -692,6 +743,10 @@ class SrQueueManager extends ChangeNotifier {
     _pumping = true;
     try {
       while (!_disposed && _cacheLockDepth == 0) {
+        if (uiInteractionActive.value) {
+          await _waitForUiIdle();
+          if (_disposed || _cacheLockDepth > 0) break;
+        }
         if (_p0Queue.isNotEmpty) {
           final job = _p0Queue.removeAt(0);
           final nextHint = _p0Queue.isNotEmpty
@@ -729,6 +784,7 @@ class SrQueueManager extends ChangeNotifier {
           _p2Tasks.any((t) => t.isRunnable);
       if (!_disposed &&
           _cacheLockDepth == 0 &&
+          !uiInteractionActive.value &&
           (_p0Queue.isNotEmpty || _p1Queue.isNotEmpty || hasRunnableP2)) {
         _schedulePump();
       }
@@ -753,7 +809,7 @@ class SrQueueManager extends ChangeNotifier {
   }
 
   void _schedulePreDecode(SrPageSpec nextSpec) {
-    if (_disposed || _cacheLockDepth > 0) return;
+    if (_disposed || _cacheLockDepth > 0 || uiInteractionActive.value) return;
     if (_preDecodedInputs.containsKey(nextSpec.pageKey)) return;
     if (_peekEphemeralFileSync(
               nextSpec.comicPathWord,
@@ -1006,6 +1062,7 @@ class SrQueueManager extends ChangeNotifier {
 
           final runOutcome = await _runNativeInferenceAndEncode(
             spec: spec,
+            priority: priority,
             rawInPath: rawInPath,
             rawOutPath: rawOutPath,
             targetPath: targetPath,
@@ -1077,6 +1134,7 @@ class SrQueueManager extends ChangeNotifier {
   Future<({SrPageResult result, bool asyncEncodeHandedOff})>
   _runNativeInferenceAndEncode({
     required SrPageSpec spec,
+    required SrPriority priority,
     required String rawInPath,
     required String rawOutPath,
     required String targetPath,
@@ -1127,7 +1185,14 @@ class SrQueueManager extends ChangeNotifier {
           asyncEncodeHandedOff: false,
         );
       }
-      final requestedTile = perfMode.maxNcnnTileSize;
+      // 阅读器前台打开时，P1 预热与 P2 后台顺延队列收紧单块 Tile 上限以压低触屏首帧 GPU 尾延迟；
+      // 退出阅读器后的后台离线批处理自动恢复完整性能档 Tile 吞吐。
+      final interactiveBackground =
+          priority != SrPriority.p0Foreground &&
+          _activeReadingChapterScopes.isNotEmpty;
+      final requestedTile = interactiveBackground
+          ? (perfMode == SrPerformanceMode.ultra ? 192 : 160)
+          : perfMode.maxNcnnTileSize;
       SrDiagnostics.instance.markNativeStageStarted(
         stage: 'ncnn_upscale',
         profileName: spec.profile.displayName,
@@ -1550,6 +1615,7 @@ class SrQueueManager extends ChangeNotifier {
     if (_disposed) return;
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      setUiInteractionActive(false);
       clearForegroundQueue();
       if (!hasActiveBackgroundWork) {
         await _trimIdleMemory();
@@ -1615,7 +1681,15 @@ class SrQueueManager extends ChangeNotifier {
 
   @override
   Future<void> dispose() async {
+    setUiInteractionActive(false);
     _disposed = true;
+    _uiInteractionSafetyTimer?.cancel();
+    _uiInteractionSafetyTimer = null;
+    final idle = _uiIdleCompleter;
+    _uiIdleCompleter = null;
+    if (idle != null && !idle.isCompleted) {
+      idle.complete();
+    }
     clearForegroundQueue();
     _downloadManager.removeListener(_onDownloadManagerChanged);
     _readerSettings.removeListener(_onReaderSettingsChanged);
@@ -1626,6 +1700,7 @@ class SrQueueManager extends ChangeNotifier {
     await _drainPendingEncodes();
     clearEphemeralCache();
     ephemeralRevision.dispose();
+    uiInteractionActive.dispose();
     await _restoreBackend.dispose();
     await _superResBackend.dispose();
     super.dispose();

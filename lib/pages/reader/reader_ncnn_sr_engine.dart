@@ -101,6 +101,9 @@ abstract interface class ReaderSuperResBackend {
 
   void notifyGenerationChanged(int generation);
 
+  /// 通知引擎 UI 正处于翻页/滑动交互期：原生 ncnn 在 Tile 边界暂停提交新 GPU 任务，不取消进度。
+  void setUiBusy(bool busy);
+
   Future<void> releaseResources();
 
   Future<void> dispose();
@@ -127,84 +130,82 @@ typedef _NcnnAllocNative = ffi.Pointer<ffi.Void> Function(ffi.Size);
 typedef _NcnnAllocDart = ffi.Pointer<ffi.Void> Function(int);
 typedef _NcnnFreeNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnFreeDart = void Function(ffi.Pointer<ffi.Void>);
-typedef _NcnnCreateNative =
-    ffi.Pointer<ffi.Void> Function(
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-    );
-typedef _NcnnCreateDart =
-    ffi.Pointer<ffi.Void> Function(
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-    );
+typedef _NcnnCreateNative = ffi.Pointer<ffi.Void> Function(
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _NcnnCreateDart = ffi.Pointer<ffi.Void> Function(
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
 typedef _NcnnDestroyNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnDestroyDart = void Function(ffi.Pointer<ffi.Void>);
-typedef _NcnnBackendNameNative =
-    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
-typedef _NcnnBackendNameDart =
-    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnBackendNameNative = ffi.Pointer<ffi.Uint8> Function(
+  ffi.Pointer<ffi.Void>,
+);
+typedef _NcnnBackendNameDart = ffi.Pointer<ffi.Uint8> Function(
+  ffi.Pointer<ffi.Void>,
+);
 typedef _NcnnIntQueryNative = ffi.Int32 Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnIntQueryDart = int Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnGenOpNative = ffi.Int32 Function();
 typedef _NcnnGenOpDart = int Function();
+typedef _NcnnSetUiBusyNative = ffi.Void Function(ffi.Int32);
+typedef _NcnnSetUiBusyDart = void Function(int);
 typedef _NcnnTrimNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnTrimDart = void Function(ffi.Pointer<ffi.Void>);
-typedef _NcnnLoadModelNative =
-    ffi.Int32 Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-    );
-typedef _NcnnLoadModelDart =
-    int Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      int,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-    );
-typedef _NcnnUpscaleNative =
-    ffi.Int32 Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Int32,
-      ffi.Pointer<ffi.Int32>,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-    );
-typedef _NcnnUpscaleDart =
-    int Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      ffi.Pointer<ffi.Int32>,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-    );
+typedef _NcnnLoadModelNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _NcnnLoadModelDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  int,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
+typedef _NcnnUpscaleNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+  ffi.Pointer<ffi.Int32>,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _NcnnUpscaleDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  ffi.Pointer<ffi.Int32>,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
 
 String _readCString(ffi.Pointer<ffi.Uint8> ptr, int maxLen) {
   if (ptr == ffi.nullptr) return '';
@@ -244,10 +245,12 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
   int _currentGeneration = 0;
   bool _disposed = false;
 
-  // 主 Isolate 侧只读访问 C++ 静态原子世代槽（零裸指针跨 Isolate 释放风险）。
+  // 主 Isolate 侧只读访问 C++ 静态原子世代槽与 UI 交互让路标志（零裸指针跨 Isolate 释放风险）。
   bool _nativeGenResolved = false;
   _NcnnGenOpDart? _nativeBumpGen;
   _NcnnGenOpDart? _nativeCurrentGen;
+  _NcnnSetUiBusyDart? _nativeSetUiBusy;
+  bool _lastUiBusy = false;
 
   int _nextJobId = 1;
   final Map<int, Completer<ReaderSuperResRawOutput>> _pending = {};
@@ -280,9 +283,18 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       _nativeCurrentGen = lib.lookupFunction<_NcnnGenOpNative, _NcnnGenOpDart>(
         'kira_ncnn_current_generation',
       );
+      try {
+        _nativeSetUiBusy = lib
+            .lookupFunction<_NcnnSetUiBusyNative, _NcnnSetUiBusyDart>(
+              'kira_ncnn_set_ui_busy',
+            );
+      } catch (_) {
+        _nativeSetUiBusy = null;
+      }
     } catch (_) {
       _nativeBumpGen = null;
       _nativeCurrentGen = null;
+      _nativeSetUiBusy = null;
     }
   }
 
@@ -292,6 +304,16 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
     _ensureNativeGenHooks();
     try {
       _nativeBumpGen?.call();
+    } catch (_) {}
+  }
+
+  @override
+  void setUiBusy(bool busy) {
+    if (_lastUiBusy == busy) return;
+    _lastUiBusy = busy;
+    _ensureNativeGenHooks();
+    try {
+      _nativeSetUiBusy?.call(busy ? 1 : 0);
     } catch (_) {}
   }
 
@@ -551,6 +573,7 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
   }
 
   Future<void> _shutdownWorkerLocked() async {
+    setUiBusy(false);
     // 先递增原子取消代次，让正在执行的 tile 立刻安全跳出。
     try {
       _nativeBumpGen?.call();

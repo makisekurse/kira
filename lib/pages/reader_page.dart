@@ -302,6 +302,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   final Set<String> _failedImageSources = {};
   final Set<String> _mountedOriginalPageKeys = {};
 
+  /// 阅读器会话期间将 `ImageCache` 上限扩容至 256 MiB，避免 14~18 MiB/页的超分纹理被
+  /// Flutter 默认 100 MiB 上限乒乓驱逐；离开阅读器或系统内存告警时立即恢复原上限。
+  static const int _readerImageCacheMaxBytes = 256 << 20;
+  int? _previousImageCacheMaxBytes;
+
+  // 翻页/滑动交互期节流与停稳后错峰预加载状态。
+  int _preloadGeneration = 0;
+  bool _pageTurnInteracting = false;
+  Timer? _pageSettleTimer;
+  VoidCallback? _deferredPageSettleWork;
+
   // 双页拼页与翻页条目状态：按章节 UUID 记录一键错位纠偏断点，不跨章配对。
   final Map<String, List<int>> _pairingRestarts = {};
   List<ReaderSpreadPageEntry> _spreadPages = const [];
@@ -411,9 +422,29 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   bool _isFirstLoad = true;
 
+  void _expandReaderImageCache() {
+    final cache = PaintingBinding.instance.imageCache;
+    if (_previousImageCacheMaxBytes != null) return;
+    if (cache.maximumSizeBytes < _readerImageCacheMaxBytes) {
+      _previousImageCacheMaxBytes = cache.maximumSizeBytes;
+      cache.maximumSizeBytes = _readerImageCacheMaxBytes;
+    }
+  }
+
+  void _restoreReaderImageCache() {
+    final prev = _previousImageCacheMaxBytes;
+    if (prev == null) return;
+    _previousImageCacheMaxBytes = null;
+    final cache = PaintingBinding.instance.imageCache;
+    if (cache.maximumSizeBytes == _readerImageCacheMaxBytes) {
+      cache.maximumSizeBytes = prev;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _expandReaderImageCache();
     if (widget.restoreBackend != null || widget.superResBackend != null) {
       final tmp = Directory.systemTemp.createTempSync('kira_sr_reader_test_');
       _localTestSrTempDir = tmp;
@@ -447,13 +478,20 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _user.addListener(_onUserSettingsChanged);
     _loadChapter();
     _systemUi.enter();
-    _systemUi.setToolbarVisible(_showToolbar);
+    _systemUi.setToolbarVisible(_showToolbar, force: true);
     _volumeChannel.setMethodCallHandler(_handleVolumeMethod);
     _updateVolumeIntercept();
   }
 
   @override
   void dispose() {
+    _preloadGeneration++;
+    _pageSettleTimer?.cancel();
+    _pageSettleTimer = null;
+    _deferredPageSettleWork = null;
+    _pageTurnInteracting = false;
+    _srQueue.setUiInteractionActive(false);
+    _restoreReaderImageCache();
     WidgetsBinding.instance.removeObserver(this);
     _user.reader.removeListener(_onScreenOnSettingsChanged);
     _setScreenOn(false);
@@ -562,23 +600,33 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _srQueue.setUiInteractionActive(false);
       _srQueue.clearForegroundQueue();
     }
   }
 
+  @override
+  void didHaveMemoryPressure() {
+    super.didHaveMemoryPressure();
+    _restoreReaderImageCache();
+  }
+
   void _handleRestoreStatusChanged(ReaderRestoreStatus status) {
     if (!mounted || status == _restoreStatus) return;
-    setState(() => _restoreStatus = status);
+    _restoreStatus = status;
+    if (_qualityPanelOpen) setState(() {});
   }
 
   void _handleAiSrStatusChanged(ReaderRestoreStatus status) {
     if (!mounted || status == _aiSrStatus) return;
-    setState(() => _aiSrStatus = status);
+    _aiSrStatus = status;
+    if (_qualityPanelOpen) setState(() {});
   }
 
   void _handleSharpenAppliedChanged(bool applied) {
     if (!mounted || applied == _sharpenApplied) return;
-    setState(() => _sharpenApplied = applied);
+    _sharpenApplied = applied;
+    if (_qualityPanelOpen) setState(() {});
   }
 
   Future<void> _openSrModelSheet() async {
@@ -865,20 +913,22 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 right: _statusOverlayIsCenter || !_statusOverlayIsLeft
                     ? 0
                     : null,
-                child: _statusOverlayIsCenter
-                    ? Align(
-                        alignment: _statusOverlayIsTop
-                            ? Alignment.topCenter
-                            : Alignment.bottomCenter,
-                        child: ReaderStatusOverlay(
+                child: RepaintBoundary(
+                  child: _statusOverlayIsCenter
+                      ? Align(
+                          alignment: _statusOverlayIsTop
+                              ? Alignment.topCenter
+                              : Alignment.bottomCenter,
+                          child: ReaderStatusOverlay(
+                            currentPage: _currentPage,
+                            totalPages: _detail?.contents.length ?? 0,
+                          ),
+                        )
+                      : ReaderStatusOverlay(
                           currentPage: _currentPage,
                           totalPages: _detail?.contents.length ?? 0,
                         ),
-                      )
-                    : ReaderStatusOverlay(
-                        currentPage: _currentPage,
-                        totalPages: _detail?.contents.length ?? 0,
-                      ),
+                ),
               ),
             _ReaderTopBar(
               showToolbar: effectiveShowToolbar,

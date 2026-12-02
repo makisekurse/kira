@@ -104,4 +104,21 @@ void main() {
       isNot(contains('disableImmersive')),
     );
   });
+
+  test('重复设置相同工具栏显隐状态自动去重，force 可强制同步', () async {
+    final ui = ReaderSystemUi();
+    ui.setToolbarVisible(false);
+    ui.setToolbarVisible(false);
+    ui.setToolbarVisible(false);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, hasLength(1));
+
+    ui.setToolbarVisible(false, force: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, hasLength(2));
+
+    ui.setToolbarVisible(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, hasLength(3));
+  });
 }

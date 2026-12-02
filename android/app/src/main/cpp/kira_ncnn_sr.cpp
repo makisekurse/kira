@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,15 +21,39 @@
 #include <type_traits>
 #include <vector>
 
+#ifdef __ANDROID__
+#include <sys/resource.h>
+#endif
+
 namespace kira_ncnn {
 
 namespace {
 
 constexpr int32_t kMinSrDimension = 16;
+constexpr int64_t kMaxUiYieldMs = 600;
 
 // Process-wide atomic generation counter; never freed, eliminating any raw
 // pointer UAF across Isolate shutdown/restart races.
 std::atomic<int32_t> g_cancel_generation{0};
+
+// Process-wide UI interaction yield gate. Checked between tiles so active
+// page turns / manual scrolls get exclusive Adreno GPU access without
+// cancelling or losing in-flight super-resolution progress.
+std::atomic<int32_t> g_ui_busy{0};
+std::mutex g_ui_busy_mu;
+std::condition_variable g_ui_busy_cv;
+
+void lowerWorkerThreadPriority() {
+#ifdef __ANDROID__
+  thread_local bool priority_lowered = false;
+  if (!priority_lowered) {
+    priority_lowered = true;
+    // On Linux/Android, PRIO_PROCESS with who=0 adjusts the calling thread's
+    // nice value so tile pre/post-processing never preempts Flutter UI/Raster.
+    setpriority(PRIO_PROCESS, 0, 10);
+  }
+#endif
+}
 
 void copyError(const std::string& msg, char* buf, size_t cap) {
   if (!buf || cap == 0) return;
@@ -44,6 +70,29 @@ bool isCancelled(const int32_t* cancel_gen_ptr, int32_t expected_gen) {
     return g_cancel_generation.load(std::memory_order_acquire) != expected_gen;
   }
   return false;
+}
+
+// Returns true if the request was cancelled while yielding to UI interaction.
+bool waitWhileUiBusy(const int32_t* cancel_gen_ptr, int32_t expected_gen) {
+  if (g_ui_busy.load(std::memory_order_acquire) == 0) {
+    return isCancelled(cancel_gen_ptr, expected_gen);
+  }
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(kMaxUiYieldMs);
+  std::unique_lock<std::mutex> lock(g_ui_busy_mu);
+  while (g_ui_busy.load(std::memory_order_acquire) != 0) {
+    if (isCancelled(cancel_gen_ptr, expected_gen)) {
+      return true;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) {
+      break;
+    }
+    const auto step =
+        std::min(deadline, now + std::chrono::milliseconds(25));
+    g_ui_busy_cv.wait_until(lock, step);
+  }
+  return isCancelled(cancel_gen_ptr, expected_gen);
 }
 
 inline int reflect101(int coord, int limit) {
@@ -538,6 +587,7 @@ class Engine {
                             const int32_t* cancel_gen_ptr,
                             int32_t expected_gen,
                             std::string& err) {
+    lowerWorkerThreadPriority();
     const int xtiles = (width + effective_tile - 1) / effective_tile;
     const int ytiles = (height + effective_tile - 1) / effective_tile;
     const int out_full_w = width * scale_;
@@ -552,7 +602,7 @@ class Engine {
       const int extra_bottom = (4 - (tile_h & 3)) & 3;
 
       for (int xi = 0; xi < xtiles; ++xi) {
-        if (isCancelled(cancel_gen_ptr, expected_gen)) {
+        if (waitWhileUiBusy(cancel_gen_ptr, expected_gen)) {
           return KIRA_NCNN_CANCELLED;
         }
 
@@ -568,6 +618,10 @@ class Engine {
         ncnn::Mat in_tile =
             buildPaddedTileMat(src_rgba, width, height, tile_x, tile_y, tile_w,
                                tile_h, pad_left, pad_top, pad_right, pad_bottom);
+
+        if (waitWhileUiBusy(cancel_gen_ptr, expected_gen)) {
+          return KIRA_NCNN_CANCELLED;
+        }
 
         ncnn::Mat out_tile;
         {
@@ -800,12 +854,34 @@ int32_t kira_ncnn_last_tile_size(const KiraNcnnEngine* engine) {
 }
 
 int32_t kira_ncnn_bump_generation(void) {
-  return kira_ncnn::g_cancel_generation.fetch_add(1, std::memory_order_acq_rel) +
-         1;
+  const int32_t next =
+      kira_ncnn::g_cancel_generation.fetch_add(1, std::memory_order_acq_rel) +
+      1;
+  {
+    std::lock_guard<std::mutex> lock(kira_ncnn::g_ui_busy_mu);
+  }
+  kira_ncnn::g_ui_busy_cv.notify_all();
+  return next;
 }
 
 int32_t kira_ncnn_current_generation(void) {
   return kira_ncnn::g_cancel_generation.load(std::memory_order_acquire);
+}
+
+void kira_ncnn_set_ui_busy(int32_t busy) {
+  const int32_t normalized = busy != 0 ? 1 : 0;
+  const int32_t prev =
+      kira_ncnn::g_ui_busy.exchange(normalized, std::memory_order_acq_rel);
+  if (prev != 0 && normalized == 0) {
+    {
+      std::lock_guard<std::mutex> lock(kira_ncnn::g_ui_busy_mu);
+    }
+    kira_ncnn::g_ui_busy_cv.notify_all();
+  }
+}
+
+int32_t kira_ncnn_is_ui_busy(void) {
+  return kira_ncnn::g_ui_busy.load(std::memory_order_acquire);
 }
 
 void kira_ncnn_trim_memory(KiraNcnnEngine* engine) {

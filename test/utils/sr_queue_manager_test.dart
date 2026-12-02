@@ -7,7 +7,10 @@ import 'package:kira/models/chapter.dart';
 import 'package:kira/models/reader_settings.dart';
 import 'package:kira/models/sr_profile.dart';
 import 'package:kira/models/sr_queue_models.dart';
+import 'package:kira/pages/reader/reader_ncnn_sr_engine.dart';
 import 'package:kira/pages/reader/reader_restore_engine.dart';
+import 'package:kira/pages/reader/reader_sr_model_manager.dart';
+import 'package:kira/pages/reader/reader_sr_models.dart';
 import 'package:kira/utils/sr_disk_cache.dart';
 import 'package:kira/utils/sr_image_codec.dart';
 import 'package:kira/utils/sr_queue_manager.dart';
@@ -541,4 +544,154 @@ void main() {
     expect(okRes.file!.path.endsWith('1.jpg'), isTrue);
     expect(backend.lastTileSize, SrPerformanceMode.ultra.maxRestoreTileSize);
   });
+
+  test('交互期软暂停透传至原生 ncnn 引擎，且阅读器前台 P1/P2 收紧交互 Tile 上限', () async {
+    await settings.setSrPerformanceMode(SrPerformanceMode.performance);
+    final img0 = createSourceFile('ai_0.jpg');
+    final img1 = createSourceFile('ai_1.jpg');
+    final ncnnBackend = _FakeNcnnFileBackend();
+    final aiModel = InstalledSrModel(
+      spec: kBuiltInSrModels.first,
+      paramPath: '/tmp/model.param',
+      binPath: '/tmp/model.bin',
+      sizeBytes: 1024,
+    );
+    final aiProfile = SrProfile.fromAiModel(aiModel.spec);
+
+    final manager = SrQueueManager.forTesting(
+      diskCache: diskCache,
+      codec: _FakeCodec({
+        img0.path: (width: 400, height: 600),
+        img1.path: (width: 400, height: 600),
+      }),
+      superResBackend: ncnnBackend,
+      modelResolver: (_) async => aiModel,
+      sourceFileResolver: (spec) async => File(spec.imageSource),
+      batteryReader: () async => (level: 90, charging: true),
+      readerSettings: settings,
+      workDir: workDir,
+    );
+    addTearDown(manager.dispose);
+
+    manager.setActiveReadingChapters([
+      SrDiskCache.chapterScopeKey('comic-ai', 'ch-1'),
+    ]);
+
+    // 交互翻页期间：透传 setUiBusy(true)，且不拉起新任务。
+    manager.setUiInteractionActive(true);
+    expect(ncnnBackend.uiBusyHistory, [true]);
+    final p0Future = manager.requestForegroundPage(
+      SrPageSpec(
+        comicPathWord: 'comic-ai',
+        comicName: 'AI',
+        chapterUuid: 'ch-1',
+        chapterName: '第 1 话',
+        pageIndex: 0,
+        totalPages: 2,
+        imageSource: img0.path,
+        isDownloaded: true,
+        profile: aiProfile,
+        onlyLowRes: true,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(ncnnBackend.callCount, 0);
+
+    // 翻页停稳后立即恢复执行，P0 沿用性能档完整 Tile(256)。
+    manager.setUiInteractionActive(false);
+    expect(ncnnBackend.uiBusyHistory, [true, false]);
+    final p0Res = await p0Future;
+    expect(p0Res.isReady, isTrue);
+    expect(
+      ncnnBackend.tileSizes.last,
+      SrPerformanceMode.performance.maxNcnnTileSize,
+    );
+
+    // 阅读器前台打开时 P1 预热自动收紧至低延迟分块 160，压低触屏首帧尾延迟。
+    final p1Done = Completer<void>();
+    ncnnBackend.onCallDone = () {
+      if (!p1Done.isCompleted) p1Done.complete();
+    };
+    manager.setPrefetchPages([
+      SrPageSpec(
+        comicPathWord: 'comic-ai',
+        comicName: 'AI',
+        chapterUuid: 'ch-1',
+        chapterName: '第 1 话',
+        pageIndex: 1,
+        totalPages: 2,
+        imageSource: img1.path,
+        isDownloaded: true,
+        profile: aiProfile,
+        onlyLowRes: true,
+      ),
+    ]);
+    await p1Done.future.timeout(const Duration(seconds: 3));
+    expect(ncnnBackend.tileSizes.last, 160);
+  });
+}
+
+class _FakeNcnnFileBackend implements ReaderSuperResFileBackend {
+  int callCount = 0;
+  final List<int> tileSizes = [];
+  final List<bool> uiBusyHistory = [];
+  void Function()? onCallDone;
+
+  @override
+  String? get unavailableReason => null;
+
+  @override
+  String? get activeBackendName => 'Vulkan (TestAdreno)';
+
+  @override
+  void notifyGenerationChanged(int generation) {}
+
+  @override
+  void setUiBusy(bool busy) {
+    uiBusyHistory.add(busy);
+  }
+
+  @override
+  Future<ReaderSuperResRawOutput> upscaleRgba({
+    required InstalledSrModel model,
+    required Uint8List srcRgba,
+    required int width,
+    required int height,
+    required int requestGeneration,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<ReaderSuperResFileOutput> upscaleRawFile({
+    required InstalledSrModel model,
+    required String rawInPath,
+    required String rawOutPath,
+    required int width,
+    required int height,
+    required int requestGeneration,
+    int tileSize = 0,
+    bool deleteRawInAfter = true,
+  }) async {
+    callCount++;
+    tileSizes.add(tileSize);
+    await File(rawOutPath).writeAsBytes(Uint8List(4));
+    if (deleteRawInAfter) {
+      final f = File(rawInPath);
+      if (await f.exists()) await f.delete();
+    }
+    onCallDone?.call();
+    return ReaderSuperResFileOutput(
+      width: width * model.spec.scale,
+      height: height * model.spec.scale,
+      backendName: activeBackendName!,
+      tileSize: tileSize,
+    );
+  }
+
+  @override
+  Future<void> releaseResources() async {}
+
+  @override
+  Future<void> dispose() async {}
 }

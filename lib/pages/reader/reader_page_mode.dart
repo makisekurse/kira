@@ -451,14 +451,59 @@ extension _ReaderPageMode on _ReaderPageState {
       child: zoomed,
     );
 
-    if (readerLongPressZoomTargetForMode(isPageMode: true) !=
-        ReaderLongPressZoomTarget.page) {
-      return gesture;
+    final leaf =
+        readerLongPressZoomTargetForMode(isPageMode: true) !=
+            ReaderLongPressZoomTarget.page
+        ? gesture
+        : _buildLongPressZoomSurface(
+            gesture,
+            active: isActiveSpread && !_pageImageZoomed && !_qualityPanelOpen,
+          );
+    return RepaintBoundary(child: leaf);
+  }
+
+  /// 进入翻页交互期（手指触屏或 PageView 滚动动画开始）：
+  /// 立即让原生 AI 推理在 Tile 边界挂起，把 Adreno GPU 完整交给 120Hz/144Hz 翻页合成。
+  void _beginPageTurnInteraction() {
+    _pageSettleTimer?.cancel();
+    _pageSettleTimer = null;
+    _pageTurnInteracting = true;
+    _preloadGeneration++;
+    _srQueue.setUiInteractionActive(true);
+  }
+
+  /// 翻页动画停稳或手势结束后解除让路门控，并立即执行被推迟的预加载/链加载收尾工作。
+  void _endPageTurnInteraction() {
+    _pageSettleTimer?.cancel();
+    _pageSettleTimer = null;
+    if (_pageTurnInteracting) {
+      _pageTurnInteracting = false;
     }
-    return _buildLongPressZoomSurface(
-      gesture,
-      active: isActiveSpread && !_pageImageZoomed && !_qualityPanelOpen,
-    );
+    _srQueue.setUiInteractionActive(false);
+    final pending = _deferredPageSettleWork;
+    _deferredPageSettleWork = null;
+    if (pending != null && mounted) {
+      pending();
+    }
+  }
+
+  /// 登记翻页后的非关键重活（预解码相邻页、唤醒 P1 预热、预拉下一话）：
+  /// - 滑动动画途中登记待办，等 `ScrollEndNotification` 停稳后立即执行；
+  /// - 无动画点击翻页时使用 60ms 轻量防抖，连点不阻塞、停手即预热。
+  void _runOrDeferPageSettleWork(VoidCallback work) {
+    if (_pageTurnInteracting) {
+      _deferredPageSettleWork = work;
+      return;
+    }
+    _deferredPageSettleWork = work;
+    _pageSettleTimer?.cancel();
+    _pageSettleTimer = Timer(const Duration(milliseconds: 60), () {
+      _pageSettleTimer = null;
+      if (!mounted || _pageTurnInteracting) return;
+      final pending = _deferredPageSettleWork;
+      _deferredPageSettleWork = null;
+      pending?.call();
+    });
   }
 
   Widget _buildPageMode() {
@@ -481,6 +526,11 @@ extension _ReaderPageMode on _ReaderPageState {
     final pageView = NotificationListener<ScrollNotification>(
       onNotification: (n) {
         _recordFlingBrakeScroll(n);
+        if (n is ScrollStartNotification && n.depth == 0) {
+          _beginPageTurnInteraction();
+        } else if (n is ScrollEndNotification && n.depth == 0) {
+          _endPageTurnInteraction();
+        }
         if (n is OverscrollNotification && n.overscroll < 0) {
           _maybePrependPrevForPageMode();
         }
@@ -535,7 +585,7 @@ extension _ReaderPageMode on _ReaderPageState {
                   _activeChapterEndUuid = chapterUuid;
                   _currentPage = _chain[chapterIndex].contents.length;
                   _pageImageZoomed = false;
-                  if (!_isDraggingSlider) {
+                  if (!_isDraggingSlider && _showToolbar) {
                     _showToolbar = false;
                     _systemUi.setToolbarVisible(false);
                   }
@@ -557,27 +607,34 @@ extension _ReaderPageMode on _ReaderPageState {
                   _activeChapterEndUuid = null;
                   _currentPage = li + 1;
                   _pageImageZoomed = false;
-                  if (!_isDraggingSlider) {
+                  if (!_isDraggingSlider && _showToolbar) {
                     _showToolbar = false;
                     _systemUi.setToolbarVisible(false);
                   }
                 });
                 _saveReadingHistory();
-                _preloadChainImages(ci, li, range: _lastSpreadActive ? 4 : 2);
-                // 接近链尾且有下一话：预加载下一话到链中，翻过章末页即可无缝衔接
                 final (lastCi, lastLi) = _resolveChainImage(
                   spread.lastGlobalIndex,
                 );
-                if (lastCi == _chain.length - 1 &&
-                    lastLi >= _chain.last.contents.length - 2 &&
-                    _chain.last.next != null &&
-                    !_loadingNextChainChapter) {
-                  _appendNextChapterToChain();
-                }
-                if (chapterChanged) {
-                  _preloadComments();
-                }
-                _maybePrependPrevForPageMode();
+                final preloadRange = _lastSpreadActive ? 4 : 2;
+                _runOrDeferPageSettleWork(() {
+                  if (!mounted || _chain.isEmpty) return;
+                  if (ci < _chain.length && li < _chain[ci].contents.length) {
+                    _preloadChainImages(ci, li, range: preloadRange);
+                  }
+                  // 接近链尾且有下一话：预加载下一话到链中，翻过章末页即可无缝衔接
+                  if (lastCi == _chain.length - 1 &&
+                      lastCi < _chain.length &&
+                      lastLi >= _chain.last.contents.length - 2 &&
+                      _chain.last.next != null &&
+                      !_loadingNextChainChapter) {
+                    _appendNextChapterToChain();
+                  }
+                  if (chapterChanged) {
+                    _preloadComments();
+                  }
+                  _maybePrependPrevForPageMode();
+                });
             }
           },
           itemBuilder: (_, itemIdx) {
@@ -644,16 +701,18 @@ extension _ReaderPageMode on _ReaderPageState {
                 }
                 final g = spread.firstGlobalIndex;
                 final (ci, li) = _resolveChainImage(g);
-                return Center(
-                  child: _buildReaderImageGesture(
-                    _chain[ci],
-                    li,
-                    retryKey: g,
-                    zoomActive: isActiveSpread,
-                    enhanceActive: isActiveSpread,
-                    zoomController: isActiveSpread
-                        ? _activePageZoomController
-                        : null,
+                return RepaintBoundary(
+                  child: Center(
+                    child: _buildReaderImageGesture(
+                      _chain[ci],
+                      li,
+                      retryKey: g,
+                      zoomActive: isActiveSpread,
+                      enhanceActive: isActiveSpread,
+                      zoomController: isActiveSpread
+                          ? _activePageZoomController
+                          : null,
+                    ),
                   ),
                 );
             }
@@ -662,7 +721,33 @@ extension _ReaderPageMode on _ReaderPageState {
       ),
     );
     return Listener(
-      onPointerDown: (_) => _flingBrakeGuard.onPointerDown(DateTime.now()),
+      onPointerDown: (_) {
+        _flingBrakeGuard.onPointerDown(DateTime.now());
+        // 手指触屏即刻拉起 GPU 交互让路，让唯一在途 Tile 在滑过 18px touch-slop 前完成。
+        _beginPageTurnInteraction();
+      },
+      onPointerUp: (_) {
+        // 若仅单击未触发 PageView 滚动动画，抬手后短延迟自动解除让路门控。
+        _pageSettleTimer?.cancel();
+        _pageSettleTimer = Timer(const Duration(milliseconds: 90), () {
+          _pageSettleTimer = null;
+          if (!mounted) return;
+          final isScrolling =
+              _pageController.hasClients &&
+              _pageController.position.isScrollingNotifier.value;
+          if (!isScrolling) {
+            _endPageTurnInteraction();
+          }
+        });
+      },
+      onPointerCancel: (_) {
+        final isScrolling =
+            _pageController.hasClients &&
+            _pageController.position.isScrollingNotifier.value;
+        if (!isScrolling) {
+          _endPageTurnInteraction();
+        }
+      },
       child: pageView,
     );
   }

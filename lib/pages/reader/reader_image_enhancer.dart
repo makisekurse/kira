@@ -48,11 +48,77 @@ class ReaderSharpenProgram {
   }
 }
 
+/// 根据阅读模式与屏幕物理尺寸计算超分图的安全解码像素上限与等比适配策略。
+///
+/// - 翻页模式（`BoxFit.contain`）：双轴同时按 `1.25×` 视口物理像素等比封顶（`ResizeImagePolicy.fit`），
+///   避免平板横屏或 2K 手机单张解压到 26~47 MiB 撑爆 `ImageCache`；
+/// - 竖向滚动模式（`BoxFit.fitWidth`）：仅限宽不限高，保护长条漫垂直清晰度；
+/// - 横向滚动模式（`BoxFit.fitHeight`）：仅限高（含横向图片缩放系数）。
+({int? width, int? height, ResizeImagePolicy policy}) computeSrDecodeBounds({
+  required Size screenSize,
+  required double devicePixelRatio,
+  required bool isPageMode,
+  required bool isHorizontalScrollMode,
+  double horizontalImageScale = 1.0,
+  double headroom = 1.25,
+}) {
+  final safeDpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
+  if (isHorizontalScrollMode) {
+    final scale = horizontalImageScale.clamp(0.4, 1.5);
+    final maxH = (screenSize.height * safeDpr * scale * headroom).round().clamp(
+      1280,
+      2400,
+    );
+    return (width: null, height: maxH, policy: ResizeImagePolicy.fit);
+  }
+  if (isPageMode) {
+    final maxW = (screenSize.width * safeDpr * headroom).round().clamp(
+      1280,
+      2600,
+    );
+    final maxH = (screenSize.height * safeDpr * headroom).round().clamp(
+      1280,
+      2600,
+    );
+    return (width: maxW, height: maxH, policy: ResizeImagePolicy.fit);
+  }
+  final maxW = (screenSize.width * safeDpr * headroom).round().clamp(
+    1280,
+    2400,
+  );
+  return (width: maxW, height: null, policy: ResizeImagePolicy.fit);
+}
+
+/// 构造统一缓存键的落盘超分图 [ImageProvider]，供直出渲染、翻页预加载与
+/// [ReaderEnhancedImage] 共用，确保 `ImageCache` 100% 命中零重复解码。
+ImageProvider buildCappedSrImageProvider(
+  File file, {
+  required Size screenSize,
+  required double devicePixelRatio,
+  required bool isPageMode,
+  required bool isHorizontalScrollMode,
+  double horizontalImageScale = 1.0,
+}) {
+  final bounds = computeSrDecodeBounds(
+    screenSize: screenSize,
+    devicePixelRatio: devicePixelRatio,
+    isPageMode: isPageMode,
+    isHorizontalScrollMode: isHorizontalScrollMode,
+    horizontalImageScale: horizontalImageScale,
+  );
+  return ResizeImage(
+    FileImage(file),
+    width: bounds.width,
+    height: bounds.height,
+    policy: bounds.policy,
+  );
+}
+
 /// 承载漫画阅读器的三层画质增强（L3 AI 精修 2× / L2 离线快速 1×·2× / L1 GPU 锐化）。
 ///
-/// - 命中结构化磁盘 WebP 缓存时，首帧直接走 `FileImage` 渲染（0ms 零闪烁、单纹理内存）；
+/// - 命中结构化磁盘超分缓存时，首帧直接走统一封顶 `FileImage` 渲染（0ms 零闪烁、单纹理内存）；
 /// - 未命中时先显示原图并向全局 [SrQueueManager] 投递 P0（自动在途去重复用），
-///   落盘完成后以 120ms 柔和淡入切换至高清 WebP；
+///   落盘完成后预解码并单帧原地切换至高清图（交互翻页途中自动延后至停稳再切入，不抢占动画帧）；
 /// - L2/L3 全链路脱离 UI 线程像素拷贝，彻底消灭 `ui.Image` 手动 LRU 销毁竞态。
 class ReaderEnhancedImage extends StatefulWidget {
   final ImageProvider imageProvider;
@@ -62,6 +128,8 @@ class ReaderEnhancedImage extends StatefulWidget {
   final Alignment alignment;
   final double? width;
   final double? height;
+  final bool isPageMode;
+  final double horizontalImageScale;
   final double sharpness;
   final bool compareOriginal;
   final bool active;
@@ -69,6 +137,7 @@ class ReaderEnhancedImage extends StatefulWidget {
   final ValueChanged<ReaderRestoreStatus>? onAiSrStatus;
   final ValueChanged<bool>? onSharpenApplied;
   final VoidCallback? onEnhancedReady;
+  final VoidCallback? onDispose;
 
   const ReaderEnhancedImage({
     super.key,
@@ -79,6 +148,8 @@ class ReaderEnhancedImage extends StatefulWidget {
     this.alignment = Alignment.center,
     this.width,
     this.height,
+    this.isPageMode = false,
+    this.horizontalImageScale = 1.0,
     required this.sharpness,
     this.compareOriginal = false,
     this.active = true,
@@ -86,6 +157,7 @@ class ReaderEnhancedImage extends StatefulWidget {
     this.onAiSrStatus,
     this.onSharpenApplied,
     this.onEnhancedReady,
+    this.onDispose,
   });
 
   @override
@@ -102,6 +174,10 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
   ImageProvider? _srProvider;
   int _requestToken = 0;
 
+  File? _deferredPromoteFile;
+  int _deferredPromoteToken = 0;
+  VoidCallback? _deferredPromoteCallback;
+
   bool get _srWanted =>
       !widget.compareOriginal &&
       widget.srPageSpec != null &&
@@ -115,6 +191,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     super.initState();
     widget.srQueue?.diskCache.addListener(_onDiskCacheChanged);
     widget.srQueue?.ephemeralRevision.addListener(_onDiskCacheChanged);
+    widget.srQueue?.uiInteractionActive.addListener(_onUiInteractionChanged);
     _sharpenProgram = ReaderSharpenProgram.cached;
     if (_srWanted) {
       _syncSrState(initialSync: true);
@@ -135,6 +212,20 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
         widget.srQueue?.ephemeralRevision) {
       oldWidget.srQueue?.ephemeralRevision.removeListener(_onDiskCacheChanged);
       widget.srQueue?.ephemeralRevision.addListener(_onDiskCacheChanged);
+    }
+    if (oldWidget.srQueue?.uiInteractionActive !=
+        widget.srQueue?.uiInteractionActive) {
+      oldWidget.srQueue?.uiInteractionActive.removeListener(
+        _onUiInteractionChanged,
+      );
+      widget.srQueue?.uiInteractionActive.addListener(_onUiInteractionChanged);
+    }
+
+    if (oldWidget.isPageMode != widget.isPageMode ||
+        oldWidget.horizontalImageScale != widget.horizontalImageScale ||
+        oldWidget.width != widget.width ||
+        oldWidget.height != widget.height) {
+      _srProvider = null;
     }
 
     if (_sharpenWanted &&
@@ -160,6 +251,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
 
     // 退回非 SR 模式（关闭增强或对比原图或仅 L1 锐化）
     _requestToken++;
+    _clearDeferredPromote();
     _srFile = null;
     _srProvider = null;
 
@@ -183,28 +275,45 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
   @override
   void dispose() {
     _requestToken++;
+    _clearDeferredPromote();
     widget.srQueue?.diskCache.removeListener(_onDiskCacheChanged);
     widget.srQueue?.ephemeralRevision.removeListener(_onDiskCacheChanged);
+    widget.srQueue?.uiInteractionActive.removeListener(_onUiInteractionChanged);
     _unsubscribeSharpenStream();
+    widget.onDispose?.call();
     super.dispose();
   }
 
-  /// 为落盘超分图附加屏幕安全解码上限（1440..2880 px），避免 4K~6K 裸纹理撑爆 GPU 内存。
+  void _clearDeferredPromote() {
+    _deferredPromoteFile = null;
+    _deferredPromoteToken = 0;
+    _deferredPromoteCallback = null;
+  }
+
+  void _onUiInteractionChanged() {
+    if (!mounted || !_srWanted) return;
+    if (widget.srQueue?.uiInteractionActive.value == true) return;
+    final file = _deferredPromoteFile;
+    final token = _deferredPromoteToken;
+    final callback = _deferredPromoteCallback;
+    _clearDeferredPromote();
+    if (file != null && token == _requestToken) {
+      _promoteSrFile(file, token, onPromoted: callback);
+    }
+  }
+
+  /// 为落盘超分图附加与预加载/直出完全一致的视口等比解码上限，确保 `ImageCache` 命中。
   ImageProvider _cappedSrProvider(File file) {
-    final base = FileImage(file);
     final mq = MediaQuery.maybeOf(context);
-    if (mq == null) return base;
+    if (mq == null) return FileImage(file);
     final isHorizontal = widget.width == null && widget.height != null;
-    final maxEdge =
-        ((isHorizontal ? mq.size.height : mq.size.width) *
-                mq.devicePixelRatio *
-                1.5)
-            .round()
-            .clamp(1440, 2880);
-    return ResizeImage.resizeIfNeeded(
-      isHorizontal ? null : maxEdge,
-      isHorizontal ? maxEdge : null,
-      base,
+    return buildCappedSrImageProvider(
+      file,
+      screenSize: mq.size,
+      devicePixelRatio: mq.devicePixelRatio,
+      isPageMode: widget.isPageMode,
+      isHorizontalScrollMode: isHorizontal,
+      horizontalImageScale: widget.horizontalImageScale,
     );
   }
 
@@ -215,6 +324,13 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
       onPromoted?.call();
       return;
     }
+    if (widget.srQueue?.uiInteractionActive.value == true) {
+      _deferredPromoteFile = file;
+      _deferredPromoteToken = token;
+      _deferredPromoteCallback = onPromoted;
+      return;
+    }
+    _clearDeferredPromote();
     final provider = _cappedSrProvider(file);
     unawaited(() async {
       try {
@@ -224,6 +340,12 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
         return;
       }
       if (!mounted || token != _requestToken || !_srWanted) return;
+      if (widget.srQueue?.uiInteractionActive.value == true) {
+        _deferredPromoteFile = file;
+        _deferredPromoteToken = token;
+        _deferredPromoteCallback = onPromoted;
+        return;
+      }
       setState(() {
         _srFile = file;
         _srProvider = provider;
@@ -243,6 +365,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     );
     if (hit == null && _srFile != null) {
       // 外部清理了该页缓存：退回原图并按需重新调度。
+      _clearDeferredPromote();
       setState(() {
         _srFile = null;
         _srProvider = null;

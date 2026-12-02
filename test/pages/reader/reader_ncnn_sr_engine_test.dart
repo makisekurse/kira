@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kira/pages/reader/reader_image_enhancer.dart';
 import 'package:kira/pages/reader/reader_ncnn_sr_engine.dart';
 import 'package:kira/pages/reader/reader_restore_engine.dart';
 import 'package:kira/pages/reader/reader_sr_model_manager.dart';
@@ -45,6 +47,9 @@ class _FakeSuperResBackend implements ReaderSuperResBackend {
   void notifyGenerationChanged(int generation) {
     latestGeneration = generation;
   }
+
+  @override
+  void setUiBusy(bool busy) {}
 
   @override
   Future<ReaderSuperResRawOutput> upscaleRgba({
@@ -123,110 +128,107 @@ void main() {
     },
   );
 
-  test(
-    'ReaderSuperResController caches 2x outputs, skips high-res, prefetches, and evicts LRU',
-    () async {
-      final backend = _FakeSuperResBackend();
-      final controller = ReaderSuperResController(backend: backend);
-      addTearDown(controller.dispose);
+  test('ReaderSuperResController caches 2x outputs, skips high-res, prefetches, and evicts LRU', () async {
+    final backend = _FakeSuperResBackend();
+    final controller = ReaderSuperResController(backend: backend);
+    addTearDown(controller.dispose);
 
-      final lowRes = await _solidImage(20, 16, 40, 50, 60);
-      addTearDown(lowRes.dispose);
+    final lowRes = await _solidImage(20, 16, 40, 50, 60);
+    addTearDown(lowRes.dispose);
 
-      final first = await controller.upscaleImage(
+    final first = await controller.upscaleImage(
+      sourceKey: 'sr-1',
+      sourceImage: lowRes,
+      model: testModel,
+      onlyLowRes: true,
+    );
+    expect(first.cacheHit, isFalse);
+    expect(first.image.width, 40);
+    expect(first.image.height, 32);
+    expect(first.backendName, 'Vulkan (TestGPU)');
+    expect(backend.callCount, 1);
+
+    final hit = await controller.upscaleImage(
+      sourceKey: 'sr-1',
+      sourceImage: lowRes,
+      model: testModel,
+      onlyLowRes: true,
+    );
+    expect(hit.cacheHit, isTrue);
+    expect(backend.callCount, 1);
+
+    final viewerClone = controller.peekCachedForViewer('sr-1');
+    expect(viewerClone, isNotNull);
+    expect(viewerClone!.width, 40);
+    viewerClone.dispose();
+
+    // Prefetch next page warms cache without disturbing existing entry.
+    await controller.prefetchImage(
+      sourceKey: 'sr-2',
+      sourceImage: lowRes,
+      model: testModel,
+      onlyLowRes: true,
+    );
+    expect(backend.callCount, 2);
+    final prefetched = controller.peekCached(
+      sourceKey: 'sr-2',
+      width: 20,
+      height: 16,
+      modelId: testModel.spec.id,
+    );
+    expect(prefetched, isNotNull);
+    prefetched!.image.dispose();
+
+    // High-res image skipped when onlyLowRes is enabled.
+    final hiRes = await _solidImage(1200, 1400, 10, 20, 30);
+    addTearDown(hiRes.dispose);
+    await expectLater(
+      controller.upscaleImage(
+        sourceKey: 'sr-hi',
+        sourceImage: hiRes,
+        model: testModel,
+        onlyLowRes: true,
+      ),
+      throwsA(
+        isA<ReaderRestoreUnavailableException>().having(
+          (e) => e.message,
+          'message',
+          'skipped_high_res',
+        ),
+      ),
+    );
+
+    // LRU evicts beyond 3 entries.
+    final o3 = await controller.upscaleImage(
+      sourceKey: 'sr-3',
+      sourceImage: lowRes,
+      model: testModel,
+      onlyLowRes: false,
+    );
+    final o4 = await controller.upscaleImage(
+      sourceKey: 'sr-4',
+      sourceImage: lowRes,
+      model: testModel,
+      onlyLowRes: false,
+    );
+    expect(
+      controller.peekCached(
         sourceKey: 'sr-1',
-        sourceImage: lowRes,
-        model: testModel,
-        onlyLowRes: true,
-      );
-      expect(first.cacheHit, isFalse);
-      expect(first.image.width, 40);
-      expect(first.image.height, 32);
-      expect(first.backendName, 'Vulkan (TestGPU)');
-      expect(backend.callCount, 1);
-
-      final hit = await controller.upscaleImage(
-        sourceKey: 'sr-1',
-        sourceImage: lowRes,
-        model: testModel,
-        onlyLowRes: true,
-      );
-      expect(hit.cacheHit, isTrue);
-      expect(backend.callCount, 1);
-
-      final viewerClone = controller.peekCachedForViewer('sr-1');
-      expect(viewerClone, isNotNull);
-      expect(viewerClone!.width, 40);
-      viewerClone.dispose();
-
-      // Prefetch next page warms cache without disturbing existing entry.
-      await controller.prefetchImage(
-        sourceKey: 'sr-2',
-        sourceImage: lowRes,
-        model: testModel,
-        onlyLowRes: true,
-      );
-      expect(backend.callCount, 2);
-      final prefetched = controller.peekCached(
-        sourceKey: 'sr-2',
         width: 20,
         height: 16,
         modelId: testModel.spec.id,
-      );
-      expect(prefetched, isNotNull);
-      prefetched!.image.dispose();
+      ),
+      isNull,
+    );
 
-      // High-res image skipped when onlyLowRes is enabled.
-      final hiRes = await _solidImage(1200, 1400, 10, 20, 30);
-      addTearDown(hiRes.dispose);
-      await expectLater(
-        controller.upscaleImage(
-          sourceKey: 'sr-hi',
-          sourceImage: hiRes,
-          model: testModel,
-          onlyLowRes: true,
-        ),
-        throwsA(
-          isA<ReaderRestoreUnavailableException>().having(
-            (e) => e.message,
-            'message',
-            'skipped_high_res',
-          ),
-        ),
-      );
+    first.image.dispose();
+    hit.image.dispose();
+    o3.image.dispose();
+    o4.image.dispose();
 
-      // LRU evicts beyond 3 entries.
-      final o3 = await controller.upscaleImage(
-        sourceKey: 'sr-3',
-        sourceImage: lowRes,
-        model: testModel,
-        onlyLowRes: false,
-      );
-      final o4 = await controller.upscaleImage(
-        sourceKey: 'sr-4',
-        sourceImage: lowRes,
-        model: testModel,
-        onlyLowRes: false,
-      );
-      expect(
-        controller.peekCached(
-          sourceKey: 'sr-1',
-          width: 20,
-          height: 16,
-          modelId: testModel.spec.id,
-        ),
-        isNull,
-      );
-
-      first.image.dispose();
-      hit.image.dispose();
-      o3.image.dispose();
-      o4.image.dispose();
-
-      await controller.releaseResources();
-      expect(backend.releaseCount, 1);
-    },
-  );
+    await controller.releaseResources();
+    expect(backend.releaseCount, 1);
+  });
 
   test(
     'ReaderSuperResController cancels stale in-flight upscale requests',
@@ -254,4 +256,37 @@ void main() {
       );
     },
   );
+
+  test('computeSrDecodeBounds caps both axes in page mode and preserves scroll axis', () {
+    // 8 Elite 平板横屏（2880x1800 物理像素）：翻页模式双轴 1.25× 封顶，避免竖漫解码到 47 MiB
+    final tabletPage = computeSrDecodeBounds(
+      screenSize: const Size(1152, 720),
+      devicePixelRatio: 2.5,
+      isPageMode: true,
+      isHorizontalScrollMode: false,
+    );
+    expect(tabletPage.policy, ResizeImagePolicy.fit);
+    expect(tabletPage.width, 2600);
+    expect(tabletPage.height, 2250);
+
+    // 8 Gen 3 竖屏手机（1220x2712 物理像素）
+    final phonePage = computeSrDecodeBounds(
+      screenSize: const Size(406.67, 904),
+      devicePixelRatio: 3.0,
+      isPageMode: true,
+      isHorizontalScrollMode: false,
+    );
+    expect(phonePage.width, 1525);
+    expect(phonePage.height, 2600);
+
+    // 竖向滚动模式不限高度，保护长条漫清晰度
+    final verticalScroll = computeSrDecodeBounds(
+      screenSize: const Size(406.67, 904),
+      devicePixelRatio: 3.0,
+      isPageMode: false,
+      isHorizontalScrollMode: false,
+    );
+    expect(verticalScroll.width, 1525);
+    expect(verticalScroll.height, isNull);
+  });
 }

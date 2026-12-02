@@ -52,6 +52,12 @@ KIRA_NCNN_EXPORT int32_t kira_ncnn_last_tile_size(
 KIRA_NCNN_EXPORT int32_t kira_ncnn_bump_generation(void);
 KIRA_NCNN_EXPORT int32_t kira_ncnn_current_generation(void);
 
+// Process-wide UI interaction yield gate: while non-zero (e.g. during 120Hz
+// page turns or manual scrolling), tiled inference pauses cleanly at tile
+// boundaries without cancelling progress so Flutter Impeller owns the GPU.
+KIRA_NCNN_EXPORT void kira_ncnn_set_ui_busy(int32_t busy);
+KIRA_NCNN_EXPORT int32_t kira_ncnn_is_ui_busy(void);
+
 // Releases pooled temporary GPU staging/blob allocations while keeping the
 // loaded model and Vulkan pipelines warm.
 KIRA_NCNN_EXPORT void kira_ncnn_trim_memory(KiraNcnnEngine* engine);
