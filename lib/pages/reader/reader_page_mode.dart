@@ -124,12 +124,20 @@ extension _ReaderPageMode on _ReaderPageState {
     });
   }
 
-  void _prevPage() {
+  void _prevPage({
+    bool forceInstant = false,
+    bool suppressBoundaryToast = false,
+  }) {
     if (_detail == null) return;
     if (_pageItems.isEmpty && _chain.isNotEmpty) {
       _rebuildSpreads();
     }
-    final curItem = _currentPageItemIndex;
+    final curItem = _pageItems.isEmpty
+        ? 0
+        : (_programmaticTargetPageItem ?? _currentPageItemIndex).clamp(
+            0,
+            _pageItems.length - 1,
+          );
     if (curItem > 0) {
       final targetIdx = curItem - 1;
       final target = _pageItems[targetIdx];
@@ -139,15 +147,21 @@ extension _ReaderPageMode on _ReaderPageState {
           _syncActiveChapterFromGlobal(ci);
           _activeChapterEndUuid = null;
           _currentPage = li + 1;
-          _jumpPageControllerTo(targetIdx);
-          _setState(() {});
-          _saveReadingHistory();
+          final beforeSeq = _onPageChangedSeq;
+          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
+          if (_onPageChangedSeq == beforeSeq) {
+            _setState(() {});
+            _saveReadingHistory();
+          }
         case ReaderChapterEndPageItem(:final chapterIndex, :final chapterUuid):
           _syncActiveChapterFromGlobal(chapterIndex);
           _activeChapterEndUuid = chapterUuid;
           _currentPage = _chain[chapterIndex].contents.length;
-          _jumpPageControllerTo(targetIdx);
-          _setState(() {});
+          final beforeSeq = _onPageChangedSeq;
+          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
+          if (_onPageChangedSeq == beforeSeq) {
+            _setState(() {});
+          }
         case ReaderCatalogExitPageItem():
           break;
       }
@@ -161,10 +175,12 @@ extension _ReaderPageMode on _ReaderPageState {
       // 链首之前还有上一话：拼接上一话后跳到其章末过渡页（与滑动回翻 1 页一致）。
       final prevUuid = _detail!.prev!;
       if (_loadingPrevChainChapter) {
-        showToast(
-          context,
-          AppLocalizations.of(context)!.readerLoadingPrevChapter,
-        );
+        if (!suppressBoundaryToast) {
+          showToast(
+            context,
+            AppLocalizations.of(context)!.readerLoadingPrevChapter,
+          );
+        }
         return;
       }
       unawaited(
@@ -191,38 +207,67 @@ extension _ReaderPageMode on _ReaderPageState {
           if (_isPageMode) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-              _jumpPageControllerTo(targetIdx);
+              _jumpPageControllerTo(
+                targetIdx,
+                forceInstant: _volumeKeyRapidTurning,
+              );
             });
           }
           _setState(() {});
           _saveReadingHistory();
         }),
       );
-    } else {
+    } else if (!suppressBoundaryToast) {
       showToast(context, AppLocalizations.of(context)!.readerNoPreviousChapter);
     }
   }
 
   /// 翻页模式辅助：按设置跳转到目标翻页条目下标（无动画/带动画），无 client 时静默跳过。
-  void _jumpPageControllerTo(int pageItemIndex) {
+  ///
+  /// 长按连发或前一段翻页动画仍在途时自动改用 [PageController.jumpToPage]，
+  /// 避免反复取消并从零速重启 `animateToPage` 造成明显卡顿与跳页错位。
+  void _jumpPageControllerTo(int pageItemIndex, {bool forceInstant = false}) {
     if (!_isPageMode || !_pageController.hasClients) return;
-    if (_user.readerInstantPageTurn) {
+    final alreadyScrolling =
+        _programmaticTargetPageItem != null ||
+        _pageController.position.isScrollingNotifier.value;
+    if (forceInstant || _user.readerInstantPageTurn || alreadyScrolling) {
+      _programmaticTargetPageItem = null;
+      _programmaticTurnSerial++;
       _pageController.jumpToPage(pageItemIndex);
     } else {
-      _pageController.animateToPage(
-        pageItemIndex,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
+      _programmaticTargetPageItem = pageItemIndex;
+      final serial = ++_programmaticTurnSerial;
+      unawaited(
+        _pageController
+            .animateToPage(
+              pageItemIndex,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+            )
+            .whenComplete(() {
+              if (_programmaticTurnSerial == serial) {
+                _programmaticTargetPageItem = null;
+              }
+            }),
       );
     }
   }
 
-  void _nextPage() {
+  void _nextPage({
+    bool forceInstant = false,
+    bool suppressBoundaryToast = false,
+  }) {
     if (_detail == null) return;
     if (_pageItems.isEmpty && _chain.isNotEmpty) {
       _rebuildSpreads();
     }
-    final curItem = _currentPageItemIndex;
+    final curItem = _pageItems.isEmpty
+        ? 0
+        : (_programmaticTargetPageItem ?? _currentPageItemIndex).clamp(
+            0,
+            _pageItems.length - 1,
+          );
     if (curItem + 1 < _pageItems.length) {
       final targetIdx = curItem + 1;
       final target = _pageItems[targetIdx];
@@ -232,22 +277,28 @@ extension _ReaderPageMode on _ReaderPageState {
           _syncActiveChapterFromGlobal(ci);
           _activeChapterEndUuid = null;
           _currentPage = li + 1;
-          _jumpPageControllerTo(targetIdx);
-          _setState(() {});
-          _saveReadingHistory();
+          final beforeSeq = _onPageChangedSeq;
+          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
+          if (_onPageChangedSeq == beforeSeq) {
+            _setState(() {});
+            _saveReadingHistory();
+          }
         case ReaderChapterEndPageItem(:final chapterIndex, :final chapterUuid):
           _syncActiveChapterFromGlobal(chapterIndex);
           _activeChapterEndUuid = chapterUuid;
           _currentPage = _chain[chapterIndex].contents.length;
-          _jumpPageControllerTo(targetIdx);
-          _setState(() {});
+          final beforeSeq = _onPageChangedSeq;
+          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
+          if (_onPageChangedSeq == beforeSeq) {
+            _setState(() {});
+          }
           if (chapterIndex == _chain.length - 1 &&
               _chain.last.next != null &&
               !_loadingNextChainChapter) {
             _appendNextChapterToChain();
           }
         case ReaderCatalogExitPageItem():
-          _jumpPageControllerTo(targetIdx);
+          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
       }
       return;
     }
@@ -267,7 +318,10 @@ extension _ReaderPageMode on _ReaderPageState {
           if (_isPageMode) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted) return;
-              _jumpPageControllerTo(targetItem);
+              _jumpPageControllerTo(
+                targetItem,
+                forceInstant: _volumeKeyRapidTurning,
+              );
             });
           }
           _setState(() {});
@@ -276,10 +330,12 @@ extension _ReaderPageMode on _ReaderPageState {
         return;
       }
       if (_loadingNextChainChapter) {
-        showToast(
-          context,
-          AppLocalizations.of(context)!.readerLoadingNextChapter,
-        );
+        if (!suppressBoundaryToast) {
+          showToast(
+            context,
+            AppLocalizations.of(context)!.readerLoadingNextChapter,
+          );
+        }
         return;
       }
     }
@@ -366,6 +422,7 @@ extension _ReaderPageMode on _ReaderPageState {
   Widget _buildSpreadLeafRow(
     ReaderSpread spread, {
     required bool isActiveSpread,
+    required bool enhanceActive,
     required bool isRtl,
   }) {
     final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
@@ -396,7 +453,7 @@ extension _ReaderPageMode on _ReaderPageState {
                       leafCount: visualGlobals.length,
                       visualIndex: vi,
                     ),
-                    enhanceActive: isActiveSpread,
+                    enhanceActive: enhanceActive,
                   );
                 },
               ),
@@ -460,6 +517,36 @@ extension _ReaderPageMode on _ReaderPageState {
             active: isActiveSpread && !_pageImageZoomed && !_qualityPanelOpen,
           );
     return RepaintBoundary(child: leaf);
+  }
+
+  /// 进入长按音量键极速翻页期：全程维持 GPU 交互让路与预加载推迟，
+  /// 防止 `jumpToPage` 同步派发的 `ScrollEndNotification` 在每页都立刻唤醒预解码与 AI 超分。
+  void _beginVolumeKeyRapidTurn() {
+    _volumeKeyRapidTurning = true;
+    _beginPageTurnInteraction();
+    _scheduleVolumeRapidEndTimer();
+  }
+
+  void _scheduleVolumeRapidEndTimer() {
+    _volumeRapidEndTimer?.cancel();
+    _volumeRapidEndTimer = Timer(
+      _ReaderPageState._volumeRapidEndDelay,
+      _endVolumeKeyRapidTurn,
+    );
+  }
+
+  /// 松开音量键（或连发超时停稳）后解除极速翻页态：恢复 GPU 让路、补跑停稳页预加载，
+  /// 并刷新一次使最终停留页恢复 `enhanceActive` 触发画质增强。
+  void _endVolumeKeyRapidTurn() {
+    _volumeRapidEndTimer?.cancel();
+    _volumeRapidEndTimer = null;
+    _volumeRepeatFramePending = false;
+    if (!_volumeKeyRapidTurning) return;
+    _volumeKeyRapidTurning = false;
+    _endPageTurnInteraction();
+    if (mounted) {
+      _setState(() {});
+    }
   }
 
   /// 进入翻页交互期（手指触屏或 PageView 滚动动画开始）：
@@ -529,7 +616,9 @@ extension _ReaderPageMode on _ReaderPageState {
         if (n is ScrollStartNotification && n.depth == 0) {
           _beginPageTurnInteraction();
         } else if (n is ScrollEndNotification && n.depth == 0) {
-          _endPageTurnInteraction();
+          if (!_volumeKeyRapidTurning) {
+            _endPageTurnInteraction();
+          }
         }
         if (n is OverscrollNotification && n.overscroll < 0) {
           _maybePrependPrevForPageMode();
@@ -565,6 +654,13 @@ extension _ReaderPageMode on _ReaderPageState {
           itemCount: itemCount,
           onPageChanged: (itemIndex) {
             if (itemIndex < 0 || itemIndex >= _pageItems.length) return;
+            // 程序化翻页动画途经中间页时，不回写 _currentPage，防止与连续按键目标互相拉扯。
+            final pendingTarget = _programmaticTargetPageItem;
+            if (pendingTarget != null) {
+              if (itemIndex != pendingTarget) return;
+              _programmaticTargetPageItem = null;
+            }
+            _onPageChangedSeq++;
             final item = _pageItems[itemIndex];
             switch (item) {
               case ReaderCatalogExitPageItem():
@@ -692,10 +788,12 @@ extension _ReaderPageMode on _ReaderPageState {
                 );
               case ReaderSpreadPageItem(:final spreadIndex, :final spread):
                 final isActiveSpread = spreadIndex == activeSpreadIndex;
+                final allowEnhance = isActiveSpread && !_volumeKeyRapidTurning;
                 if (spread.isPaired) {
                   return _buildSpreadLeafRow(
                     spread,
                     isActiveSpread: isActiveSpread,
+                    enhanceActive: allowEnhance,
                     isRtl: isRtl,
                   );
                 }
@@ -708,7 +806,7 @@ extension _ReaderPageMode on _ReaderPageState {
                       li,
                       retryKey: g,
                       zoomActive: isActiveSpread,
-                      enhanceActive: isActiveSpread,
+                      enhanceActive: allowEnhance,
                       zoomController: isActiveSpread
                           ? _activePageZoomController
                           : null,
@@ -723,6 +821,8 @@ extension _ReaderPageMode on _ReaderPageState {
     return Listener(
       onPointerDown: (_) {
         _flingBrakeGuard.onPointerDown(DateTime.now());
+        _programmaticTargetPageItem = null;
+        _programmaticTurnSerial++;
         // 手指触屏即刻拉起 GPU 交互让路，让唯一在途 Tile 在滑过 18px touch-slop 前完成。
         _beginPageTurnInteraction();
       },
@@ -731,7 +831,7 @@ extension _ReaderPageMode on _ReaderPageState {
         _pageSettleTimer?.cancel();
         _pageSettleTimer = Timer(const Duration(milliseconds: 90), () {
           _pageSettleTimer = null;
-          if (!mounted) return;
+          if (!mounted || _volumeKeyRapidTurning) return;
           final isScrolling =
               _pageController.hasClients &&
               _pageController.position.isScrollingNotifier.value;
@@ -741,6 +841,7 @@ extension _ReaderPageMode on _ReaderPageState {
         });
       },
       onPointerCancel: (_) {
+        if (_volumeKeyRapidTurning) return;
         final isScrolling =
             _pageController.hasClients &&
             _pageController.position.isScrollingNotifier.value;

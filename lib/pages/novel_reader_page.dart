@@ -97,6 +97,12 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   /// 与漫画阅读器共用同一个音量键通道；同一时刻只有一个阅读页在前台，
   /// 各自在 init/dispose 与设置变化时同步 enable/disable，避免双重拦截。
   static const _volumeChannel = MethodChannel('io.github.caolib.kira/volume');
+  static const _volumeRapidThreshold = Duration(milliseconds: 220);
+  static const _volumeRapidEndDelay = Duration(milliseconds: 260);
+  bool _volumeKeyRapidTurning = false;
+  bool _volumeRepeatFramePending = false;
+  Timer? _volumeRapidEndTimer;
+  DateTime? _lastVolumeKeyEventAt;
   final _systemUi = ReaderSystemUi();
   late final NovelRepository _repository;
   late NovelReaderSource _source;
@@ -283,17 +289,64 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
 
   // ── 音量键翻页（仅翻页模式且开关开启时拦截）──
 
+  void _scheduleVolumeRapidEndTimer() {
+    _volumeRapidEndTimer?.cancel();
+    _volumeRapidEndTimer = Timer(_volumeRapidEndDelay, _endVolumeKeyRapidTurn);
+  }
+
+  void _endVolumeKeyRapidTurn() {
+    _volumeRapidEndTimer?.cancel();
+    _volumeRapidEndTimer = null;
+    _volumeRepeatFramePending = false;
+    if (!_volumeKeyRapidTurning) return;
+    _volumeKeyRapidTurning = false;
+    if (mounted) {
+      _pageViewKey.currentState?.settleRapidTurn();
+    }
+  }
+
   Future<dynamic> _handleVolumeMethod(MethodCall call) async {
+    if (call.method == 'volumeKeyUp') {
+      _endVolumeKeyRapidTurn();
+      return;
+    }
+    if (call.method != 'volumeUp' && call.method != 'volumeDown') return;
     if (!_settings.volumeKey || !_paged || _loading) return;
+    final args = call.arguments;
+    final nativeRepeat = args is Map && args['repeat'] == true;
+    final now = DateTime.now();
+    final prev = _lastVolumeKeyEventAt;
+    _lastVolumeKeyEventAt = now;
+    final rapid =
+        nativeRepeat ||
+        (prev != null && now.difference(prev) < _volumeRapidThreshold);
+    if (rapid) {
+      if (nativeRepeat && _volumeRepeatFramePending) {
+        _scheduleVolumeRapidEndTimer();
+        return;
+      }
+      _volumeKeyRapidTurning = true;
+      _scheduleVolumeRapidEndTimer();
+      if (nativeRepeat) {
+        _volumeRepeatFramePending = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _volumeRepeatFramePending = false;
+        });
+      }
+    }
     if (call.method == 'volumeUp') {
-      _pageViewKey.currentState?.prevPage();
-    } else if (call.method == 'volumeDown') {
-      _pageViewKey.currentState?.nextPage();
+      _pageViewKey.currentState?.prevPage(instant: rapid);
+    } else {
+      _pageViewKey.currentState?.nextPage(instant: rapid);
     }
   }
 
   void _updateVolumeIntercept() {
-    unawaited(_setVolumeIntercept(_paged && _settings.volumeKey));
+    final enabled = _paged && _settings.volumeKey;
+    if (!enabled) {
+      _endVolumeKeyRapidTurn();
+    }
+    unawaited(_setVolumeIntercept(enabled));
   }
 
   Future<void> _setVolumeIntercept(bool enabled) async {
@@ -1319,6 +1372,10 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
     ++_session;
     ++_request;
     _saveTimer?.cancel();
+    _volumeRapidEndTimer?.cancel();
+    _volumeRapidEndTimer = null;
+    _volumeKeyRapidTurning = false;
+    _volumeRepeatFramePending = false;
     _locationRevision.dispose();
     _highlightTimer?.cancel();
     _highlightFade?.dispose();

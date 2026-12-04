@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
@@ -34,10 +35,18 @@ class MainActivity : FlutterActivity() {
     private var pendingSafSourcePath: String? = null
     private var pendingSafResult: MethodChannel.Result? = null
     private var interceptVolume = false
+    private var activeVolumeKeyCode: Int? = null
+    private var lastVolumeRepeatAtMs = 0L
+    private var volumeRepeatInFlight = false
+    private var volumeRepeatInFlightSinceMs = 0L
 
     companion object {
         private const val TAG = "KiraMainActivity"
         private const val REQUEST_CODE_SAF_EXPORT = 9042
+        // 长按音量键连发节流间隔（约 10 页/秒）：跳过 Android 原生 ~50ms（20Hz）的高频重复，
+        // 配合单在途背压门控，防止 MethodChannel 积压造成单帧连翻卡顿与松手后冲页。
+        private const val VOLUME_REPEAT_INTERVAL_MS = 90L
+        private const val VOLUME_IN_FLIGHT_TIMEOUT_MS = 400L
         private val LAUNCHER_ALIASES = listOf(
             ".LauncherDefault",
             ".LauncherAlt1",
@@ -74,6 +83,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "disable" -> {
                     interceptVolume = false
+                    releaseActiveVolumeKey(notifyDart = false)
                     result.success(null)
                 }
                 "enableImmersive" -> {
@@ -485,18 +495,81 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun releaseActiveVolumeKey(notifyDart: Boolean) {
+        val hadActive = activeVolumeKeyCode != null
+        activeVolumeKeyCode = null
+        volumeRepeatInFlight = false
+        volumeRepeatInFlightSinceMs = 0L
+        if (notifyDart && hadActive) {
+            volumeChannel?.invokeMethod("volumeKeyUp", null)
+        }
+    }
+
+    override fun onPause() {
+        releaseActiveVolumeKey(notifyDart = interceptVolume)
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            releaseActiveVolumeKey(notifyDart = interceptVolume)
+        }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (interceptVolume) {
-            when (keyCode) {
-                KeyEvent.KEYCODE_VOLUME_UP -> {
-                    volumeChannel?.invokeMethod("volumeUp", null)
-                    return true
-                }
-                KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    volumeChannel?.invokeMethod("volumeDown", null)
-                    return true
-                }
+        if (interceptVolume &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            val method =
+                if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) "volumeUp" else "volumeDown"
+            val repeatCount = event?.repeatCount ?: 0
+            val now = SystemClock.uptimeMillis()
+            if (repeatCount == 0) {
+                activeVolumeKeyCode = keyCode
+                lastVolumeRepeatAtMs = now
+                volumeRepeatInFlight = false
+                volumeRepeatInFlightSinceMs = 0L
+                volumeChannel?.invokeMethod(
+                    method,
+                    mapOf("repeat" to false, "repeatCount" to 0),
+                )
+                return true
             }
+            if (volumeRepeatInFlight &&
+                now - volumeRepeatInFlightSinceMs < VOLUME_IN_FLIGHT_TIMEOUT_MS
+            ) {
+                return true
+            }
+            if (now - lastVolumeRepeatAtMs < VOLUME_REPEAT_INTERVAL_MS) {
+                return true
+            }
+            activeVolumeKeyCode = keyCode
+            lastVolumeRepeatAtMs = now
+            volumeRepeatInFlight = true
+            volumeRepeatInFlightSinceMs = now
+            volumeChannel?.invokeMethod(
+                method,
+                mapOf("repeat" to true, "repeatCount" to repeatCount),
+                object : MethodChannel.Result {
+                    override fun success(result: Any?) {
+                        volumeRepeatInFlight = false
+                    }
+
+                    override fun error(
+                        errorCode: String,
+                        errorMessage: String?,
+                        errorDetails: Any?,
+                    ) {
+                        volumeRepeatInFlight = false
+                    }
+
+                    override fun notImplemented() {
+                        volumeRepeatInFlight = false
+                    }
+                },
+            )
+            return true
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -505,6 +578,9 @@ class MainActivity : FlutterActivity() {
         if (interceptVolume &&
             (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
         ) {
+            if (activeVolumeKeyCode == keyCode || activeVolumeKeyCode == null) {
+                releaseActiveVolumeKey(notifyDart = true)
+            }
             return true
         }
         return super.onKeyUp(keyCode, event)

@@ -2,13 +2,46 @@ part of '../reader_page.dart';
 
 extension _ReaderChapterData on _ReaderPageState {
   Future<dynamic> _handleVolumeMethod(MethodCall call) async {
+    if (call.method == 'volumeKeyUp') {
+      _endVolumeKeyRapidTurn();
+      return;
+    }
+    if (call.method != 'volumeUp' && call.method != 'volumeDown') return;
     if (!_user.readerVolumeKey || !_isPageMode || _detail == null) return;
-    if (call.method == 'volumeUp') _prevPage();
-    if (call.method == 'volumeDown') _nextPage();
+    final args = call.arguments;
+    final nativeRepeat = args is Map && args['repeat'] == true;
+    final now = DateTime.now();
+    final prev = _lastVolumeKeyEventAt;
+    _lastVolumeKeyEventAt = now;
+    final rapid =
+        nativeRepeat ||
+        (prev != null &&
+            now.difference(prev) < _ReaderPageState._volumeRapidThreshold);
+    if (rapid) {
+      if (nativeRepeat && _volumeRepeatFramePending) {
+        _scheduleVolumeRapidEndTimer();
+        return;
+      }
+      _beginVolumeKeyRapidTurn();
+      if (nativeRepeat) {
+        _volumeRepeatFramePending = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _volumeRepeatFramePending = false;
+        });
+      }
+    }
+    if (call.method == 'volumeUp') {
+      _prevPage(forceInstant: rapid, suppressBoundaryToast: nativeRepeat);
+    } else {
+      _nextPage(forceInstant: rapid, suppressBoundaryToast: nativeRepeat);
+    }
   }
 
   void _updateVolumeIntercept() {
     final should = _isPageMode && _user.readerVolumeKey;
+    if (!should) {
+      _endVolumeKeyRapidTurn();
+    }
     _setVolumeIntercept(should);
   }
 
@@ -131,6 +164,8 @@ extension _ReaderChapterData on _ReaderPageState {
         final oldController = _pageController;
         final rawGlobal = _chainChapterStart(_chainIndex) + (startPage - 1);
         final initialItem = pageItemIndexForGlobalPage(_pageItems, rawGlobal);
+        _programmaticTargetPageItem = null;
+        _programmaticTurnSerial++;
         _pageController = PageController(initialPage: initialItem);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           oldController.dispose();

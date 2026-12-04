@@ -222,9 +222,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   void _recordFlingBrakeScroll(ScrollNotification notification) {
-    if (notification
-        case ScrollUpdateNotification(:final scrollDelta, :final dragDetails)
-        when (scrollDelta ?? 0) != 0) {
+    if (notification case ScrollUpdateNotification(
+      :final scrollDelta,
+      :final dragDetails,
+    ) when (scrollDelta ?? 0) != 0) {
       _flingBrakeGuard.recordScroll(
         isDrag: dragDetails != null,
         at: DateTime.now(),
@@ -308,8 +309,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   int? _previousImageCacheMaxBytes;
 
   // 翻页/滑动交互期节流与停稳后错峰预加载状态。
+  static const _volumeRapidThreshold = Duration(milliseconds: 220);
+  static const _volumeRapidEndDelay = Duration(milliseconds: 260);
   int _preloadGeneration = 0;
   bool _pageTurnInteracting = false;
+  bool _volumeKeyRapidTurning = false;
+  bool _volumeRepeatFramePending = false;
+  Timer? _volumeRapidEndTimer;
+  DateTime? _lastVolumeKeyEventAt;
+  int? _programmaticTargetPageItem;
+  int _programmaticTurnSerial = 0;
+  int _onPageChangedSeq = 0;
   Timer? _pageSettleTimer;
   VoidCallback? _deferredPageSettleWork;
 
@@ -488,6 +498,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _preloadGeneration++;
     _pageSettleTimer?.cancel();
     _pageSettleTimer = null;
+    _volumeRapidEndTimer?.cancel();
+    _volumeRapidEndTimer = null;
+    _volumeKeyRapidTurning = false;
+    _volumeRepeatFramePending = false;
+    _programmaticTargetPageItem = null;
+    _programmaticTurnSerial++;
     _deferredPageSettleWork = null;
     _pageTurnInteracting = false;
     _srQueue.setUiInteractionActive(false);
@@ -600,6 +616,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _volumeRapidEndTimer?.cancel();
+      _volumeRapidEndTimer = null;
+      _volumeKeyRapidTurning = false;
+      _volumeRepeatFramePending = false;
+      _programmaticTargetPageItem = null;
+      _programmaticTurnSerial++;
       _srQueue.setUiInteractionActive(false);
       _srQueue.clearForegroundQueue();
     }

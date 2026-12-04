@@ -210,9 +210,22 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
     );
   }
 
-  void nextPage() => _turn(forward: true);
+  void nextPage({bool instant = false}) =>
+      _turn(forward: true, instant: instant);
 
-  void prevPage() => _turn(forward: false);
+  void prevPage({bool instant = false}) =>
+      _turn(forward: false, instant: instant);
+
+  /// 连续快速翻页结束（松开音量键或停稳）后补采当前停留页的阅读统计。
+  void settleRapidTurn() {
+    if (!mounted || _restoring || widget.onVisibleText == null) return;
+    if (_paintedPage == _currentPage) {
+      sampleVisibleText();
+      return;
+    }
+    _sampleTextAfterPaint();
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   @override
   void initState() {
@@ -453,25 +466,37 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
   /// 一次翻页动画（含拖动）尚未落定。
   bool get _turning => _turnTarget != null;
 
-  void _turn({required bool forward, double? originY}) {
+  void _turn({required bool forward, double? originY, bool instant = false}) {
     final paginator = _paginator;
     if (_restoring || paginator == null) return;
+    final skipAnimation = instant || widget.settings.instantPageTurn;
     final pending = _turnTarget;
+    var advancedFromPending = false;
     if (pending != null) {
       // 连点加速已确认的翻页；未确认的拖动/取消回弹不能额外提交一页。
       if (_turnWillCommit) {
-        _commitTurn(pending);
+        if (skipAnimation) {
+          // 极速连翻时直接合并在途目标，避免同一帧做两次 setState + 两次采样。
+          _resetTurn();
+          _currentPage = pending;
+          advancedFromPending = true;
+        } else {
+          _commitTurn(pending);
+        }
       } else {
         _resetTurn();
       }
     }
     final target = _currentPage + (forward ? 1 : -1);
     if (!_ensurePage(target)) {
+      if (advancedFromPending) {
+        _commitTurn(_currentPage, deferSample: instant);
+      }
       widget.onBoundary?.call(forward);
       return;
     }
-    if (widget.settings.instantPageTurn) {
-      _commitTurn(target);
+    if (skipAnimation) {
+      _commitTurn(target, deferSample: instant);
       return;
     }
     _beginTurn(target, forward: forward, originY: originY ?? _turnOriginY);
@@ -498,11 +523,11 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
     _dragTurnSerial = null;
   }
 
-  void _commitTurn(int target) {
+  void _commitTurn(int target, {bool deferSample = false}) {
     _resetTurn();
     _currentPage = target;
     setState(() {});
-    _emitPosition();
+    _emitPosition(sampleText: !deferSample);
     widget.onPageTurned?.call();
   }
 
@@ -563,12 +588,14 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
     return paginator.locationForPage(page);
   }
 
-  void _emitPosition() {
+  void _emitPosition({bool sampleText = true}) {
     final location = _locationForPage(_currentPage);
     if (location == null) return;
     _lastLocation = location;
     widget.onPosition(location);
-    _sampleTextAfterPaint();
+    if (sampleText) {
+      _sampleTextAfterPaint();
+    }
   }
 
   void _handleTap(Offset globalPosition) {
