@@ -33,17 +33,23 @@ disable-model-invocation: true
 2. 在最终 `main` 提交上创建 annotated tag：`git tag -a <tag> -m "Release <tag>"`。
 3. 推送前核实远端分支未领先、标签尚不存在、标签解引用等于当前 `HEAD`，使用 `git push --atomic origin main <tag>` 原子推送。推送失败保留真实报错，不强制推送、不盲重试。
 
-## 4. 构建与发布核验
+## 4. 触发构建与发布核验
 
-推送标签不等于成品已发布，必须跟踪验证：
+推送标签不等于成品已发布，且通过 GitHub App / 受限 OAuth 凭证推送标签时，GitHub Actions 往往不会自动触发 `push: tags` 事件（本仓库常规发版需显式 `workflow_dispatch`）。必须按以下顺序触发并跟踪验证：
 
-1. 获取触发的 workflow run ID、URL，后台运行 `gh run watch <run-id> --exit-status` 等待完成。
-2. 构建失败时直接报告失败 job 与真实报错日志，不谎称成功。
-3. 正式版构建成功后，核对：
+1. **检查自动触发并按需显式触发**：
+   - 推送后等待约 5~10 秒，按目标提交完整 SHA（`git rev-parse HEAD`）或标签名查询对应 workflow 是否已有新 run 生成。
+   - 若未检测到自动触发的 run，立即显式通过 `workflow_dispatch` 拉起构建，不再盲等或误判为“已自动发包”：
+     - 正式版：`gh workflow run release.yml --ref main -f tag_name=<tag>`
+     - Beta 预发布：`gh workflow run build-ci.yml --ref <tag>`
+   - 注意：`workflow_dispatch` 拉起的 `release.yml` 其 `headBranch` 为 `main` 而非 `<tag>`，定位 `run-id` 时应以 `headSha == <HEAD_SHA>` 为准。
+2. 获取触发的 workflow run ID、URL，后台运行 `gh run watch <run-id> --exit-status` 等待完成。
+3. 构建失败时直接报告失败 job 与真实报错日志，不谎称成功。
+4. 正式版构建成功后，核对：
    - GitHub Release 非 draft、非 prerelease，包含单一 Android `arm64-v8a` 安装包（不再发布 `armeabi-v7a` / `x86_64`）及 `release.json`；
    - Release 正文与 `docs/CHANGELOG.md` 一致；
    - `sync-ci-release` 已将对应 build number 的 `arm64-v8a` APK 与日志同步至固定 `CI` 预发布。
-4. 交付时明确汇报：**commit 短 SHA、版本号/标签、本次核心改动摘要、Release 链接与构建产物状态**。
+5. 交付时明确汇报：**commit 短 SHA、版本号/标签、本次核心改动摘要、Release 链接与构建产物状态**。
 
 ## 续发与补救
 
