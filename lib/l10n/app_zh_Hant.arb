@@ -2882,6 +2882,90 @@
         "type": "int"
       }
     }
+  },
+  "bookshelfSearchHint": "搜尋書架（書名 / 作者 / 簡繁）…",
+  "bookshelfFilterAll": "全部",
+  "bookshelfFilterUnread": "未讀",
+  "bookshelfFilterDownloaded": "已下載",
+  "bookshelfSyncingProgress": "正在同步書架（{loaded}/{total}）",
+  "@bookshelfSyncingProgress": {
+    "placeholders": {
+      "loaded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "bookshelfCheckingUpdatesProgress": "正在檢查更多收藏（{loaded}/{total}）…",
+  "@bookshelfCheckingUpdatesProgress": {
+    "placeholders": {
+      "loaded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "bookshelfSearchEmpty": "沒有符合條件的收藏漫畫",
+  "bookshelfFilterEmpty": "目前篩選下暫無漫畫",
+  "bookshelfUnreadLabel": "未讀",
+  "bookshelfReadProgress": "看到 {chapter}",
+  "@bookshelfReadProgress": {
+    "placeholders": {
+      "chapter": {
+        "type": "String"
+      }
+    }
+  },
+  "bookshelfLatestChapter": "最新 {chapter}",
+  "@bookshelfLatestChapter": {
+    "placeholders": {
+      "chapter": {
+        "type": "String"
+      }
+    }
+  },
+  "bookshelfDownloadedChaptersTag": "離線 {count} 話",
+  "@bookshelfDownloadedChaptersTag": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bookshelfViewGrid3": "標準網格（3欄）",
+  "bookshelfViewGrid4": "緊湊網格（4欄）",
+  "bookshelfViewList": "詳細列表",
+  "bookshelfSwitchViewTooltip": "切換檢視",
+  "bookshelfPinUpdatesTitle": "有更新優先置頂",
+  "bookshelfPinUpdatesDesc": "在全部書架中也把有更新的作品排在最前",
+  "bookshelfMoreActionsTooltip": "更多操作",
+  "bookshelfResyncAll": "重新同步全部書架",
+  "bookshelfMarkAllSeenTitle": "確認全部已看",
+  "bookshelfMarkAllSeenConfirm": "將把目前 {count} 部有更新的漫畫全部消除紅標，確定繼續嗎？",
+  "@bookshelfMarkAllSeenConfirm": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bookshelfMarkAllSeenConfirmSyncing": "書架仍在同步（{loaded}/{total}），目前將消除已發現的 {count} 部漫畫更新紅標，確定繼續嗎？",
+  "@bookshelfMarkAllSeenConfirmSyncing": {
+    "placeholders": {
+      "loaded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }
 

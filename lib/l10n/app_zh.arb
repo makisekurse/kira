@@ -2913,6 +2913,90 @@
         "type": "int"
       }
     }
+  },
+  "bookshelfSearchHint": "搜索书架（书名 / 作者 / 简繁）…",
+  "bookshelfFilterAll": "全部",
+  "bookshelfFilterUnread": "未读",
+  "bookshelfFilterDownloaded": "已下载",
+  "bookshelfSyncingProgress": "正在同步书架（{loaded}/{total}）",
+  "@bookshelfSyncingProgress": {
+    "placeholders": {
+      "loaded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "bookshelfCheckingUpdatesProgress": "正在检查更多收藏（{loaded}/{total}）…",
+  "@bookshelfCheckingUpdatesProgress": {
+    "placeholders": {
+      "loaded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "bookshelfSearchEmpty": "没有匹配的收藏漫画",
+  "bookshelfFilterEmpty": "当前筛选下暂无漫画",
+  "bookshelfUnreadLabel": "未读",
+  "bookshelfReadProgress": "看到 {chapter}",
+  "@bookshelfReadProgress": {
+    "placeholders": {
+      "chapter": {
+        "type": "String"
+      }
+    }
+  },
+  "bookshelfLatestChapter": "最新 {chapter}",
+  "@bookshelfLatestChapter": {
+    "placeholders": {
+      "chapter": {
+        "type": "String"
+      }
+    }
+  },
+  "bookshelfDownloadedChaptersTag": "离线 {count} 话",
+  "@bookshelfDownloadedChaptersTag": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bookshelfViewGrid3": "标准网格（3列）",
+  "bookshelfViewGrid4": "紧凑网格（4列）",
+  "bookshelfViewList": "详细列表",
+  "bookshelfSwitchViewTooltip": "切换视图",
+  "bookshelfPinUpdatesTitle": "有更新优先置顶",
+  "bookshelfPinUpdatesDesc": "在全部书架中也把有更新的作品排在最前",
+  "bookshelfMoreActionsTooltip": "更多操作",
+  "bookshelfResyncAll": "重新同步全部书架",
+  "bookshelfMarkAllSeenTitle": "确认全部已看",
+  "bookshelfMarkAllSeenConfirm": "将把当前 {count} 部有更新的漫画全部消除红标，确定继续吗？",
+  "@bookshelfMarkAllSeenConfirm": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bookshelfMarkAllSeenConfirmSyncing": "书架仍在同步（{loaded}/{total}），当前将消除已发现的 {count} 部漫画更新红标，确定继续吗？",
+  "@bookshelfMarkAllSeenConfirmSyncing": {
+    "placeholders": {
+      "loaded": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }
 

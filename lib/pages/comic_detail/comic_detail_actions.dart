@@ -12,6 +12,10 @@ extension _ComicDetailActions on _ComicDetailPageState {
     });
     try {
       await _api.manga.toggleCollect(comicId, collect: newState);
+      ComicBookshelfRepository.notifyCollectionChanged(
+        widget.pathWord,
+        collected: newState,
+      );
       await _saveCache();
     } catch (e, stack) {
       unawaited(

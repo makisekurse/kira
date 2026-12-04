@@ -11,6 +11,7 @@ import '../models/chapter.dart';
 import '../models/comic.dart' as comic_model;
 import '../models/comic.dart' hide Theme;
 import '../models/sr_queue_models.dart';
+import '../repositories/bookshelf_repository.dart';
 import '../repositories/comic_detail_repository.dart';
 import '../routing/app_router.dart';
 import '../theme/app_radius.dart';

@@ -1,0 +1,306 @@
+part of '../bookshelf_page.dart';
+
+/// 书架筛选维度、本地进度解析、简繁搜索索引与后台全量同步逻辑。
+extension _BookshelfSync on _BookshelfPageState {
+  static List<BookshelfItem> mergeUniqueItems(
+    List<BookshelfItem> current,
+    List<BookshelfItem> incoming,
+  ) {
+    final seen = <String>{for (final item in current) item.comic.pathWord};
+    final result = List<BookshelfItem>.of(current);
+    for (final item in incoming) {
+      if (seen.add(item.comic.pathWord)) {
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  void _rebuildSearchIndex(List<BookshelfItem> items) {
+    final index = <String, String>{};
+    for (final item in items) {
+      final comic = item.comic;
+      final parts = <String>[
+        comic.name,
+        comic.pathWord,
+        for (final author in comic.authors) author.name,
+        for (final theme in comic.themes) theme.name,
+      ];
+      index[comic.pathWord] = ZhSearchNormalizer.normalize(parts.join(' '));
+    }
+    _searchIndex = index;
+  }
+
+  bool _hasUpdate(BookshelfItem item) =>
+      _updatedPathWords.contains(item.comic.pathWord);
+
+  String? _progressChapterName(BookshelfItem item) {
+    final local = _localLatestChapters[item.comic.pathWord]?.trim();
+    if (local != null && local.isNotEmpty) return local;
+    final remote = item.lastBrowseName?.trim();
+    if (remote != null && remote.isNotEmpty) return remote;
+    return null;
+  }
+
+  bool _isUnread(BookshelfItem item) {
+    final pathWord = item.comic.pathWord;
+    if (_localReadChapterIds[pathWord]?.isNotEmpty ?? false) return false;
+    if (_localLatestChapters[pathWord]?.trim().isNotEmpty ?? false) {
+      return false;
+    }
+    if ((item.lastBrowseId?.trim().isNotEmpty ?? false) ||
+        (item.lastBrowseName?.trim().isNotEmpty ?? false)) {
+      return false;
+    }
+    return true;
+  }
+
+  int _downloadedChapterCount(BookshelfItem item) =>
+      DownloadManager().downloadedChapterIds(item.comic.pathWord).length;
+
+  int get _updatedCount => _items.where(_hasUpdate).length;
+
+  int get _unreadCount => _items.where(_isUnread).length;
+
+  int get _downloadedCount =>
+      _items.where((item) => _downloadedChapterCount(item) > 0).length;
+
+  List<BookshelfItem> _visibleItems() {
+    Iterable<BookshelfItem> result = switch (_filter) {
+      _BookshelfFilter.all => _items,
+      _BookshelfFilter.updated => _items.where(_hasUpdate),
+      _BookshelfFilter.unread => _items.where(_isUnread),
+      _BookshelfFilter.downloaded => _items.where(
+        (item) => _downloadedChapterCount(item) > 0,
+      ),
+    };
+
+    if (_normalizedSearchQuery.isNotEmpty) {
+      result = result.where((item) {
+        final haystack =
+            _searchIndex[item.comic.pathWord] ??
+            ZhSearchNormalizer.normalize(item.comic.name);
+        return ZhSearchNormalizer.matchesNormalized(
+          haystack,
+          _normalizedSearchQuery,
+        );
+      });
+    }
+
+    final list = result.toList();
+    if (_pinUpdates && _filter != _BookshelfFilter.updated && list.length > 1) {
+      final updated = <BookshelfItem>[];
+      final normal = <BookshelfItem>[];
+      for (final item in list) {
+        if (_hasUpdate(item)) {
+          updated.add(item);
+        } else {
+          normal.add(item);
+        }
+      }
+      return [...updated, ...normal];
+    }
+    return list;
+  }
+
+  Future<
+    ({
+      Set<String> updatedPathWords,
+      Map<String, Set<String>> readChapterIds,
+      Map<String, String> latestChapterNames,
+    })
+  >
+  _resolveLocalState(Iterable<BookshelfItem> items) async {
+    Map<String, Set<String>> readChapterIds = const {};
+    Map<String, String> latestChapterNames = const {};
+    try {
+      final summary = await ReadingHistory.readBookshelfSummariesForComics(
+        items.map((item) => item.comic.pathWord),
+      );
+      readChapterIds = summary.readChapterIds;
+      latestChapterNames = summary.latestChapterNames;
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'bookshelf_page.local_read_chapters',
+        ),
+      );
+    }
+    final updated = await BookshelfUpdateStore.comics.reconcile(
+      items.map(
+        (item) => BookshelfUpdateEntry(
+          pathWord: item.comic.pathWord,
+          lastChapterId: item.comic.lastChapterId,
+          lastBrowseId: item.lastBrowseId,
+        ),
+      ),
+      localReadIds: readChapterIds,
+    );
+    return (
+      updatedPathWords: updated,
+      readChapterIds: readChapterIds,
+      latestChapterNames: latestChapterNames,
+    );
+  }
+
+  Future<void> _reloadLocalChapters() async {
+    final generation = ++_historyGeneration;
+    final state = await _resolveLocalState(_items);
+    if (!mounted || generation != _historyGeneration) return;
+    _setState(() {
+      _updatedPathWords = state.updatedPathWords;
+      _localReadChapterIds = state.readChapterIds;
+      _localLatestChapters = state.latestChapterNames;
+    });
+  }
+
+  Future<void> _markAllUpdatesSeen() async {
+    if (_items.isEmpty) return;
+    await BookshelfUpdateStore.comics.markAllSeen(
+      _items.map(
+        (item) => BookshelfUpdateEntry(
+          pathWord: item.comic.pathWord,
+          lastChapterId: item.comic.lastChapterId,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _setState(() => _updatedPathWords = const <String>{});
+  }
+
+  /// 后台串行补齐剩余收藏页并整份写入缓存，彻底消除「有更新」筛选空翻与刷新截断。
+  Future<void> _syncRemainingPages(
+    int syncGeneration, {
+    bool isManualLoadMore = false,
+  }) async {
+    if (_syncingAll || _offset >= _total || !_user.isLoggedIn) return;
+    _setState(() {
+      _syncingAll = true;
+      _loadingMore = isManualLoadMore;
+      _loadMoreError = null;
+    });
+
+    try {
+      while (mounted &&
+          syncGeneration == _syncGeneration &&
+          _user.isLoggedIn &&
+          _offset < _total) {
+        final delay = BookshelfPage.syncPageDelay;
+        if (delay > Duration.zero) {
+          await Future<void>.delayed(delay);
+        }
+        if (!mounted ||
+            syncGeneration != _syncGeneration ||
+            !_user.isLoggedIn) {
+          break;
+        }
+        final data = await _api.manga.getBookshelf(
+          offset: _offset,
+          ordering: _ordering,
+        );
+        if (!mounted || syncGeneration != _syncGeneration) return;
+
+        if (data.list.isEmpty) {
+          _setState(() {
+            _total = _items.length;
+            _offset = _items.length;
+          });
+          break;
+        }
+
+        final merged = mergeUniqueItems(_items, data.list);
+        final nextOffset = _offset + data.list.length;
+        final nextTotal = data.total < merged.length
+            ? merged.length
+            : data.total;
+        final localState = await _resolveLocalState(merged);
+        if (!mounted || syncGeneration != _syncGeneration) return;
+
+        final cacheTime = _comicCacheTime ?? DateTime.now();
+        _rebuildSearchIndex(merged);
+        _setState(() {
+          _items = merged;
+          _updatedPathWords = localState.updatedPathWords;
+          _localReadChapterIds = localState.readChapterIds;
+          _localLatestChapters = localState.latestChapterNames;
+          ++_historyGeneration;
+          _total = nextTotal;
+          _offset = nextOffset > nextTotal ? nextTotal : nextOffset;
+          _comicCacheTime = cacheTime;
+          _loadMoreError = null;
+        });
+        _notifyTotalChanged();
+        unawaited(_saveComicCache(merged, nextTotal, cacheTime, _ordering));
+      }
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'bookshelf_page.sync_remaining',
+        ),
+      );
+      if (!mounted || syncGeneration != _syncGeneration) return;
+      if (_isUnauthorized(e)) {
+        await _handleUnauthorized();
+      } else {
+        _setState(() => _loadMoreError = NetworkError.message(e));
+      }
+    } finally {
+      if (mounted && syncGeneration == _syncGeneration) {
+        _setState(() {
+          _syncingAll = false;
+          _loadingMore = false;
+        });
+      } else if (syncGeneration == _syncGeneration) {
+        _syncingAll = false;
+        _loadingMore = false;
+      }
+    }
+  }
+
+  void _onCollectionChanged() {
+    final change = ComicBookshelfRepository.collectionChanges.value;
+    if (!mounted || change == null || !_user.isLoggedIn) return;
+    if (!change.collected) {
+      final before = _items.length;
+      final remaining = _items
+          .where((item) => item.comic.pathWord != change.pathWord)
+          .toList();
+      if (remaining.length == before) return;
+      final removedCount = before - remaining.length;
+      final nextTotal = _total >= removedCount
+          ? _total - removedCount
+          : remaining.length;
+      final nextOffset = _offset >= removedCount
+          ? _offset - removedCount
+          : remaining.length;
+      final nextUpdated = Set<String>.of(_updatedPathWords)
+        ..remove(change.pathWord);
+      _rebuildSearchIndex(remaining);
+      _setState(() {
+        _items = remaining;
+        _updatedPathWords = nextUpdated;
+        _total = nextTotal;
+        _offset = nextOffset;
+      });
+      _notifyTotalChanged();
+      unawaited(
+        _saveComicCache(
+          remaining,
+          nextTotal,
+          _comicCacheTime ?? DateTime.now(),
+          _ordering,
+        ),
+      );
+      return;
+    }
+
+    final exists = _items.any((item) => item.comic.pathWord == change.pathWord);
+    if (!exists && !_refreshing) {
+      unawaited(_load(silent: true, force: true));
+    }
+  }
+}

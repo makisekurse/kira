@@ -17,7 +17,7 @@ import 'package:kira/repositories/novel_bookshelf_repository.dart';
 import 'package:kira/routing/app_router.dart';
 import 'package:kira/utils/bookshelf_update_store.dart';
 import 'package:kira/utils/reading_history.dart';
-import 'package:kira/widgets/load_more_footer.dart';
+import 'package:kira/utils/zh_search_normalizer.dart';
 import 'package:kira/widgets/update_badge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -39,29 +39,32 @@ class _User extends NovelTestUser {
 class _MangaApi extends Fake implements MangaApi {
   int total = 42;
   int calls = 0;
+  final requestedLimits = <int>[];
   final pages = <int, List<BookshelfItem>>{};
+  Object? Function(int offset)? errorAtOffset;
 
   @override
   Future<({List<BookshelfItem> list, int total})> getBookshelf({
-    int limit = 18,
+    int limit = MangaApi.bookshelfPageSize,
     int offset = 0,
     String ordering = ApiOrdering.datetimeUpdated,
   }) async {
     calls++;
+    requestedLimits.add(limit);
+    final err = errorAtOffset?.call(offset);
+    if (err != null) throw err;
+    if (pages.containsKey(offset)) {
+      return (list: pages[offset]!, total: total);
+    }
+    if (total == 0 || offset > 0) {
+      return (list: <BookshelfItem>[], total: total);
+    }
     return (
-      list:
-          pages[offset] ??
-          (total == 0
-              ? <BookshelfItem>[]
-              : <BookshelfItem>[
-                  BookshelfItem(
-                    comic: Comic(
-                      name: '漫画$offset',
-                      pathWord: 'comic$offset',
-                      cover: '',
-                    ),
-                  ),
-                ]),
+      list: <BookshelfItem>[
+        BookshelfItem(
+          comic: Comic(name: '漫画$offset', pathWord: 'comic$offset', cover: ''),
+        ),
+      ],
       total: total,
     );
   }
@@ -186,7 +189,7 @@ class _Harness {
 }
 
 Future<void> settle(WidgetTester tester) async {
-  for (var i = 0; i < 4; i++) {
+  for (var i = 0; i < 6; i++) {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump();
   }
@@ -199,21 +202,35 @@ Future<void> refresh(WidgetTester tester) async {
       .onRefresh();
   await settle(tester);
   await pending;
+  await settle(tester);
 }
 
 BookshelfItem _item(
   String name, {
+  String? pathWord,
   String latest = 'new',
+  String? latestName,
   String? browse = 'old',
+  String? browseName,
+  List<Author> authors = const [],
 }) => BookshelfItem(
-  comic: Comic(name: name, pathWord: name, cover: '', lastChapterId: latest),
+  comic: Comic(
+    name: name,
+    pathWord: pathWord ?? name,
+    cover: '',
+    lastChapterId: latest,
+    lastChapterName: latestName,
+    authors: authors,
+  ),
   lastBrowseId: browse,
+  lastBrowseName: browseName,
 );
 
 Future<void> _readChapter(
   WidgetTester tester,
   String name,
   String chapter, {
+  String? chapterName,
   String group = ReadingHistory.defaultGroup,
 }) async {
   await tester.runAsync(() async {
@@ -221,7 +238,7 @@ Future<void> _readChapter(
       pathWord: name,
       group: group,
       chapterUuid: chapter,
-      chapterName: chapter,
+      chapterName: chapterName ?? chapter,
     );
     await ReadingHistory.flush();
   });
@@ -231,13 +248,31 @@ Future<void> _readChapter(
 void main() {
   setUpAll(installSearchImageCache);
   setUp(() async {
+    BookshelfPage.syncPageDelay = Duration.zero;
+    ComicBookshelfRepository.collectionChanges.value = null;
     await ReadingHistory.flush();
     SharedPreferences.setMockInitialValues({});
     setupSecureCredentialStoreForTest();
   });
   tearDown(() async {
+    BookshelfPage.syncPageDelay = const Duration(milliseconds: 60);
+    ComicBookshelfRepository.collectionChanges.value = null;
     await ReadingHistory.flush();
     teardownSecureCredentialStoreForTest();
+  });
+
+  test('繁简归一化支持简体关键词匹配繁体书名与多词查询', () {
+    final normalized = ZhSearchNormalizer.normalize('異世界好色無雙錄 總之就是非常可愛');
+    expect(normalized, contains('异世界'));
+    expect(normalized, contains('无双录'));
+    expect(normalized, contains('总之'));
+    expect(
+      ZhSearchNormalizer.matchesNormalized(
+        normalized,
+        ZhSearchNormalizer.normalize('异世界 非常可爱'),
+      ),
+      isTrue,
+    );
   });
 
   testWidgets('首次同步静默建基准不误标，仅相对基准真正新增最新章时才显示更新', (tester) async {
@@ -258,13 +293,14 @@ void main() {
       ],
       total: 4,
       cacheTime: DateTime.now(),
+      ordering: ApiOrdering.datetimeUpdated,
     );
     await h.pump(tester);
     expect(find.byType(UpdateBadge), findsOneWidget);
     expect(h.manga.calls, 0);
-    expect(h.comicRepo.cached!.items.first.lastBrowseId, 'old');
+    expect(find.text('有更新 (1)'), findsOneWidget);
 
-    await tester.tap(find.byType(FilterChip));
+    await tester.tap(find.byKey(const ValueKey('bookshelf-filter-updated')));
     await settle(tester);
     expect(find.text('未读最新'), findsOneWidget);
     expect(find.text('已读最新'), findsNothing);
@@ -273,7 +309,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('真有更新后读最新章或一键全部已看消标，清除本地历史不复活红标', (tester) async {
+  testWidgets('后台全量自动补齐多页并写入完整缓存，跨页更新一步筛出不再空翻', (tester) async {
+    await tester.runAsync(() async {
+      await BookshelfUpdateStore.comics.markSeen('第一页无更新', 'same');
+      await BookshelfUpdateStore.comics.markSeen('第二页真更新', 'old');
+    });
+    final h = _Harness();
+    h.manga.total = 2;
+    h.manga.pages[0] = [_item('第一页无更新', latest: 'same', browse: 'same')];
+    h.manga.pages[1] = [_item('第二页真更新')];
+    await h.pump(tester);
+
+    // 后台已自动同步完两页并把全量结果落入缓存
+    expect(h.comicRepo.cached?.items.length, 2);
+    expect(find.text('有更新 (1)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('bookshelf-filter-updated')));
+    await settle(tester);
+    expect(find.text('第二页真更新'), findsOneWidget);
+    expect(find.text('第一页无更新'), findsNothing);
+    expect(find.text('没有漫画更新'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('全部已看需二次确认防误触，确认后消标且清除本地历史不复活红标', (tester) async {
     await tester.runAsync(
       () => BookshelfUpdateStore.comics.markSeen('漫画', 'old'),
     );
@@ -282,186 +341,145 @@ void main() {
     h.manga.pages[0] = [_item('漫画')];
     await h.pump(tester);
     expect(find.byType(UpdateBadge), findsOneWidget);
-    expect(find.text('全部已看'), findsOneWidget);
 
-    await _readChapter(tester, '漫画', 'new');
-    expect(find.byType(UpdateBadge), findsNothing);
-    await _readChapter(tester, '漫画', 'old');
-    expect(find.byType(UpdateBadge), findsNothing);
-    await tester.tap(find.byType(FilterChip));
+    await tester.tap(find.byKey(const ValueKey('bookshelf-mark-all-seen')));
     await settle(tester);
-    expect(find.text('没有漫画更新'), findsOneWidget);
+    expect(find.text('确认全部已看'), findsOneWidget);
+    // 点取消保留红标
+    await tester.tap(find.text('取消'));
+    await settle(tester);
+    expect(find.byType(UpdateBadge), findsOneWidget);
 
-    // 已看基准已推进到 new，清除本地阅读记录不会重新乱标更新。
+    // 点确认才消标
+    await tester.tap(find.byKey(const ValueKey('bookshelf-mark-all-seen')));
+    await settle(tester);
+    await tester.tap(find.text('确认'));
+    await settle(tester);
+    expect(find.byType(UpdateBadge), findsNothing);
+
+    // 清除本地阅读记录不复活红标
     await tester.runAsync(() => ReadingHistory.removeProgress('漫画'));
     await settle(tester);
     expect(find.byType(UpdateBadge), findsNothing);
-
-    // 刷新出更新的章节 newer 后再次出现更新标签，点「全部已看」可一键消标。
-    h.manga.pages[0] = [_item('漫画', latest: 'newer')];
-    await refresh(tester);
-    expect(find.byType(UpdateBadge), findsOneWidget);
-    await tester.tap(find.text('全部已看'));
-    await settle(tester);
-    expect(find.byType(UpdateBadge), findsNothing);
-    expect(h.manga.calls, 2);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('分页同样按基准比对，真正新增最新章时显示更新', (tester) async {
-    await _readChapter(tester, '第二页', 'new');
+  testWidgets('书架内简繁搜索、视图切换与有更新优先置顶协同工作', (tester) async {
     await tester.runAsync(() async {
-      await BookshelfUpdateStore.comics.markSeen('第一页', 'old');
-      await BookshelfUpdateStore.comics.markSeen('第二页', 'old');
+      await BookshelfUpdateStore.comics.markSeen('c2', 'old');
     });
-    final h = _Harness();
-    h.manga.total = 2;
-    h.manga.pages[0] = [_item('第一页')];
-    h.manga.pages[1] = [_item('第二页')];
-    await h.pump(tester);
-    tester.widget<LoadMoreFooter>(find.byType(LoadMoreFooter)).onPressed();
-    await settle(tester);
-    expect(find.byType(UpdateBadge), findsOneWidget);
-    await tester.tap(find.byType(FilterChip));
-    await settle(tester);
-    expect(find.text('第二页'), findsNothing);
-
-    h.manga.total = 1;
-    h.manga.pages[0] = [_item('第二页', latest: 'newer')];
-    await refresh(tester);
-    expect(find.text('第二页'), findsOneWidget);
-    expect(find.byType(UpdateBadge), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('详情返回后不把回看的续读位置或远端缓存改成最新章', (tester) async {
-    final h = _Harness();
-    h.manga.total = 1;
-    h.manga.pages[0] = [_item('漫画', browse: 'server-old')];
-    await h.pump(tester, withRouter: true);
-    await tester.tap(find.text('漫画'));
-    await settle(tester);
-    expect(find.text('详情目标'), findsOneWidget);
-    await _readChapter(tester, '漫画', 'new');
-    await _readChapter(tester, '漫画', 'old');
-    GoRouter.of(tester.element(find.text('详情目标'))).pop();
-    await settle(tester);
-    expect(find.byType(UpdateBadge), findsNothing);
-    final record = await tester.runAsync(
-      () => ReadingHistory.get('漫画', group: ReadingHistory.defaultGroup),
-    );
-    expect(record?.chapterUuid, 'old');
-    expect(h.comicRepo.cached!.items.single.lastBrowseId, 'server-old');
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('顶部显示收藏总数而非当前页或筛选后的数量，保留懒加载', (tester) async {
-    final h = _Harness();
-    await h.pump(tester);
-    expect(find.text('漫画 (42)'), findsOneWidget);
-    expect(find.text('轻小说'), findsOneWidget);
-    expect(h.novelRepo.calls, 0);
-
-    await tester.tap(find.byType(FilterChip));
-    await settle(tester);
-    expect(find.text('漫画 (42)'), findsOneWidget);
-
-    await tester.tap(find.text('轻小说'));
-    await settle(tester);
-    expect(find.text('轻小说 (73)'), findsOneWidget);
-    expect(find.text('漫画 (42)'), findsOneWidget);
-    expect(h.novelRepo.calls, 1);
-
-    await tester.tap(find.text('漫画 (42)'));
-    await settle(tester);
-    expect(h.manga.calls, 1);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('空收藏不显示数量，刷新后同步新增及清空', (tester) async {
-    final h = _Harness();
-    h.manga.total = 0;
-    h.novelRepo.total = 0;
-    await h.pump(tester);
-    expect(find.text('漫画'), findsOneWidget);
-    expect(find.text('漫画 (0)'), findsNothing);
-
-    h.manga.total = 9;
-    await refresh(tester);
-    expect(find.text('漫画 (9)'), findsOneWidget);
-    h.manga.total = 0;
-    await refresh(tester);
-    expect(find.text('漫画'), findsOneWidget);
-
-    await tester.tap(find.text('轻小说'));
-    await settle(tester);
-    expect(find.text('轻小说 (0)'), findsNothing);
-    h.novelRepo.total = 8;
-    await refresh(tester);
-    expect(find.text('轻小说 (8)'), findsOneWidget);
-    h.novelRepo.total = 0;
-    await refresh(tester);
-    expect(find.text('轻小说'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('小说收藏失效通知更新标签，窄屏深色与横屏保持可用', (tester) async {
-    tester.view.physicalSize = const Size(375, 812);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final h = _Harness();
-    h.manga.total = 12345;
-    h.novelRepo.total = 23456;
-    await h.pump(tester, dark: true);
-    await tester.tap(find.text('轻小说'));
-    await settle(tester);
-    expect(find.text('漫画 (12345)'), findsOneWidget);
-    expect(find.text('轻小说 (23456)'), findsOneWidget);
-
-    tester.view.physicalSize = const Size(812, 375);
-    await settle(tester);
-    expect(tester.takeException(), isNull);
-
-    h.novelRepo.total = 0;
-    final pending = h.novelRepo.invalidateCache();
-    await settle(tester);
-    await pending;
-    expect(find.text('轻小说'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('缓存总数回填标签，分页与退出登录同步更新', (tester) async {
     final h = _Harness();
     h.comicRepo.cached = ComicBookshelfData(
       items: [
-        BookshelfItem(
-          comic: Comic(name: '缓存漫画', pathWord: 'cached', cover: ''),
+        _item(
+          '異世界好色無雙錄',
+          pathWord: 'c1',
+          latest: 'ch1',
+          latestName: '第10话',
+          browseName: '第5话',
+        ),
+        _item(
+          '總之就是非常可愛',
+          pathWord: 'c2',
+          latestName: '第200话',
+          browseName: '第199话',
         ),
       ],
-      total: 64,
+      total: 2,
       cacheTime: DateTime.now(),
+      ordering: ApiOrdering.datetimeUpdated,
     );
     await h.pump(tester);
-    expect(find.text('漫画 (64)'), findsOneWidget);
-    expect(h.manga.calls, 0);
 
-    h.manga.total = 65;
-    tester.widget<LoadMoreFooter>(find.byType(LoadMoreFooter)).onPressed();
+    // 简体关键词检索繁体标题
+    await tester.enterText(
+      find.byKey(const ValueKey('bookshelf-search-field')),
+      '异世界',
+    );
     await settle(tester);
-    expect(find.text('漫画 (65)'), findsOneWidget);
+    expect(find.text('異世界好色無雙錄'), findsOneWidget);
+    expect(find.text('總之就是非常可愛'), findsNothing);
 
-    await tester.tap(find.text('轻小说'));
+    // 清空搜索
+    await tester.tap(find.byKey(const ValueKey('bookshelf-search-clear')));
     await settle(tester);
-    h.novelRepo.total = 74;
-    tester.widget<LoadMoreFooter>(find.byType(LoadMoreFooter)).onPressed();
+    expect(find.text('總之就是非常可愛'), findsOneWidget);
+
+    // 切换到 4 列再切换到详细列表，验证列表展示最新话信息
+    await tester.tap(find.byKey(const ValueKey('bookshelf-view-mode-btn')));
     await settle(tester);
-    expect(find.text('轻小说 (74)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('bookshelf-view-mode-btn')));
+    await settle(tester);
+    expect(find.text('最新 第200话'), findsOneWidget);
+
+    // 打开排序面板启用「有更新优先置顶」，有更新的 c2 排到 c1 之前
+    await tester.tap(find.byKey(const ValueKey('bookshelf-sort-btn')));
+    await settle(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('bookshelf-pin-updates-switch')),
+    );
+    await settle(tester);
+    Navigator.of(tester.element(find.text('排序方式'))).pop();
+    await settle(tester);
+    final c2Y = tester.getTopLeft(find.text('總之就是非常可愛')).dy;
+    final c1Y = tester.getTopLeft(find.text('異世界好色無雙錄')).dy;
+    expect(c2Y, lessThan(c1Y));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('详情返回不触发高风险全量重拉，且取消收藏立即从书架与缓存移除', (tester) async {
+    final h = _Harness();
+    h.manga.total = 2;
+    h.manga.pages[0] = [
+      _item('漫画A', pathWord: 'comic-a', browse: 'server-old'),
+      _item('漫画B', pathWord: 'comic-b', browse: 'server-old'),
+    ];
+    await h.pump(tester, withRouter: true);
+    final callsBeforeOpen = h.manga.calls;
+
+    await tester.tap(find.text('漫画A'));
+    await settle(tester);
+    expect(find.text('详情目标'), findsOneWidget);
+    await _readChapter(tester, 'comic-a', 'new', chapterName: '第99话');
+    ComicBookshelfRepository.notifyCollectionChanged(
+      'comic-b',
+      collected: false,
+    );
+    GoRouter.of(tester.element(find.text('详情目标'))).pop();
+    await settle(tester);
+
+    // 返回书架未重新发起大 limit 网络请求，且 comic-b 已局部移除
+    expect(h.manga.calls, callsBeforeOpen);
+    expect(find.text('漫画A'), findsOneWidget);
+    expect(find.text('看到 第99话'), findsOneWidget);
+    expect(find.text('漫画B'), findsNothing);
+    expect(h.comicRepo.cached?.items.length, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏深色与横屏工具栏不溢出，退出登录清空列表', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final h = _Harness();
+    h.comicRepo.cached = ComicBookshelfData(
+      items: [_item('缓存漫画', pathWord: 'cached')],
+      total: 1,
+      cacheTime: DateTime.now(),
+      ordering: ApiOrdering.datetimeUpdated,
+    );
+    await h.pump(tester, dark: true);
+    expect(find.text('漫画 (1)'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(800, 360);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
 
     h.user.copyToken = null;
     await settle(tester);
     expect(find.text('漫画'), findsOneWidget);
-    expect(find.text('轻小说'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

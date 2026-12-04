@@ -8470,6 +8470,144 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'加载更多评论（已显示 {shown}/{total}）'**
   String readerInlineCommentsExpandMore(int shown, int total);
+
+  /// No description provided for @bookshelfSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索书架（书名 / 作者 / 简繁）…'**
+  String get bookshelfSearchHint;
+
+  /// No description provided for @bookshelfFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get bookshelfFilterAll;
+
+  /// No description provided for @bookshelfFilterUnread.
+  ///
+  /// In zh, this message translates to:
+  /// **'未读'**
+  String get bookshelfFilterUnread;
+
+  /// No description provided for @bookshelfFilterDownloaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已下载'**
+  String get bookshelfFilterDownloaded;
+
+  /// No description provided for @bookshelfSyncingProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在同步书架（{loaded}/{total}）'**
+  String bookshelfSyncingProgress(int loaded, int total);
+
+  /// No description provided for @bookshelfCheckingUpdatesProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查更多收藏（{loaded}/{total}）…'**
+  String bookshelfCheckingUpdatesProgress(int loaded, int total);
+
+  /// No description provided for @bookshelfSearchEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配的收藏漫画'**
+  String get bookshelfSearchEmpty;
+
+  /// No description provided for @bookshelfFilterEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前筛选下暂无漫画'**
+  String get bookshelfFilterEmpty;
+
+  /// No description provided for @bookshelfUnreadLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'未读'**
+  String get bookshelfUnreadLabel;
+
+  /// No description provided for @bookshelfReadProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'看到 {chapter}'**
+  String bookshelfReadProgress(String chapter);
+
+  /// No description provided for @bookshelfLatestChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'最新 {chapter}'**
+  String bookshelfLatestChapter(String chapter);
+
+  /// No description provided for @bookshelfDownloadedChaptersTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线 {count} 话'**
+  String bookshelfDownloadedChaptersTag(int count);
+
+  /// No description provided for @bookshelfViewGrid3.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准网格（3列）'**
+  String get bookshelfViewGrid3;
+
+  /// No description provided for @bookshelfViewGrid4.
+  ///
+  /// In zh, this message translates to:
+  /// **'紧凑网格（4列）'**
+  String get bookshelfViewGrid4;
+
+  /// No description provided for @bookshelfViewList.
+  ///
+  /// In zh, this message translates to:
+  /// **'详细列表'**
+  String get bookshelfViewList;
+
+  /// No description provided for @bookshelfSwitchViewTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换视图'**
+  String get bookshelfSwitchViewTooltip;
+
+  /// No description provided for @bookshelfPinUpdatesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'有更新优先置顶'**
+  String get bookshelfPinUpdatesTitle;
+
+  /// No description provided for @bookshelfPinUpdatesDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'在全部书架中也把有更新的作品排在最前'**
+  String get bookshelfPinUpdatesDesc;
+
+  /// No description provided for @bookshelfMoreActionsTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多操作'**
+  String get bookshelfMoreActionsTooltip;
+
+  /// No description provided for @bookshelfResyncAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新同步全部书架'**
+  String get bookshelfResyncAll;
+
+  /// No description provided for @bookshelfMarkAllSeenTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认全部已看'**
+  String get bookshelfMarkAllSeenTitle;
+
+  /// No description provided for @bookshelfMarkAllSeenConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'将把当前 {count} 部有更新的漫画全部消除红标，确定继续吗？'**
+  String bookshelfMarkAllSeenConfirm(int count);
+
+  /// No description provided for @bookshelfMarkAllSeenConfirmSyncing.
+  ///
+  /// In zh, this message translates to:
+  /// **'书架仍在同步（{loaded}/{total}），当前将消除已发现的 {count} 部漫画更新红标，确定继续吗？'**
+  String bookshelfMarkAllSeenConfirmSyncing(int loaded, int total, int count);
 }
 
 class _AppLocalizationsDelegate

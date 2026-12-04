@@ -239,11 +239,21 @@ class ReadingHistory {
   /// 批量查询作品全部分组的累计已读章节，不改变最近续读位置。
   static Future<Map<String, Set<String>>> readChapterUuidsForComics(
     Iterable<String> pathWords,
-  ) async {
+  ) async => (await readBookshelfSummariesForComics(pathWords)).readChapterIds;
+
+  /// 单次遍历 prefs，同时返回每部漫画的累计已读章节 ID 集合与最近阅读的章节名。
+  static Future<
+    ({
+      Map<String, Set<String>> readChapterIds,
+      Map<String, String> latestChapterNames,
+    })
+  >
+  readBookshelfSummariesForComics(Iterable<String> pathWords) async {
     final wanted = pathWords.toSet();
     await flush();
     return _enqueue((prefs) {
       final chapters = <String, Set<String>>{};
+      final latestRecords = <String, ReadingRecord>{};
       for (final key in prefs.getKeys()) {
         if (!key.startsWith(_prefix)) continue;
         final pathWord = _pathWordOf(key);
@@ -253,8 +263,18 @@ class ReadingHistory {
         chapters
             .putIfAbsent(pathWord, () => <String>{})
             .addAll(record.readChapterUuids);
+        if (record.chapterName.trim().isNotEmpty) {
+          final current = latestRecords[pathWord];
+          if (current == null || _isRecordNewer(record, current)) {
+            latestRecords[pathWord] = record;
+          }
+        }
       }
-      return chapters;
+      final latestChapterNames = <String, String>{
+        for (final entry in latestRecords.entries)
+          entry.key: entry.value.chapterName.trim(),
+      };
+      return (readChapterIds: chapters, latestChapterNames: latestChapterNames);
     });
   }
 

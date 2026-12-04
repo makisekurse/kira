@@ -4633,6 +4633,89 @@ class AppLocalizationsZh extends AppLocalizations {
   String readerInlineCommentsExpandMore(int shown, int total) {
     return '加载更多评论（已显示 $shown/$total）';
   }
+
+  @override
+  String get bookshelfSearchHint => '搜索书架（书名 / 作者 / 简繁）…';
+
+  @override
+  String get bookshelfFilterAll => '全部';
+
+  @override
+  String get bookshelfFilterUnread => '未读';
+
+  @override
+  String get bookshelfFilterDownloaded => '已下载';
+
+  @override
+  String bookshelfSyncingProgress(int loaded, int total) {
+    return '正在同步书架（$loaded/$total）';
+  }
+
+  @override
+  String bookshelfCheckingUpdatesProgress(int loaded, int total) {
+    return '正在检查更多收藏（$loaded/$total）…';
+  }
+
+  @override
+  String get bookshelfSearchEmpty => '没有匹配的收藏漫画';
+
+  @override
+  String get bookshelfFilterEmpty => '当前筛选下暂无漫画';
+
+  @override
+  String get bookshelfUnreadLabel => '未读';
+
+  @override
+  String bookshelfReadProgress(String chapter) {
+    return '看到 $chapter';
+  }
+
+  @override
+  String bookshelfLatestChapter(String chapter) {
+    return '最新 $chapter';
+  }
+
+  @override
+  String bookshelfDownloadedChaptersTag(int count) {
+    return '离线 $count 话';
+  }
+
+  @override
+  String get bookshelfViewGrid3 => '标准网格（3列）';
+
+  @override
+  String get bookshelfViewGrid4 => '紧凑网格（4列）';
+
+  @override
+  String get bookshelfViewList => '详细列表';
+
+  @override
+  String get bookshelfSwitchViewTooltip => '切换视图';
+
+  @override
+  String get bookshelfPinUpdatesTitle => '有更新优先置顶';
+
+  @override
+  String get bookshelfPinUpdatesDesc => '在全部书架中也把有更新的作品排在最前';
+
+  @override
+  String get bookshelfMoreActionsTooltip => '更多操作';
+
+  @override
+  String get bookshelfResyncAll => '重新同步全部书架';
+
+  @override
+  String get bookshelfMarkAllSeenTitle => '确认全部已看';
+
+  @override
+  String bookshelfMarkAllSeenConfirm(int count) {
+    return '将把当前 $count 部有更新的漫画全部消除红标，确定继续吗？';
+  }
+
+  @override
+  String bookshelfMarkAllSeenConfirmSyncing(int loaded, int total, int count) {
+    return '书架仍在同步（$loaded/$total），当前将消除已发现的 $count 部漫画更新红标，确定继续吗？';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9263,5 +9346,88 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String readerInlineCommentsExpandMore(int shown, int total) {
     return '載入更多評論（已顯示 $shown/$total）';
+  }
+
+  @override
+  String get bookshelfSearchHint => '搜尋書架（書名 / 作者 / 簡繁）…';
+
+  @override
+  String get bookshelfFilterAll => '全部';
+
+  @override
+  String get bookshelfFilterUnread => '未讀';
+
+  @override
+  String get bookshelfFilterDownloaded => '已下載';
+
+  @override
+  String bookshelfSyncingProgress(int loaded, int total) {
+    return '正在同步書架（$loaded/$total）';
+  }
+
+  @override
+  String bookshelfCheckingUpdatesProgress(int loaded, int total) {
+    return '正在檢查更多收藏（$loaded/$total）…';
+  }
+
+  @override
+  String get bookshelfSearchEmpty => '沒有符合條件的收藏漫畫';
+
+  @override
+  String get bookshelfFilterEmpty => '目前篩選下暫無漫畫';
+
+  @override
+  String get bookshelfUnreadLabel => '未讀';
+
+  @override
+  String bookshelfReadProgress(String chapter) {
+    return '看到 $chapter';
+  }
+
+  @override
+  String bookshelfLatestChapter(String chapter) {
+    return '最新 $chapter';
+  }
+
+  @override
+  String bookshelfDownloadedChaptersTag(int count) {
+    return '離線 $count 話';
+  }
+
+  @override
+  String get bookshelfViewGrid3 => '標準網格（3欄）';
+
+  @override
+  String get bookshelfViewGrid4 => '緊湊網格（4欄）';
+
+  @override
+  String get bookshelfViewList => '詳細列表';
+
+  @override
+  String get bookshelfSwitchViewTooltip => '切換檢視';
+
+  @override
+  String get bookshelfPinUpdatesTitle => '有更新優先置頂';
+
+  @override
+  String get bookshelfPinUpdatesDesc => '在全部書架中也把有更新的作品排在最前';
+
+  @override
+  String get bookshelfMoreActionsTooltip => '更多操作';
+
+  @override
+  String get bookshelfResyncAll => '重新同步全部書架';
+
+  @override
+  String get bookshelfMarkAllSeenTitle => '確認全部已看';
+
+  @override
+  String bookshelfMarkAllSeenConfirm(int count) {
+    return '將把目前 $count 部有更新的漫畫全部消除紅標，確定繼續嗎？';
+  }
+
+  @override
+  String bookshelfMarkAllSeenConfirmSyncing(int loaded, int total, int count) {
+    return '書架仍在同步（$loaded/$total），目前將消除已發現的 $count 部漫畫更新紅標，確定繼續嗎？';
   }
 }
