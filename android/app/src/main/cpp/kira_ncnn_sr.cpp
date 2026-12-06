@@ -15,10 +15,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <exception>
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -866,23 +866,19 @@ KiraNcnnEngine* kira_ncnn_create(int32_t use_gpu,
                                  const char* cache_dir,
                                  char* err_buf,
                                  size_t err_cap) {
-  try {
-    auto* engine = new KiraNcnnEngine();
-    std::string err;
-    if (!engine->impl.init(use_gpu, cache_dir, err)) {
-      kira_ncnn::copyError(err, err_buf, err_cap);
-      delete engine;
-      return nullptr;
-    }
-    return engine;
-  } catch (const std::exception& e) {
-    kira_ncnn::copyError(e.what(), err_buf, err_cap);
-    return nullptr;
-  } catch (...) {
-    kira_ncnn::copyError("Unknown native exception in kira_ncnn_create",
-                         err_buf, err_cap);
+  auto* engine = new (std::nothrow) KiraNcnnEngine();
+  if (!engine) {
+    kira_ncnn::copyError("Out of memory creating ncnn engine", err_buf,
+                         err_cap);
     return nullptr;
   }
+  std::string err;
+  if (!engine->impl.init(use_gpu, cache_dir, err)) {
+    kira_ncnn::copyError(err, err_buf, err_cap);
+    delete engine;
+    return nullptr;
+  }
+  return engine;
 }
 
 void kira_ncnn_destroy(KiraNcnnEngine* engine) { delete engine; }
@@ -935,10 +931,8 @@ int32_t kira_ncnn_is_ui_busy(void) {
 }
 
 void kira_ncnn_trim_memory(KiraNcnnEngine* engine) {
-  if (!engine) return;
-  try {
+  if (engine) {
     engine->impl.trimMemory();
-  } catch (...) {
   }
 }
 
@@ -956,22 +950,13 @@ int32_t kira_ncnn_load_model(KiraNcnnEngine* engine,
     kira_ncnn::copyError("Engine is null", err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
-  try {
-    std::string err;
-    if (!engine->impl.loadModel(param_path, bin_path, input_blob, output_blob,
-                                scale, prepadding, sync_gap, err)) {
-      kira_ncnn::copyError(err, err_buf, err_cap);
-      return KIRA_NCNN_ERR;
-    }
-    return KIRA_NCNN_OK;
-  } catch (const std::exception& e) {
-    kira_ncnn::copyError(e.what(), err_buf, err_cap);
-    return KIRA_NCNN_ERR;
-  } catch (...) {
-    kira_ncnn::copyError("Unknown native exception in kira_ncnn_load_model",
-                         err_buf, err_cap);
+  std::string err;
+  if (!engine->impl.loadModel(param_path, bin_path, input_blob, output_blob,
+                              scale, prepadding, sync_gap, err)) {
+    kira_ncnn::copyError(err, err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
+  return KIRA_NCNN_OK;
 }
 
 int32_t kira_ncnn_upscale_rgba(KiraNcnnEngine* engine,
@@ -988,23 +973,14 @@ int32_t kira_ncnn_upscale_rgba(KiraNcnnEngine* engine,
     kira_ncnn::copyError("Engine is null", err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
-  try {
-    std::string err;
-    const int32_t rc = engine->impl.upscaleRgba(
-        src_rgba, width, height, dst_rgba, tile_size, cancel_gen_ptr,
-        expected_gen, err);
-    if (rc == KIRA_NCNN_ERR) {
-      kira_ncnn::copyError(err, err_buf, err_cap);
-    }
-    return rc;
-  } catch (const std::exception& e) {
-    kira_ncnn::copyError(e.what(), err_buf, err_cap);
-    return KIRA_NCNN_ERR;
-  } catch (...) {
-    kira_ncnn::copyError("Unknown native exception in kira_ncnn_upscale_rgba",
-                         err_buf, err_cap);
-    return KIRA_NCNN_ERR;
+  std::string err;
+  const int32_t rc = engine->impl.upscaleRgba(
+      src_rgba, width, height, dst_rgba, tile_size, cancel_gen_ptr,
+      expected_gen, err);
+  if (rc == KIRA_NCNN_ERR) {
+    kira_ncnn::copyError(err, err_buf, err_cap);
   }
+  return rc;
 }
 
 }  // extern "C"
