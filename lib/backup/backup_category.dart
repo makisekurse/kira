@@ -14,6 +14,7 @@ abstract final class BackupSchema {
   /// 已移除功能的遗留键，导入旧备份时静默跳过，不阻断其余分类恢复。
   static const retiredKeys = {
     'comment_auto_load_all',
+    'logo_index',
     'zhipu_api_key',
     'zhipu_base_url',
     'zhipu_api_format',
@@ -127,7 +128,6 @@ abstract final class BackupSchema {
     'image_load_timeout',
     'image_retry_count',
     'image_viewer_landscape_rotation',
-    'logo_index',
     'network_auto_test_interval_hours',
     'network_proxy_mode',
     'network_proxy_port',

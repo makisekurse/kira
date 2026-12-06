@@ -48,6 +48,4 @@ extension UserManagerThemeNavPart on UserManager {
     await prefs.setString(UserManager._keyBookshelfOrdering, ordering);
     _notifyListeners();
   }
-
-  Future<void> setLogoIndex(int index) => theme.setLogoIndex(index);
 }

@@ -477,11 +477,19 @@ class _LocalContentCard extends StatelessWidget {
                     ClipRRect(
                       borderRadius: AppRadius.lgR,
                       child: SizedBox.expand(
-                        child: coverPath != null && File(coverPath).existsSync()
+                        child: coverPath != null && coverPath.isNotEmpty
                             ? CoverBrightnessFilter(
                                 child: Image.file(
                                   File(coverPath),
                                   fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => ColoredBox(
+                                    color: cs.surfaceContainerHighest,
+                                    child: Icon(
+                                      entry.fallbackIcon,
+                                      color: cs.onSurfaceVariant,
+                                      size: 32,
+                                    ),
+                                  ),
                                 ),
                               )
                             : ColoredBox(

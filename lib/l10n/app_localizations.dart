@@ -1165,12 +1165,6 @@ abstract class AppLocalizations {
   /// **'外观'**
   String get appearanceTitle;
 
-  /// No description provided for @appearanceLogoChanged.
-  ///
-  /// In zh, this message translates to:
-  /// **'桌面图标已更换，可能需要重启应用后生效'**
-  String get appearanceLogoChanged;
-
   /// No description provided for @appearanceColorPickerHeading.
   ///
   /// In zh, this message translates to:
@@ -1242,12 +1236,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'悬浮导航栏'**
   String get appearanceFloatingNavTitle;
-
-  /// No description provided for @appearanceAppIcon.
-  ///
-  /// In zh, this message translates to:
-  /// **'应用图标'**
-  String get appearanceAppIcon;
 
   /// No description provided for @appearanceRefreshRateTitle.
   ///
@@ -2484,6 +2472,48 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'页数'**
   String get statsPagesRead;
+
+  /// No description provided for @statsReadingDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读时长'**
+  String get statsReadingDuration;
+
+  /// No description provided for @statsTodayDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'今日 {duration}'**
+  String statsTodayDuration(String duration);
+
+  /// No description provided for @statsRecordDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画与轻小说的累计阅读时长'**
+  String get statsRecordDuration;
+
+  /// No description provided for @statsDurationLessThanMinute.
+  ///
+  /// In zh, this message translates to:
+  /// **'<1 分钟'**
+  String get statsDurationLessThanMinute;
+
+  /// No description provided for @statsDurationMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{minutes} 分钟'**
+  String statsDurationMinutes(int minutes);
+
+  /// No description provided for @statsDurationHours.
+  ///
+  /// In zh, this message translates to:
+  /// **'{hours} 小时'**
+  String statsDurationHours(int hours);
+
+  /// No description provided for @statsDurationHoursMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{hours} 小时 {minutes} 分'**
+  String statsDurationHoursMinutes(int hours, int minutes);
 
   /// No description provided for @statsTopTags.
   ///

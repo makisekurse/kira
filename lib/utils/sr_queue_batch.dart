@@ -164,13 +164,13 @@ extension SrQueueManagerBatchOps on SrQueueManager {
         task.status = SrChapterTaskStatus.queued;
       }
     }
-    _notifyAndPersist();
+    _notifyAndPersist(immediate: true);
   }
 
   Future<void> resumeAll() async {
     _globalPaused = false;
     await _refreshBatteryGuard(force: true);
-    _notifyAndPersist();
+    _notifyAndPersist(immediate: true);
     _schedulePump();
   }
 
@@ -183,7 +183,7 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     if (wasRunning && _inFlightPriority == SrPriority.p2Batch) {
       _bumpGeneration();
     }
-    _notifyAndPersist();
+    _notifyAndPersist(immediate: true);
   }
 
   Future<void> resumeTask(String taskId) async {
@@ -193,7 +193,7 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     task.updatedAtMs = DateTime.now().millisecondsSinceEpoch;
     _globalPaused = false;
     await _refreshBatteryGuard(force: true);
-    _notifyAndPersist();
+    _notifyAndPersist(immediate: true);
     _schedulePump();
   }
 
@@ -207,7 +207,7 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     task.updatedAtMs = DateTime.now().millisecondsSinceEpoch;
     _globalPaused = false;
     await _refreshBatteryGuard(force: true);
-    _notifyAndPersist();
+    _notifyAndPersist(immediate: true);
     _schedulePump();
   }
 
@@ -220,14 +220,14 @@ extension SrQueueManagerBatchOps on SrQueueManager {
         _inFlightPriority == SrPriority.p2Batch) {
       _bumpGeneration();
     }
-    _notifyAndPersist();
+    _notifyAndPersist(immediate: true);
   }
 
   void clearCompleted() {
     final before = _p2Tasks.length;
     _p2Tasks.removeWhere((t) => t.status == SrChapterTaskStatus.completed);
     if (_p2Tasks.length != before) {
-      _notifyAndPersist();
+      _notifyAndPersist(immediate: true);
     }
   }
 
@@ -238,7 +238,7 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     if (_inFlightPriority == SrPriority.p2Batch) {
       _bumpGeneration();
     }
-    _notifyAndPersist();
+    _notifyAndPersist(immediate: true);
   }
 
   SrChapterTask? _findTask(String taskId) {
@@ -291,11 +291,22 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     }
 
     task.totalPages = detail.contents.length;
-    final cachedPages = await diskCache.loadChapterIndex(
-      task.comicPathWord,
-      task.chapterUuid,
-      task.profile.id,
-    );
+    final cachedPages =
+        diskCache.hasChapterIndexLoaded(
+          task.comicPathWord,
+          task.chapterUuid,
+          task.profile.id,
+        )
+        ? diskCache.cachedPageIndicesSync(
+            task.comicPathWord,
+            task.chapterUuid,
+            task.profile.id,
+          )
+        : await diskCache.loadChapterIndex(
+            task.comicPathWord,
+            task.chapterUuid,
+            task.profile.id,
+          );
 
     // 用真实磁盘集合、在途编码集合与跳过/失败记录重新校准进度，支持任意时刻精确断点续算。
     var hitCount = 0;
@@ -587,12 +598,52 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     }
   }
 
-  void _notifyAndPersist() {
+  void _notifyAndPersist({bool immediate = false}) {
     if (_disposed) return;
     _notifyChanged();
-    if (_enablePersistence) {
-      unawaited(_persistQueue());
+    if (!_enablePersistence) return;
+    if (immediate) {
+      unawaited(_flushPersistQueue());
+      return;
     }
+    _persistDebounceTimer?.cancel();
+    _persistDebounceTimer = Timer(const Duration(milliseconds: 500), () {
+      _persistDebounceTimer = null;
+      if (!_disposed && _enablePersistence) {
+        unawaited(_enqueuePersistWrite());
+      }
+    });
+  }
+
+  Future<void> _flushPersistQueue() async {
+    _persistDebounceTimer?.cancel();
+    _persistDebounceTimer = null;
+    if (!_enablePersistence) return;
+    await _enqueuePersistWrite();
+  }
+
+  Future<void> _enqueuePersistWrite() {
+    final snapshot = jsonEncode(<String, dynamic>{
+      'version': SrQueueManager._queueStateVersion,
+      'globalPaused': _globalPaused,
+      'tasks': [for (final t in _p2Tasks) t.toJson()],
+    });
+    final next = _persistTail.catchError((_) {}).then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(SrQueueManager._keyQueueState, snapshot);
+      } catch (e, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            e,
+            stackTrace: stack,
+            source: 'sr_queue.persist',
+          ),
+        );
+      }
+    });
+    _persistTail = next;
+    return next;
   }
 
   Future<void> _loadPersistedQueue() async {
@@ -615,18 +666,14 @@ extension SrQueueManagerBatchOps on SrQueueManager {
           if (task != null) _p2Tasks.add(task);
         }
       }
-    } catch (_) {}
-  }
-
-  Future<void> _persistQueue() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final payload = <String, dynamic>{
-        'version': SrQueueManager._queueStateVersion,
-        'globalPaused': _globalPaused,
-        'tasks': [for (final t in _p2Tasks) t.toJson()],
-      };
-      await prefs.setString(SrQueueManager._keyQueueState, jsonEncode(payload));
-    } catch (_) {}
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_queue.load_persisted',
+        ),
+      );
+    }
   }
 }

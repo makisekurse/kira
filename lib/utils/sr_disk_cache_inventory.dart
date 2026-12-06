@@ -182,10 +182,11 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
         if (comicEntity is! Directory) continue;
         final comicMeta = await SrDiskCache._readMeta(comicEntity.path);
         final comicPathWord =
-            (comicMeta?['comicPathWord'] as String?)?.trim() ??
+            SrDiskCache._readMetaString(comicMeta, 'comicPathWord') ??
             p.basename(comicEntity.path);
         final comicName =
-            (comicMeta?['comicName'] as String?)?.trim() ?? comicPathWord;
+            SrDiskCache._readMetaString(comicMeta, 'comicName') ??
+            comicPathWord;
 
         final chapters = <SrCacheChapterEntry>[];
         var comicBytes = 0;
@@ -197,10 +198,11 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
           if (chapterEntity is! Directory) continue;
           final chapterMeta = await SrDiskCache._readMeta(chapterEntity.path);
           final chapterUuid =
-              (chapterMeta?['chapterUuid'] as String?)?.trim() ??
+              SrDiskCache._readMetaString(chapterMeta, 'chapterUuid') ??
               p.basename(chapterEntity.path);
           final chapterName =
-              (chapterMeta?['chapterName'] as String?)?.trim() ?? chapterUuid;
+              SrDiskCache._readMetaString(chapterMeta, 'chapterName') ??
+              chapterUuid;
           final chapterTotalPages = (chapterMeta?['totalPages'] as num?)
               ?.toInt();
           final imported = chapterMeta?['imported'] == true;
@@ -216,10 +218,10 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
             if (profileEntity is! Directory) continue;
             final profileMeta = await SrDiskCache._readMeta(profileEntity.path);
             final profileId =
-                (profileMeta?['profileId'] as String?)?.trim() ??
+                SrDiskCache._readMetaString(profileMeta, 'profileId') ??
                 p.basename(profileEntity.path);
             final displayName =
-                (profileMeta?['displayName'] as String?)?.trim() ??
+                SrDiskCache._readMetaString(profileMeta, 'displayName') ??
                 SrProfile.labelForProfileId(profileId);
             final measure = await _measureDir(profileEntity);
             if (measure.webpCount == 0 && measure.bytes == 0) continue;
@@ -280,7 +282,15 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
           ),
         );
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_disk_cache.inspect_inventory',
+        ),
+      );
+    }
 
     comics.sort((a, b) => b.bytes.compareTo(a.bytes));
     return SrCacheInventory(
@@ -414,7 +424,7 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
         if (comicEntity is! Directory) continue;
         final comicMeta = await SrDiskCache._readMeta(comicEntity.path);
         final comicKey =
-            (comicMeta?['comicPathWord'] as String?)?.trim() ??
+            SrDiskCache._readMetaString(comicMeta, 'comicPathWord') ??
             p.basename(comicEntity.path);
 
         await for (final chapterEntity in comicEntity.list(
@@ -423,7 +433,7 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
           if (chapterEntity is! Directory) continue;
           final chapterMeta = await SrDiskCache._readMeta(chapterEntity.path);
           final chapterKey =
-              (chapterMeta?['chapterUuid'] as String?)?.trim() ??
+              SrDiskCache._readMetaString(chapterMeta, 'chapterUuid') ??
               p.basename(chapterEntity.path);
           final imported = chapterMeta?['imported'] == true;
           final scope = SrDiskCache.chapterScopeKey(comicKey, chapterKey);
@@ -447,7 +457,15 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
         }
         await SrDiskCache._pruneEmptyParentDir(comicEntity);
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_disk_cache.clear_by_protection',
+        ),
+      );
+    }
 
     if (deletedChapters > 0) {
       _notifyChanged();

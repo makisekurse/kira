@@ -165,6 +165,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     // 重新插入可刷新插入序，避免活跃图片被 LRU 误淘汰。
     _imageNaturalSizes.remove(source);
     _imageNaturalSizes[source] = size;
+    _typicalAspectRatioDirty = true;
     _failedImageSources.remove(source);
     while (_imageNaturalSizes.length > _ReaderPageState._maxImageNaturalSizes) {
       _imageNaturalSizes.remove(_imageNaturalSizes.keys.first);
@@ -175,23 +176,28 @@ extension _ReaderImagePipeline on _ReaderPageState {
     }
   }
 
-  /// 解析并缓存图片原始尺寸，完成后释放 ImageInfo / listener。
+  /// 解析并缓存图片原始尺寸，完成后释放 ImageInfo / listener；同一 source 在途去重。
   void _resolveAndCacheImageSize(ImageProvider provider, String source) {
     if (_imageNaturalSizes.containsKey(source)) return;
+    if (!_resolvingImageSizes.add(source)) return;
     late final ImageStreamListener listener;
     final stream = provider.resolve(ImageConfiguration.empty);
     listener = ImageStreamListener(
       (info, _) {
         stream.removeListener(listener);
+        _resolvingImageSizes.remove(source);
         final size = Size(
           info.image.width.toDouble(),
           info.image.height.toDouble(),
         );
         info.dispose();
+        if (!mounted) return;
         _recordImageNaturalSize(source, size);
       },
       onError: (_, _) {
         stream.removeListener(listener);
+        _resolvingImageSizes.remove(source);
+        if (!mounted) return;
         if (_failedImageSources.add(source) &&
             _isPageMode &&
             _lastSpreadActive) {
@@ -202,11 +208,16 @@ extension _ReaderImagePipeline on _ReaderPageState {
     stream.addListener(listener);
   }
 
-  /// 从已加载的图片中统计出最常见的宽高比（频率最高的桶）。
+  /// 从已加载的图片中统计出最常见的宽高比（频率最高的桶），懒缓存避免滚动高频重算。
   /// 返回 null 表示尚无数据。
   double? get _typicalImageAspectRatio {
-    if (_imageNaturalSizes.isEmpty) return null;
-    // 按宽高比分桶（精度 0.01），取出现次数最多的桶的中位数。
+    if (!_typicalAspectRatioDirty) return _cachedTypicalAspectRatio;
+    _typicalAspectRatioDirty = false;
+    if (_imageNaturalSizes.isEmpty) {
+      _cachedTypicalAspectRatio = null;
+      return null;
+    }
+    // 按宽高比分桶（精度 0.01），取出现次数最多的桶的均值。
     const bucketStep = 0.01;
     final buckets = <int, List<double>>{};
     for (final size in _imageNaturalSizes.values) {
@@ -215,7 +226,10 @@ extension _ReaderImagePipeline on _ReaderPageState {
       final bucket = (ratio / bucketStep).round();
       buckets.putIfAbsent(bucket, () => []).add(ratio);
     }
-    if (buckets.isEmpty) return null;
+    if (buckets.isEmpty) {
+      _cachedTypicalAspectRatio = null;
+      return null;
+    }
     int maxCount = 0;
     int? maxBucket;
     for (final entry in buckets.entries) {
@@ -224,10 +238,14 @@ extension _ReaderImagePipeline on _ReaderPageState {
         maxBucket = entry.key;
       }
     }
-    if (maxBucket == null) return null;
-    // 返回该桶中所有比例的均值
+    if (maxBucket == null) {
+      _cachedTypicalAspectRatio = null;
+      return null;
+    }
     final ratios = buckets[maxBucket]!;
-    return ratios.fold(0.0, (sum, r) => sum + r) / ratios.length;
+    _cachedTypicalAspectRatio =
+        ratios.fold(0.0, (sum, r) => sum + r) / ratios.length;
+    return _cachedTypicalAspectRatio;
   }
 
   /// 在竖向滚动模式下，为指定图片源返回占位符的预估高度。
@@ -640,8 +658,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
 
     // 1. 优先从本地漫画详情缓存中按当前话顺序向后取 N 话。
     try {
-      final cached = await ComicDetailRepository(widget.pathWord)
-          .loadFromCache();
+      final cached = await ComicDetailRepository(
+        widget.pathWord,
+      ).loadFromCache();
       final chapters = cached?.chapters;
       if (chapters != null && chapters.isNotEmpty) {
         final ordered = List<Chapter>.of(chapters)
@@ -824,13 +843,8 @@ extension _ReaderImagePipeline on _ReaderPageState {
         return child;
       },
       errorBuilder: (_, _, _) {
-        // 缓存文件意外丢失时刷新索引并回退原图。
-        unawaited(
-          _srQueue.diskCache.loadChapterAllProfiles(
-            widget.pathWord,
-            chapter.uuid,
-          ),
-        );
+        // 缓存文件意外丢失时刷新索引并触发重建回退原图。
+        unawaited(_syncSrChapterIndices());
         return Container(
           width: estimatedPlaceholderW,
           height: estimatedPlaceholderH ?? 400,
@@ -877,7 +891,11 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final directHit = stayInEnhancer
         ? null
         : _peekDirectSrHit(chapter.uuid, localIndex);
-    if (directHit == null && !_qualityCompareOriginal) {
+    final willMountEnhancer =
+        directHit == null &&
+        !_qualityCompareOriginal &&
+        (activeProfile != null || _user.reader.sharpness > 0);
+    if (willMountEnhancer) {
       _mountedOriginalPageKeys.add(pageMountKey);
     }
 
@@ -1070,8 +1088,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
                   const SizedBox(height: AppSpacing.sm),
                   Text(
                     canAutoRetry
-                        ? AppLocalizations.of(context)!
-                              .readerImageRetrying(attempts + 1, retryLimit)
+                        ? AppLocalizations.of(
+                            context,
+                          )!.readerImageRetrying(attempts + 1, retryLimit)
                         : failedLabel,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),

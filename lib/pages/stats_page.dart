@@ -510,6 +510,11 @@ class _StatsPageState extends State<StatsPage> {
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     _InfoRow(
+                      icon: Icons.schedule_outlined,
+                      text: l10n.statsRecordDuration,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    _InfoRow(
                       icon: Icons.style_outlined,
                       text: l10n.statsRecordTags,
                     ),
@@ -638,12 +643,23 @@ class _StatsPageState extends State<StatsPage> {
         : topTags(snap);
     final daily =
         (isNovel ? snap?.novelDaily : snap?.daily) ?? const <String, int>{};
+    final durationDaily =
+        (isNovel ? snap?.novelDurationDaily : snap?.comicDurationDaily) ??
+        const <String, int>{};
+    final durationSeconds = snap == null
+        ? 0
+        : isNovel
+        ? novelDurationSeconds(snap)
+        : comicDurationSeconds(snap);
+    final todayDuration = todayDurationSeconds(durationDaily);
     final since = isNovel ? snap?.novelSince : snap?.since;
     final overview = _OverviewCard(
       books: booksCount,
       middleCount: middleCount,
       lastCount: lastCount,
       words: isNovel && snap != null ? novelWordsReadCount(snap) : 0,
+      durationSeconds: durationSeconds,
+      todayDurationSeconds: todayDuration,
       isNovel: isNovel,
     );
     final entries = <(String, Widget)>[];
@@ -748,12 +764,16 @@ class _OverviewCard extends StatelessWidget {
   final int middleCount;
   final int lastCount;
   final int words;
+  final int durationSeconds;
+  final int todayDurationSeconds;
   final bool isNovel;
   const _OverviewCard({
     required this.books,
     required this.middleCount,
     required this.lastCount,
     required this.words,
+    required this.durationSeconds,
+    required this.todayDurationSeconds,
     required this.isNovel,
   });
 
@@ -761,6 +781,7 @@ class _OverviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
+    final domain = isNovel ? 'novel' : 'comic';
     final cells = [
       _StatCell(
         icon: Icons.book_outlined,
@@ -783,6 +804,17 @@ class _OverviewCard extends StatelessWidget {
           value: _format(words),
           label: l10n.statsNovelWordsRead,
         ),
+      _StatCell(
+        key: ValueKey('stats-$domain-duration'),
+        icon: Icons.schedule_outlined,
+        value: _formatDuration(l10n, durationSeconds),
+        label: l10n.statsReadingDuration,
+        subtitle: todayDurationSeconds > 0
+            ? l10n.statsTodayDuration(
+                _formatDuration(l10n, todayDurationSeconds),
+              )
+            : null,
+      ),
     ];
     return Card(
       color: cs.surfaceBright,
@@ -809,13 +841,17 @@ class _OverviewCard extends StatelessWidget {
                 ),
               );
             }
+            final halfWidth = (constraints.maxWidth - AppSpacing.sm) / 2;
+            final lastSpansFull = cells.length.isOdd && cells.length > 3;
             return Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.lg,
               children: [
-                for (final cell in cells)
+                for (final (index, cell) in cells.indexed)
                   SizedBox(
-                    width: (constraints.maxWidth - AppSpacing.sm) / 2,
+                    width: lastSpansFull && index == cells.length - 1
+                        ? constraints.maxWidth
+                        : halfWidth,
                     child: cell,
                   ),
               ],
@@ -836,16 +872,30 @@ class _OverviewCard extends StatelessWidget {
     }
     return buffer.toString();
   }
+
+  static String _formatDuration(AppLocalizations l10n, int seconds) {
+    if (seconds <= 0) return l10n.statsDurationMinutes(0);
+    if (seconds < 60) return l10n.statsDurationLessThanMinute;
+    final totalMinutes = seconds ~/ 60;
+    if (totalMinutes < 60) return l10n.statsDurationMinutes(totalMinutes);
+    final hours = totalMinutes ~/ 60;
+    final remMinutes = totalMinutes % 60;
+    if (remMinutes == 0) return l10n.statsDurationHours(hours);
+    return l10n.statsDurationHoursMinutes(hours, remMinutes);
+  }
 }
 
 class _StatCell extends StatelessWidget {
   final IconData icon;
   final String value;
   final String label;
+  final String? subtitle;
   const _StatCell({
+    super.key,
     required this.icon,
     required this.value,
     required this.label,
+    this.subtitle,
   });
 
   @override
@@ -872,6 +922,16 @@ class _StatCell extends StatelessWidget {
           style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
           textAlign: TextAlign.center,
         ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: tt.labelSmall?.copyWith(color: cs.primary),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ],
     );
   }

@@ -331,7 +331,6 @@
   "tokenUnavailableToast": "暂无可复制的令牌",
   "tokenCopiedToast": "令牌已复制",
   "appearanceTitle": "外观",
-  "appearanceLogoChanged": "桌面图标已更换，可能需要重启应用后生效",
   "appearanceColorPickerHeading": "点击色盘选择一个自定义主题色",
   "appearanceColorPickerSubheading": "拖动取色点，实时预览主题色",
   "appearanceThemeColorUpdated": "主题配色已更新为 {color}",
@@ -351,7 +350,6 @@
   "appearanceNavOrderDragHint": "长按可拖放排序",
   "appearanceNavSwipeTitle": "左右滑动切换页面",
   "appearanceFloatingNavTitle": "悬浮导航栏",
-  "appearanceAppIcon": "应用图标",
   "appearanceRefreshRateTitle": "屏幕刷新率",
   "appearanceThemeMode": "主题模式",
   "appearanceSystemMode": "系统",
@@ -809,6 +807,44 @@
   },
   "statsChaptersRead": "章节",
   "statsPagesRead": "页数",
+  "statsReadingDuration": "阅读时长",
+  "statsTodayDuration": "今日 {duration}",
+  "@statsTodayDuration": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecordDuration": "漫画与轻小说的累计阅读时长",
+  "statsDurationLessThanMinute": "<1 分钟",
+  "statsDurationMinutes": "{minutes} 分钟",
+  "@statsDurationMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDurationHours": "{hours} 小时",
+  "@statsDurationHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDurationHoursMinutes": "{hours} 小时 {minutes} 分",
+  "@statsDurationHoursMinutes": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "statsTopTags": "常看类型",
   "statsNoTags": "暂无标签数据",
   "statsActivityHeatmap": "阅读活跃度",

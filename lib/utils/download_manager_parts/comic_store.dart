@@ -142,13 +142,15 @@ extension DownloadManagerComicStorePart on DownloadManager {
     await _writeComicMetadata(pathWord, nextInfo);
   }
 
-  Future<void> _writeComicMetadata(String pathWord, LocalComicInfo info) =>
-      _writeSerializedText(
-        _comicMetadataWriteTails,
-        pathWord,
-        _comicMetadataFile(pathWord),
-        jsonEncode(info.toJson()),
-      );
+  Future<void> _writeComicMetadata(String pathWord, LocalComicInfo info) {
+    _comicInfoCache[pathWord] = info;
+    return _writeSerializedText(
+      _comicMetadataWriteTails,
+      pathWord,
+      _comicMetadataFile(pathWord),
+      jsonEncode(info.toJson()),
+    );
+  }
 
   Future<void> _writeChapterMetadata(
     String pathWord,
@@ -162,6 +164,7 @@ extension DownloadManagerComicStorePart on DownloadManager {
   );
 
   Future<void> _removeLocalComic(String pathWord) async {
+    _comicInfoCache.remove(pathWord);
     final dir = _comicDirectory(pathWord);
     if (await dir.exists()) {
       await dir.delete(recursive: true);
@@ -169,16 +172,28 @@ extension DownloadManagerComicStorePart on DownloadManager {
   }
 
   LocalComicInfo? _readLocalComicInfo(String pathWord) {
+    if (_comicInfoCache.containsKey(pathWord)) {
+      return _comicInfoCache[pathWord];
+    }
     final file = _comicMetadataFile(pathWord);
-    if (!file.existsSync()) return null;
+    if (!file.existsSync()) {
+      _comicInfoCache[pathWord] = null;
+      return null;
+    }
     try {
       final decoded = jsonMap({
         'value': jsonDecode(file.readAsStringSync()),
       }, 'value');
-      if (decoded == null) return null;
+      if (decoded == null) {
+        _comicInfoCache[pathWord] = null;
+        return null;
+      }
       final info = LocalComicInfo.fromJson(decoded);
       final storedCover = info.coverPath;
-      if (storedCover == null || storedCover.isEmpty) return info;
+      if (storedCover == null || storedCover.isEmpty) {
+        _comicInfoCache[pathWord] = info;
+        return info;
+      }
       final resolved = DownloadedFilePath.resolve(
         storedCover,
         rootPath: _rootDirectory!.path,
@@ -188,11 +203,13 @@ extension DownloadManagerComicStorePart on DownloadManager {
       final cover = resolved != null && File(resolved).existsSync()
           ? resolved
           : null;
-      return LocalComicInfo(
+      final normalized = LocalComicInfo(
         comic: info.comic.copyWith(cover: cover ?? ''),
         coverPath: cover,
         updatedAt: info.updatedAt,
       );
+      _comicInfoCache[pathWord] = normalized;
+      return normalized;
     } catch (error, stack) {
       unawaited(
         AppLogger.instance.recordWarning(

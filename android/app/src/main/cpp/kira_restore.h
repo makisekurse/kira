@@ -41,6 +41,11 @@ KIRA_RESTORE_EXPORT int32_t kira_restore_set_cache_dir(
 KIRA_RESTORE_EXPORT int32_t kira_restore_bump_generation(void);
 KIRA_RESTORE_EXPORT int32_t kira_restore_current_generation(void);
 
+// Process-wide UI interaction yield gate: pauses between tiles during active
+// page turns/scrolling without losing progress so Flutter Impeller owns GPU.
+KIRA_RESTORE_EXPORT void kira_restore_set_ui_busy(int32_t busy);
+KIRA_RESTORE_EXPORT int32_t kira_restore_is_ui_busy(void);
+
 KIRA_RESTORE_EXPORT int32_t kira_restore_load_model(
     KiraRestoreEngine* engine,
     int32_t model_id,

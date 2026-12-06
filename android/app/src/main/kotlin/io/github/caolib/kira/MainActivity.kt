@@ -1,9 +1,7 @@
 package io.github.caolib.kira
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -19,17 +17,11 @@ import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.zip.GZIPInputStream
 
 class MainActivity : FlutterActivity() {
     private var volumeChannel: MethodChannel? = null
-    private var hlsChannel: MethodChannel? = null
     private var displayModeChannel: MethodChannel? = null
-    private var iconChannel: MethodChannel? = null
     private var installChannel: MethodChannel? = null
     private var safExportChannel: MethodChannel? = null
     private var pendingSafSourcePath: String? = null
@@ -39,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private var lastVolumeRepeatAtMs = 0L
     private var volumeRepeatInFlight = false
     private var volumeRepeatInFlightSinceMs = 0L
+    private var volumeRepeatSeq = 0L
 
     companion object {
         private const val TAG = "KiraMainActivity"
@@ -47,10 +40,6 @@ class MainActivity : FlutterActivity() {
         // 配合单在途背压门控，防止 MethodChannel 积压造成单帧连翻卡顿与松手后冲页。
         private const val VOLUME_REPEAT_INTERVAL_MS = 90L
         private const val VOLUME_IN_FLIGHT_TIMEOUT_MS = 400L
-        private val LAUNCHER_ALIASES = listOf(
-            ".LauncherDefault",
-            ".LauncherAlt1",
-        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,39 +97,6 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        hlsChannel = MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            "io.github.caolib.kira/hls"
-        )
-        hlsChannel?.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "fetch" -> {
-                    val url = call.argument<String>("url")
-                    val headers = call.argument<Map<String, String>>("headers") ?: emptyMap()
-                    val range = call.argument<String>("range")
-                    if (url.isNullOrEmpty()) {
-                        result.error("bad_request", "Missing url", null)
-                        return@setMethodCallHandler
-                    }
-                    Thread {
-                        try {
-                            val response = fetchHlsWithRetry(url, headers, range)
-                            runOnUiThread { result.success(response) }
-                        } catch (e: Exception) {
-                            runOnUiThread {
-                                result.error(
-                                    "fetch_failed",
-                                    "${e.javaClass.simpleName}: ${e.message}",
-                                    null
-                                )
-                            }
-                        }
-                    }.start()
-                }
-                else -> result.notImplemented()
-            }
-        }
-
         displayModeChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "io.github.caolib.kira/display_mode"
@@ -163,25 +119,6 @@ class MainActivity : FlutterActivity() {
                 // Missing framework APIs are Errors, not Exceptions; return to Dart's fallback.
                 Log.w(TAG, "Display mode API unavailable: ${call.method}", e)
                 result.error("display_mode_unavailable", "${e.javaClass.simpleName}: ${e.message}", null)
-            }
-        }
-
-        iconChannel = MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            "io.github.caolib.kira/app_icon"
-        )
-        iconChannel?.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "setAppIcon" -> {
-                    val index = call.argument<Int>("index") ?: 0
-                    setAppIcon(index)
-                    result.success(null)
-                }
-                "getAppIconIndex" -> {
-                    val index = getCurrentIconIndex()
-                    result.success(index)
-                }
-                else -> result.notImplemented()
             }
         }
 
@@ -384,122 +321,12 @@ class MainActivity : FlutterActivity() {
             windowManager.defaultDisplay
         }
 
-    private fun setAppIcon(index: Int) {
-        val pm = packageManager
-        val packageName = packageName
-        val clamped = index.coerceIn(0, LAUNCHER_ALIASES.size - 1)
-        for ((i, alias) in LAUNCHER_ALIASES.withIndex()) {
-            val fullName = "$packageName$alias"
-            val newState = if (i == clamped)
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            else
-                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            pm.setComponentEnabledSetting(
-                ComponentName(packageName, fullName),
-                newState,
-                PackageManager.DONT_KILL_APP,
-            )
-        }
-    }
-
-    private fun getCurrentIconIndex(): Int {
-        val pm = packageManager
-        val packageName = packageName
-        for ((i, alias) in LAUNCHER_ALIASES.withIndex()) {
-            val fullName = "$packageName$alias"
-            val state = pm.getComponentEnabledSetting(
-                ComponentName(packageName, fullName)
-            )
-            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                || state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-            ) {
-                return i
-            }
-        }
-        return 0
-    }
-
-    private fun fetchHlsWithRetry(
-        url: String,
-        headers: Map<String, String>,
-        range: String?
-    ): Map<String, Any?> {
-        var lastError: Exception? = null
-        for (attempt in 1..3) {
-            try {
-                return fetchHls(url, headers, range)
-            } catch (e: Exception) {
-                lastError = e
-                if (attempt < 3) {
-                    Thread.sleep((250L * attempt))
-                }
-            }
-        }
-        throw lastError ?: IllegalStateException("HLS fetch failed")
-    }
-
-    private fun fetchHls(
-        url: String,
-        headers: Map<String, String>,
-        range: String?
-    ): Map<String, Any?> {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10000
-            readTimeout = 20000
-            instanceFollowRedirects = true
-            useCaches = false
-            headers.forEach { (key, value) -> setRequestProperty(key, value) }
-            if (!range.isNullOrEmpty()) {
-                setRequestProperty("Range", range)
-            }
-        }
-
-        try {
-            val statusCode = connection.responseCode
-            val rawStream = if (statusCode >= 400) {
-                connection.errorStream
-            } else {
-                connection.inputStream
-            }
-            val body = if (rawStream == null) {
-                ByteArray(0)
-            } else {
-                val inputStream = if (connection.contentEncoding.equals("gzip", ignoreCase = true)) {
-                    GZIPInputStream(rawStream)
-                } else {
-                    rawStream
-                }
-                inputStream.use { stream ->
-                    val buffer = ByteArray(64 * 1024)
-                    val output = ByteArrayOutputStream()
-                    while (true) {
-                        val read = stream.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                    }
-                    output.toByteArray()
-                }
-            }
-
-            return mapOf(
-                "statusCode" to statusCode,
-                "contentType" to connection.contentType,
-                "contentLength" to body.size,
-                "acceptRanges" to connection.getHeaderField("Accept-Ranges"),
-                "contentRange" to connection.getHeaderField("Content-Range"),
-                "body" to body
-            )
-        } finally {
-            connection.disconnect()
-        }
-    }
-
     private fun releaseActiveVolumeKey(notifyDart: Boolean) {
         val hadActive = activeVolumeKeyCode != null
         activeVolumeKeyCode = null
         volumeRepeatInFlight = false
         volumeRepeatInFlightSinceMs = 0L
+        volumeRepeatSeq++
         if (notifyDart && hadActive) {
             volumeChannel?.invokeMethod("volumeKeyUp", null)
         }
@@ -530,6 +357,7 @@ class MainActivity : FlutterActivity() {
                 lastVolumeRepeatAtMs = now
                 volumeRepeatInFlight = false
                 volumeRepeatInFlightSinceMs = 0L
+                volumeRepeatSeq++
                 volumeChannel?.invokeMethod(
                     method,
                     mapOf("repeat" to false, "repeatCount" to 0),
@@ -548,12 +376,13 @@ class MainActivity : FlutterActivity() {
             lastVolumeRepeatAtMs = now
             volumeRepeatInFlight = true
             volumeRepeatInFlightSinceMs = now
+            val seq = ++volumeRepeatSeq
             volumeChannel?.invokeMethod(
                 method,
                 mapOf("repeat" to true, "repeatCount" to repeatCount),
                 object : MethodChannel.Result {
                     override fun success(result: Any?) {
-                        volumeRepeatInFlight = false
+                        if (volumeRepeatSeq == seq) volumeRepeatInFlight = false
                     }
 
                     override fun error(
@@ -561,11 +390,11 @@ class MainActivity : FlutterActivity() {
                         errorMessage: String?,
                         errorDetails: Any?,
                     ) {
-                        volumeRepeatInFlight = false
+                        if (volumeRepeatSeq == seq) volumeRepeatInFlight = false
                     }
 
                     override fun notImplemented() {
-                        volumeRepeatInFlight = false
+                        if (volumeRepeatSeq == seq) volumeRepeatInFlight = false
                     }
                 },
             )

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../utils/app_icon_switcher.dart';
 import '../utils/app_logger.dart';
 import '../utils/font_manager.dart';
 import 'app_theme_option.dart';
@@ -27,10 +26,7 @@ class ThemeSettings extends PrefsStore {
   ];
   static const defaultDisplayModeRefreshRate = 0;
 
-  static const appLogoPaths = [
-    'assets/ic_launcher.png',
-    'assets/ic_launcher_1.png',
-  ];
+  static const appLogoPath = 'assets/ic_launcher.png';
 
   // ── Defaults ───────────────────────────────────────────────────────
 
@@ -64,7 +60,6 @@ class ThemeSettings extends PrefsStore {
   static const _keyLastNavKey = 'last_nav_key';
   static const _keyAppFontFamily = 'app_font_family';
   static const _keyDisplayModeRefreshRate = 'pref_display_mode_refresh_rate';
-  static const _keyLogoIndex = 'logo_index';
   static const _keyBannerVisible = 'banner_visible';
   static const _keyUseDynamicColor = 'use_dynamic_color';
   static const _keyAmoledDark = 'amoled_dark';
@@ -90,7 +85,6 @@ class ThemeSettings extends PrefsStore {
   String _lastNavKey = defaultNavKey;
   String _appFontFamily = '';
   int _displayModeRefreshRate = defaultDisplayModeRefreshRate;
-  int _logoIndex = 1;
   bool _bannerVisible = true;
   bool _useDynamicColor = false;
   bool _amoledDark = false;
@@ -134,7 +128,6 @@ class ThemeSettings extends PrefsStore {
   String get lastNavKey => _lastNavKey;
   String get appFontFamily => _appFontFamily;
   int get displayModeRefreshRate => _displayModeRefreshRate;
-  int get logoIndex => _logoIndex;
   bool get bannerVisible => _bannerVisible;
 
   /// Android 12+ Monet dynamic color from system wallpaper.
@@ -221,27 +214,6 @@ class ThemeSettings extends PrefsStore {
     _displayModeRefreshRate = _normalizeDisplayModeRefreshRate(
       prefs.getInt(_keyDisplayModeRefreshRate),
     );
-    _logoIndex = (prefs.getInt(_keyLogoIndex) ?? 1).clamp(
-      0,
-      appLogoPaths.length - 1,
-    );
-    // The launcher is authoritative on mobile; do not rewrite the saved value.
-    if (AppIconSwitcher.isSupportedPlatform) {
-      try {
-        _logoIndex = (await AppIconSwitcher.getAppIconIndex()).clamp(
-          0,
-          appLogoPaths.length - 1,
-        );
-      } catch (e, stack) {
-        unawaited(
-          AppLogger.instance.recordWarning(
-            e,
-            stackTrace: stack,
-            source: 'user_manager.get_app_icon',
-          ),
-        );
-      }
-    }
     _bannerVisible = prefs.getBool(_keyBannerVisible) ?? true;
     _useDynamicColor = prefs.getBool(_keyUseDynamicColor) ?? false;
     _amoledDark = prefs.getBool(_keyAmoledDark) ?? false;
@@ -456,26 +428,6 @@ class ThemeSettings extends PrefsStore {
     if (_displayModeRefreshRate == nextRate) return;
     _displayModeRefreshRate = nextRate;
     await setInt(_keyDisplayModeRefreshRate, nextRate);
-  }
-
-  Future<void> setLogoIndex(int index) async {
-    final next = index.clamp(0, appLogoPaths.length - 1);
-    if (_logoIndex == next) return;
-    _logoIndex = next;
-    await setInt(_keyLogoIndex, next);
-    if (AppIconSwitcher.isSupportedPlatform) {
-      try {
-        await AppIconSwitcher.setAppIcon(next);
-      } catch (e, stack) {
-        unawaited(
-          AppLogger.instance.recordWarning(
-            e,
-            stackTrace: stack,
-            source: 'user_manager.set_app_icon',
-          ),
-        );
-      }
-    }
   }
 
   Future<void> setBannerVisible(bool visible) async {

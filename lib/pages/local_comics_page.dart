@@ -489,13 +489,18 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
                 child: SizedBox(
                   width: 120,
                   height: 160,
-                  child:
-                      info.coverPath != null &&
-                          File(info.coverPath!).existsSync()
+                  child: info.coverPath != null && info.coverPath!.isNotEmpty
                       ? CoverBrightnessFilter(
                           child: Image.file(
                             File(info.coverPath!),
                             fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: cs.surfaceContainerHighest,
+                              child: Icon(
+                                Icons.broken_image,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
                           ),
                         )
                       : Container(

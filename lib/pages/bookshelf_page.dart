@@ -74,7 +74,7 @@ class _BookshelfRootState extends State<BookshelfPage> {
   Widget build(BuildContext context) {
     final user = UserManager();
     return ListenableBuilder(
-      listenable: user,
+      listenable: user.theme,
       builder: (context, _) {
         // 通用页「轻小说」开关关闭时隐藏 tab 组件，只展示漫画书架。
         if (!user.showNovel) {
@@ -210,7 +210,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   late final UserManager _user = ref.read(userManagerProvider);
   final _scrollController = ScrollController();
   final _searchController = TextEditingController();
-  Timer? _cacheTimeTimer;
+  int _lastDownloadedSignature = -1;
 
   List<BookshelfItem> _items = [];
   Map<String, String> _searchIndex = const {};
@@ -249,11 +249,16 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
 
   void _setState(VoidCallback fn) => setState(fn);
 
-  void _startCacheTimeTimer() {
-    _cacheTimeTimer?.cancel();
-    _cacheTimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
+  int _computeDownloadedSignature() {
+    final downloads = DownloadManager();
+    var hash = 0;
+    for (final item in _items) {
+      final count = downloads.downloadedChapterIds(item.comic.pathWord).length;
+      if (count > 0) {
+        hash = Object.hash(hash, item.comic.pathWord, count);
+      }
+    }
+    return hash;
   }
 
   @override
@@ -270,7 +275,6 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
       _onCollectionChanged,
     );
     DownloadManager().addListener(_onDownloadsChanged);
-    _startCacheTimeTimer();
     deferInitialLoadToBranchActivation();
   }
 
@@ -297,7 +301,6 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   void dispose() {
     ++_syncGeneration;
     WidgetsBinding.instance.removeObserver(this);
-    _cacheTimeTimer?.cancel();
     _scrollController.dispose();
     _searchController.dispose();
     _user.removeListener(_onUserChanged);
@@ -337,7 +340,11 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   }
 
   void _onDownloadsChanged() {
-    if (mounted && _items.isNotEmpty) setState(() {});
+    if (!mounted || _items.isEmpty) return;
+    final signature = _computeDownloadedSignature();
+    if (signature == _lastDownloadedSignature) return;
+    _lastDownloadedSignature = signature;
+    setState(() {});
   }
 
   void _onSearchChanged() {
@@ -578,6 +585,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
       _loadMoreError = null;
     });
     _offset = 0;
+    var succeeded = false;
     try {
       final data = await _api.manga.getBookshelf(ordering: _ordering);
       if (!mounted || syncGen != _syncGeneration) return;
@@ -604,6 +612,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
         _loading = false;
         _loadError = null;
       });
+      succeeded = true;
       _notifyTotalChanged();
       unawaited(_saveComicCache(firstPage, nextTotal, now, _ordering));
       if (!silent && mounted) {
@@ -642,7 +651,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
         _refreshing = false;
         if (mounted) {
           setState(() {});
-          if (_scrollController.hasClients) {
+          if (!silent && succeeded && _scrollController.hasClients) {
             _scrollController.jumpTo(0);
           }
         }

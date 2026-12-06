@@ -331,7 +331,6 @@
   "tokenUnavailableToast": "暫無可複製的權杖",
   "tokenCopiedToast": "權杖已複製",
   "appearanceTitle": "外觀",
-  "appearanceLogoChanged": "桌面圖示已更換，可能需要重啟應用後生效",
   "appearanceColorPickerHeading": "點擊色盤選擇一個自訂主題色",
   "appearanceColorPickerSubheading": "拖動取色點，即時預覽主題色",
   "appearanceThemeColorUpdated": "主題配色已更新為 {color}",
@@ -351,7 +350,6 @@
   "appearanceNavOrderDragHint": "長按可拖放排序",
   "appearanceNavSwipeTitle": "左右滑動切換頁面",
   "appearanceFloatingNavTitle": "懸浮導覽列",
-  "appearanceAppIcon": "應用圖示",
   "appearanceRefreshRateTitle": "螢幕重新整理率",
   "appearanceThemeMode": "主題模式",
   "appearanceSystemMode": "系統",
@@ -782,6 +780,44 @@
   },
   "statsChaptersRead": "章節",
   "statsPagesRead": "頁數",
+  "statsReadingDuration": "閱讀時長",
+  "statsTodayDuration": "今日 {duration}",
+  "@statsTodayDuration": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "statsRecordDuration": "漫畫與輕小說的累計閱讀時長",
+  "statsDurationLessThanMinute": "<1 分鐘",
+  "statsDurationMinutes": "{minutes} 分鐘",
+  "@statsDurationMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDurationHours": "{hours} 小時",
+  "@statsDurationHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDurationHoursMinutes": "{hours} 小時 {minutes} 分",
+  "@statsDurationHoursMinutes": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "statsTopTags": "常看類型",
   "statsNoTags": "暫無標籤資料",
   "statsActivityHeatmap": "閱讀活躍度",

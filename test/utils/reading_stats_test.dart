@@ -225,6 +225,125 @@ void main() {
       expect((await ReadingStats.load()).novelHistoryInitialized, isFalse);
       expect((await ReadingStats.load()).isEmpty, isTrue);
     });
+
+    test('按域 clear 只清本域阅读时长，不影响另一域', () async {
+      final day = DateTime(2026, 10, 4, 21);
+      await ReadingStats.recordReadingDuration(
+        seconds: 420,
+        isNovel: false,
+        recordedAt: day,
+      );
+      await ReadingStats.recordReadingDuration(
+        seconds: 900,
+        isNovel: true,
+        recordedAt: day,
+      );
+
+      await ReadingStats.clear(novel: false);
+      var snap = await ReadingStats.load();
+      expect(comicDurationSeconds(snap), 0);
+      expect(snap.comicDurationDaily, isEmpty);
+      expect(novelDurationSeconds(snap), 900);
+      expect(snap.novelDurationDaily['2026-10-04'], 900);
+
+      await ReadingStats.clear(novel: true);
+      snap = await ReadingStats.load();
+      expect(novelDurationSeconds(snap), 0);
+      expect(snap.novelDurationDaily, isEmpty);
+      expect(snap.isEmpty, isTrue);
+    });
+  });
+
+  group('阅读时长统计', () {
+    test('漫画与小说分别累加总时长与按日时长，单次写入上限 3600 秒', () async {
+      final day1 = DateTime(2026, 10, 4, 20);
+      final day2 = DateTime(2026, 10, 5, 8);
+      await ReadingStats.recordReadingDuration(
+        seconds: 120,
+        isNovel: false,
+        recordedAt: day1,
+      );
+      await ReadingStats.recordReadingDuration(
+        seconds: 99999,
+        isNovel: false,
+        recordedAt: day2,
+      );
+      await ReadingStats.recordReadingDuration(
+        seconds: 185,
+        isNovel: true,
+        recordedAt: day2,
+      );
+      await ReadingStats.recordReadingDuration(
+        seconds: 0,
+        isNovel: true,
+        recordedAt: day2,
+      );
+
+      final snap = await ReadingStats.load();
+      expect(comicDurationSeconds(snap), 3720);
+      expect(snap.comicDurationDaily, {'2026-10-04': 120, '2026-10-05': 3600});
+      expect(todayDurationSeconds(snap.comicDurationDaily, now: day2), 3600);
+      expect(snap.since, DateTime(2026, 10, 4));
+
+      expect(novelDurationSeconds(snap), 185);
+      expect(snap.novelDurationDaily, {'2026-10-05': 185});
+      expect(todayDurationSeconds(snap.novelDurationDaily, now: day2), 185);
+      expect(snap.novelSince, DateTime(2026, 10, 5));
+    });
+
+    test('仅存在每日时长而缺少总时长字段时回退为每日之和', () async {
+      SharedPreferences.setMockInitialValues({
+        'reading_stats_v1': jsonEncode({
+          'comicMeta': const <String, dynamic>{},
+          'daily': const <String, int>{},
+          'comicDurationDaily': {'2026-10-03': 300, '2026-10-04': 180},
+        }),
+      });
+      ReadingStats.reloadFromPrefs();
+      final snap = await ReadingStats.load();
+      expect(snap.isEmpty, isFalse);
+      expect(comicDurationSeconds(snap), 480);
+    });
+
+    test('未开启统计开关时忽略 recordReadingDuration', () async {
+      ReadingStats.setEnabledGate(() => false);
+      await ReadingStats.recordReadingDuration(seconds: 60, isNovel: false);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('reading_stats_v1'), isNull);
+    });
+  });
+
+  group('ReadingDurationTracker', () {
+    test('支持高频交互亚秒结转、无操作 5 分钟封顶与恢复计时', () async {
+      var now = DateTime(2026, 10, 4, 12);
+      final recorded = <int>[];
+      final tracker = ReadingDurationTracker(
+        isNovel: false,
+        flushInterval: const Duration(hours: 1),
+        clock: () => now,
+        onRecord: (seconds, _) async => recorded.add(seconds),
+      );
+
+      tracker.setActive(true);
+      // 连续 4 次 400ms 翻页 = 1600ms，应结转 1 秒且保留 600ms
+      for (var i = 0; i < 4; i++) {
+        now = now.add(const Duration(milliseconds: 400));
+        tracker.markActivity();
+      }
+      await tracker.flush();
+      expect(recorded, [1]);
+
+      // 无交互挂机 12 分钟，最多计 5 分钟（300 秒 + 之前结转的 600ms 仍为 300 秒）
+      now = now.add(const Duration(minutes: 12));
+      await tracker.flush();
+      expect(recorded, [1, 300]);
+
+      // 用户重新翻页后恢复计时，再看 45 秒 + 400ms（凑足剩余 600ms → 46 秒）
+      tracker.markActivity();
+      now = now.add(const Duration(seconds: 45, milliseconds: 400));
+      await tracker.dispose();
+      expect(recorded, [1, 300, 46]);
+    });
   });
 }
 

@@ -1,9 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kira/models/comic.dart' hide Theme;
 import 'package:kira/utils/adaptive_motion.dart';
-import 'package:kira/widgets/comic_cover_card.dart';
 import 'package:kira/widgets/cover_image.dart';
 import 'package:kira/widgets/cover_placeholder.dart';
 import 'package:kira/widgets/novel_widgets.dart';
@@ -119,18 +117,6 @@ void main() {
     await pumpCover(
       tester,
       const NovelCover(url: imageUrl),
-      disableAnimations: false,
-    );
-    expectFadeIn(tester, duration: const Duration(milliseconds: 200));
-  });
-
-  testWidgets('ComicCoverCard inherits the shared fade-in', (tester) async {
-    await pumpCover(
-      tester,
-      ComicCoverCard(
-        comic: Comic(name: '漫画', pathWord: 'comic', cover: imageUrl),
-        onTap: () {},
-      ),
       disableAnimations: false,
     );
     expectFadeIn(tester, duration: const Duration(milliseconds: 200));

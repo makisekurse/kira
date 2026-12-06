@@ -325,13 +325,18 @@ class _LocalNovelDetailPageState extends ConsumerState<LocalNovelDetailPage> {
                 child: SizedBox(
                   width: 120,
                   height: 160,
-                  child:
-                      local.coverPath != null &&
-                          File(local.coverPath!).existsSync()
+                  child: local.coverPath != null && local.coverPath!.isNotEmpty
                       ? CoverBrightnessFilter(
                           child: Image.file(
                             File(local.coverPath!),
                             fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => ColoredBox(
+                              color: cs.surfaceContainerHighest,
+                              child: Icon(
+                                Icons.menu_book_outlined,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
                           ),
                         )
                       : ColoredBox(

@@ -661,6 +661,7 @@ extension _ReaderPageMode on _ReaderPageState {
               _programmaticTargetPageItem = null;
             }
             _onPageChangedSeq++;
+            _durationTracker.markActivity();
             final item = _pageItems[itemIndex];
             switch (item) {
               case ReaderCatalogExitPageItem():

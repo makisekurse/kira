@@ -150,6 +150,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   Future<void> _lastWrite = Future<void>.value();
   Future<void> _statsQueue = Future<void>.value();
   final _statsSettings = ReaderSettings();
+  final _durationTracker = ReadingDurationTracker(isNovel: true);
   bool _statsEnabled = ReadingStats.isEnabled;
   bool _statsForeground = true;
   ModalRoute<dynamic>? _statsRoute;
@@ -249,6 +250,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _statsRoute = ModalRoute.of(context);
+    _syncReadingDurationTracker();
     if (_systemPadding == null) {
       _systemPadding = MediaQuery.paddingOf(context);
       // 先保存常规系统栏 inset，再同步首次进入的沉浸模式。
@@ -804,6 +806,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
     } finally {
       if (_active(session) && request == _request) {
         setState(() => _loading = false);
+        _syncReadingDurationTracker();
         if (_error != null || _document == null || _document!.itemCount == 0) {
           _setToolbarVisible(true);
         }
@@ -1328,9 +1331,11 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       // 在关闭前台闸门前补采最后一帧；之后连恢复/分页迟到回调也不可记账。
       unawaited(_flush());
       if (_statsForeground) setState(() => _statsForeground = false);
+      _syncReadingDurationTracker();
       _setScreenOn(false);
     } else {
       if (!_statsForeground) setState(() => _statsForeground = true);
+      _syncReadingDurationTracker();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _sampleReadingStats();
       });
@@ -1368,6 +1373,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   @override
   void dispose() {
     unawaited(_flush());
+    unawaited(_durationTracker.dispose());
     _disposed = true;
     ++_session;
     ++_request;

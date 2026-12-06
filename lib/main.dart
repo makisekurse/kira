@@ -14,6 +14,7 @@ import 'package:system_fonts/system_fonts.dart';
 
 import 'api/copy_settings_auto_updater.dart';
 import 'l10n/app_localizations.dart';
+import 'models/download_activity_snapshot.dart';
 import 'models/theme_settings.dart';
 import 'models/user_manager.dart';
 import 'providers/app_providers.dart';
@@ -33,6 +34,7 @@ import 'utils/kira_links.dart';
 import 'utils/network_proxy.dart';
 import 'utils/novel_download_manager.dart';
 import 'utils/settings_backup.dart';
+import 'utils/settings_rebuild_guard.dart';
 import 'utils/sr_queue_manager.dart';
 import 'widgets/backup_recovery_app.dart';
 import 'widgets/startup_failure_app.dart';
@@ -203,20 +205,18 @@ Future<void> _bootstrap() async {
     novelDownloads,
     srQueue,
   ]);
-  await _startupStep(
-    'download_foreground',
-    () async => DownloadForegroundController(
+  await _startupStep('download_foreground', () async {
+    DownloadActivitySnapshot combinedActivity() =>
+        DownloadForegroundController.comicActivity(comicDownloads.tasks) +
+        novelDownloads.activity;
+    return DownloadForegroundController(
       listenable: downloadListenable,
-      activity: () =>
-          DownloadForegroundController.comicActivity(comicDownloads.tasks) +
-          novelDownloads.activity,
+      activity: combinedActivity,
       hasExtraRunnableWork: () => srQueue.hasActiveBackgroundWork,
       customText: (l10n) {
         final srText = srQueue.foregroundNotificationText;
         if (srText == null) return null;
-        final combined =
-            DownloadForegroundController.comicActivity(comicDownloads.tasks) +
-            novelDownloads.activity;
+        final combined = combinedActivity();
         if (combined.hasRunnableWork) {
           return '${DownloadForegroundController.composeActivityText(l10n, combined)} · $srText';
         }
@@ -229,8 +229,8 @@ Future<void> _bootstrap() async {
         unawaited(novelDownloads.pauseDownloads());
         srQueue.pauseAll();
       },
-    ).attach(),
-  );
+    ).attach();
+  });
   // 启动时若 COPY 高级设置过时（>1天），后台自动更新；失败静默。
   CopySettingsAutoUpdater.maybeUpdateOnStartup();
   unawaited(_clearExpiredCacheInBackground());
@@ -271,8 +271,10 @@ Future<void> _bootstrap() async {
 
 /// 允许鼠标拖拽触发滚动和下拉刷新（桌面端适配）
 class _AppScrollBehavior extends MaterialScrollBehavior {
+  const _AppScrollBehavior();
+
   @override
-  Set<PointerDeviceKind> get dragDevices => {
+  Set<PointerDeviceKind> get dragDevices => const {
     PointerDeviceKind.touch,
     PointerDeviceKind.mouse,
     PointerDeviceKind.trackpad,
@@ -286,7 +288,8 @@ class KiraApp extends ConsumerStatefulWidget {
   ConsumerState<KiraApp> createState() => _KiraAppState();
 }
 
-class _KiraAppState extends ConsumerState<KiraApp> with WidgetsBindingObserver {
+class _KiraAppState extends ConsumerState<KiraApp>
+    with WidgetsBindingObserver, SettingsRebuildGuard<KiraApp> {
   final _user = UserManager();
 
   /// 根 ScaffoldMessenger，用于在任意页面上方弹出「检测到分享链接」提示。
@@ -305,6 +308,22 @@ class _KiraAppState extends ConsumerState<KiraApp> with WidgetsBindingObserver {
   );
 
   CorePalettes? _dynamicPalettes;
+
+  @override
+  Object watchedSettings() => (
+    _user.themeMode,
+    _user.themeColor,
+    _user.theme.customThemeColor,
+    _user.themeVariant,
+    _user.theme.useDynamicColor,
+    _user.theme.amoledDark,
+    _user.theme.cardShadowElevation,
+    _user.theme.appFontFamily,
+    _user.desktopFontFamily,
+    _user.theme.defaultFontSize,
+    _user.theme.reduceMotion,
+    _user.locale,
+  );
 
   Future<void> _loadDynamicPalettes() async {
     if (!AppPlatform.supportsDynamicColor) return;
@@ -355,7 +374,7 @@ class _KiraAppState extends ConsumerState<KiraApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _user.addListener(_onChanged);
+    _user.addListener(handleSettingsChanged);
     WidgetsBinding.instance.addObserver(this);
     // 定时备份只在应用运行期间生效：启动后复查一次是否已到期。
     ref.read(backupSchedulerProvider).start();
@@ -432,7 +451,7 @@ class _KiraAppState extends ConsumerState<KiraApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    _user.removeListener(_onChanged);
+    _user.removeListener(handleSettingsChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -499,10 +518,6 @@ class _KiraAppState extends ConsumerState<KiraApp> with WidgetsBindingObserver {
         ),
       );
     }
-  }
-
-  void _onChanged() {
-    if (mounted) setState(() {});
   }
 
   ThemeData _buildTheme(Brightness brightness, [CorePalettes? dynamicPalette]) {
@@ -646,7 +661,7 @@ class _KiraAppState extends ConsumerState<KiraApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      scrollBehavior: _AppScrollBehavior(),
+      scrollBehavior: const _AppScrollBehavior(),
       builder: _buildAppContent,
       theme: _buildTheme(Brightness.light, _dynamicPalettes),
       darkTheme: _buildTheme(Brightness.dark, _dynamicPalettes),

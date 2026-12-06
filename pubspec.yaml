@@ -86,7 +86,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/ic_launcher.png
-    - assets/ic_launcher_1.png
     - assets/github.svg
     - assets/reader_restore/
   shaders:

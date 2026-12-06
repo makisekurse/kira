@@ -594,9 +594,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appearanceTitle => '外观';
 
   @override
-  String get appearanceLogoChanged => '桌面图标已更换，可能需要重启应用后生效';
-
-  @override
   String get appearanceColorPickerHeading => '点击色盘选择一个自定义主题色';
 
   @override
@@ -633,9 +630,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appearanceFloatingNavTitle => '悬浮导航栏';
-
-  @override
-  String get appearanceAppIcon => '应用图标';
 
   @override
   String get appearanceRefreshRateTitle => '屏幕刷新率';
@@ -1328,6 +1322,35 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get statsPagesRead => '页数';
+
+  @override
+  String get statsReadingDuration => '阅读时长';
+
+  @override
+  String statsTodayDuration(String duration) {
+    return '今日 $duration';
+  }
+
+  @override
+  String get statsRecordDuration => '漫画与轻小说的累计阅读时长';
+
+  @override
+  String get statsDurationLessThanMinute => '<1 分钟';
+
+  @override
+  String statsDurationMinutes(int minutes) {
+    return '$minutes 分钟';
+  }
+
+  @override
+  String statsDurationHours(int hours) {
+    return '$hours 小时';
+  }
+
+  @override
+  String statsDurationHoursMinutes(int hours, int minutes) {
+    return '$hours 小时 $minutes 分';
+  }
 
   @override
   String get statsTopTags => '常看类型';
@@ -5308,9 +5331,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get appearanceTitle => '外觀';
 
   @override
-  String get appearanceLogoChanged => '桌面圖示已更換，可能需要重啟應用後生效';
-
-  @override
   String get appearanceColorPickerHeading => '點擊色盤選擇一個自訂主題色';
 
   @override
@@ -5347,9 +5367,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get appearanceFloatingNavTitle => '懸浮導覽列';
-
-  @override
-  String get appearanceAppIcon => '應用圖示';
 
   @override
   String get appearanceRefreshRateTitle => '螢幕重新整理率';
@@ -6042,6 +6059,35 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get statsPagesRead => '頁數';
+
+  @override
+  String get statsReadingDuration => '閱讀時長';
+
+  @override
+  String statsTodayDuration(String duration) {
+    return '今日 $duration';
+  }
+
+  @override
+  String get statsRecordDuration => '漫畫與輕小說的累計閱讀時長';
+
+  @override
+  String get statsDurationLessThanMinute => '<1 分鐘';
+
+  @override
+  String statsDurationMinutes(int minutes) {
+    return '$minutes 分鐘';
+  }
+
+  @override
+  String statsDurationHours(int hours) {
+    return '$hours 小時';
+  }
+
+  @override
+  String statsDurationHoursMinutes(int hours, int minutes) {
+    return '$hours 小時 $minutes 分';
+  }
 
   @override
   String get statsTopTags => '常看類型';

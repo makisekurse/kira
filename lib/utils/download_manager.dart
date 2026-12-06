@@ -189,6 +189,7 @@ class DownloadManager extends ChangeNotifier {
   Future<void> _deleteWriteTail = Future.value();
   final Map<String, Future<void>> _comicMetadataWriteTails = {};
   final Map<String, Future<void>> _chapterMetadataWriteTails = {};
+  final Map<String, LocalComicInfo?> _comicInfoCache = {};
 
   int _batchSucceeded = 0;
 

@@ -31,8 +31,10 @@ extension _ReaderChapterData on _ReaderPageState {
       }
     }
     if (call.method == 'volumeUp') {
+      _durationTracker.markActivity();
       _prevPage(forceInstant: rapid, suppressBoundaryToast: nativeRepeat);
     } else {
+      _durationTracker.markActivity();
       _nextPage(forceInstant: rapid, suppressBoundaryToast: nativeRepeat);
     }
   }
@@ -42,6 +44,8 @@ extension _ReaderChapterData on _ReaderPageState {
     if (!should) {
       _endVolumeKeyRapidTurn();
     }
+    if (_lastVolumeIntercept == should) return;
+    _lastVolumeIntercept = should;
     _setVolumeIntercept(should);
   }
 
@@ -56,6 +60,7 @@ extension _ReaderChapterData on _ReaderPageState {
       _setState(() {});
     }
     _updateVolumeIntercept();
+    _syncReadingDurationTracker();
   }
 
   Future<void> _setVolumeIntercept(bool enabled) async {
@@ -92,6 +97,7 @@ extension _ReaderChapterData on _ReaderPageState {
       }
       _scrollTailIndex = -1;
     });
+    _syncReadingDurationTracker();
     try {
       // 进章前先并行解析已安装的 AI 模型（纯本地文件读取 <2ms），确保首帧即可识别超分状态不闪切；
       // 不在路由转场动画期间抢跑拉起原生 Vulkan 计算设备，避免与 Flutter Impeller 争抢驱动锁。
@@ -139,6 +145,9 @@ extension _ReaderChapterData on _ReaderPageState {
         _imageRetryCounts.clear();
         _imageRetryTokens.clear();
         _imageNaturalSizes.clear();
+        _resolvingImageSizes.clear();
+        _cachedTypicalAspectRatio = null;
+        _typicalAspectRatioDirty = true;
         _failedImageSources.clear();
         _mountedOriginalPageKeys.clear();
         // 重置连续阅读链：首项即当前章节。
@@ -160,6 +169,7 @@ extension _ReaderChapterData on _ReaderPageState {
         _scrollModeInitialAlignment = 0.0;
         _bumpScrollWidgetVersion();
       });
+      _syncReadingDurationTracker();
       if (_isPageMode) {
         final oldController = _pageController;
         final rawGlobal = _chainChapterStart(_chainIndex) + (startPage - 1);
@@ -185,7 +195,6 @@ extension _ReaderChapterData on _ReaderPageState {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _preloadImages(startPage - 1, range: _activeSrProfile != null ? 1 : 2);
-        // Chapter switches interrupt auto-scroll; resume after rebuild if enabled.
         // Chapter switches interrupt auto-scroll; resume after rebuild if enabled.
         // Wait for first images to load before resuming to avoid scrolling blanks.
         if (_autoScrollEnabled && !_isPageMode) {
@@ -218,6 +227,7 @@ extension _ReaderChapterData on _ReaderPageState {
           }
           if (forceRefresh) _refreshingChapter = false;
         });
+        _syncReadingDurationTracker();
         if (forceRefresh) {
           showToast(
             context,

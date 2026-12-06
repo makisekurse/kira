@@ -8,6 +8,15 @@ extension _NovelReaderStatsPart on _NovelReaderPageState {
       (_statsRoute?.isCurrent ?? true) &&
       ReadingStats.isEnabled;
 
+  void _syncReadingDurationTracker() {
+    final active =
+        _canCollectReadingStats &&
+        _error == null &&
+        _document != null &&
+        _document!.itemCount > 0;
+    _durationTracker.setActive(active);
+  }
+
   void _initializeReadingStats() {
     if (!ReadingStats.isEnabled) return;
     _statsQueue = _statsQueue.then((_) async {
@@ -24,6 +33,7 @@ extension _NovelReaderStatsPart on _NovelReaderPageState {
     if (enabled == _statsEnabled) return;
     _statsEnabled = enabled;
     if (enabled) _initializeReadingStats();
+    _syncReadingDurationTracker();
     _refresh(() {});
   }
 
@@ -38,6 +48,7 @@ extension _NovelReaderStatsPart on _NovelReaderPageState {
 
   void _recordVisibleText(List<NovelVisibleTextRange> ranges) {
     if (!_canCollectReadingStats) return;
+    _durationTracker.markActivity();
     final pathWord = _pathWord;
     final readAt = DateTime.now();
     // 所有身份和原文引用在同步阶段捕获，异步排队不再读取新卷/新书状态。
@@ -81,6 +92,7 @@ extension _NovelReaderStatsPart on _NovelReaderPageState {
 
   Future<void> _flushReadingStats() async {
     try {
+      await _durationTracker.flush();
       await _statsQueue;
       await ReadingStats.flush();
     } catch (error, stack) {

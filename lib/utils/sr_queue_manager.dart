@@ -31,10 +31,8 @@ export 'sr_disk_cache.dart' show SrChapterCacheInfo;
 part 'sr_queue_batch.dart';
 
 typedef SrSourceFileResolver = Future<File?> Function(SrPageSpec spec);
-typedef SrChapterDetailResolver = Future<ChapterDetail?> Function(
-  String comicPathWord,
-  String chapterUuid,
-);
+typedef SrChapterDetailResolver =
+    Future<ChapterDetail?> Function(String comicPathWord, String chapterUuid);
 typedef SrModelResolver = Future<InstalledSrModel?> Function(String modelId);
 typedef SrBatteryReader = Future<({int level, bool charging})> Function();
 
@@ -192,6 +190,9 @@ class SrQueueManager extends ChangeNotifier {
   final ValueNotifier<bool> uiInteractionActive = ValueNotifier<bool>(false);
   Completer<void>? _uiIdleCompleter;
   Timer? _uiInteractionSafetyTimer;
+  Directory? _cachedWorkDir;
+  Timer? _persistDebounceTimer;
+  Future<void> _persistTail = Future<void>.value();
 
   bool _initialized = false;
   Future<void>? _initFuture;
@@ -291,7 +292,12 @@ class SrQueueManager extends ChangeNotifier {
 
   Future<void> _doInit() async {
     await diskCache.ensureInitialized();
-    unawaited(SrDiagnostics.instance.init());
+    await SrDiagnostics.instance.init();
+    // 若上次原生推理阶段出现异常中断（驱动闪退/强杀），自动清理落盘 Vulkan 管线缓存，
+    // 防止损坏的驱动二进制管线导致下次进入漫画循环闪退。
+    if (SrDiagnostics.instance.previousInterruptedBreadcrumb != null) {
+      await _purgeCorruptedVulkanPipelineCaches();
+    }
     await _sweepOrphanWorkFiles();
     if (_enablePersistence) {
       await _loadPersistedQueue();
@@ -303,6 +309,38 @@ class SrQueueManager extends ChangeNotifier {
     await _refreshBatteryGuard(force: true);
     _promoteDownloadedWaitingTasks();
     _schedulePump();
+  }
+
+  Future<void> _purgeCorruptedVulkanPipelineCaches() async {
+    if (_workDirOverride != null) return;
+    try {
+      final tmp = await getTemporaryDirectory();
+      final targets = [
+        File(
+          p.join(tmp.path, 'kira_ncnn_cache', 'kira_ncnn_vk_pipeline.cache'),
+        ),
+        File(
+          p.join(
+            tmp.path,
+            'kira_restore_cache',
+            'kira_restore_vk_pipeline.cache',
+          ),
+        ),
+      ];
+      for (final f in targets) {
+        if (await f.exists()) {
+          await f.delete();
+        }
+      }
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_queue.purge_vk_pipeline_cache',
+        ),
+      );
+    }
   }
 
   /// 提前预热对应引擎的后台 Isolate（进章节加载元数据同时并发调用，减少首张等待）。
@@ -345,19 +383,11 @@ class SrQueueManager extends ChangeNotifier {
     int pageIndex,
   ) {
     final key = _ephemeralKey(comicPathWord, chapterUuid, profileId, pageIndex);
-    final file = _ephemeralFiles[key];
-    if (file == null) return null;
-    if (!file.existsSync()) {
-      _ephemeralFiles.remove(key);
-      return null;
-    }
-    return file;
+    return _ephemeralFiles[key];
   }
 
   static void _evictEphemeralImage(File file) {
-    try {
-      PaintingBinding.instance.imageCache.evict(FileImage(file));
-    } catch (_) {}
+    SrDiskCache.evictFileFromImageCache(file);
   }
 
   void _storeEphemeralFile(SrPageSpec spec, File file) {
@@ -383,7 +413,7 @@ class SrQueueManager extends ChangeNotifier {
 
   /// 立即清空并删除所有非 AI（Vulkan）临时会话增强文件（阅后即删）。
   void clearEphemeralCache() {
-    _ephemeralGeneration++;
+    final sweepGen = ++_ephemeralGeneration;
     final hadEntries = _ephemeralFiles.isNotEmpty;
     if (hadEntries) {
       final files = List<File>.of(_ephemeralFiles.values);
@@ -396,7 +426,7 @@ class SrQueueManager extends ChangeNotifier {
         ephemeralRevision.value++;
       }
     }
-    unawaited(_sweepEphemeralDir());
+    unawaited(_sweepEphemeralDir(sweepGen));
   }
 
   void _pruneEphemeralOutsideActiveChapters() {
@@ -696,6 +726,14 @@ class SrQueueManager extends ChangeNotifier {
     Duration maxHold = const Duration(milliseconds: 650),
   }) {
     if (_disposed) return;
+    void notifyNativeUiBusy(bool busy) {
+      _superResBackend.setUiBusy(busy);
+      final restore = _restoreBackend;
+      if (restore is VulkanRestoreBackend) {
+        restore.setUiBusy(busy);
+      }
+    }
+
     if (active) {
       _uiInteractionSafetyTimer?.cancel();
       _uiInteractionSafetyTimer = Timer(maxHold, () {
@@ -707,7 +745,7 @@ class SrQueueManager extends ChangeNotifier {
       if (!uiInteractionActive.value) {
         uiInteractionActive.value = true;
         _uiIdleCompleter ??= Completer<void>();
-        _superResBackend.setUiBusy(true);
+        notifyNativeUiBusy(true);
       }
       return;
     }
@@ -716,7 +754,7 @@ class SrQueueManager extends ChangeNotifier {
     _uiInteractionSafetyTimer = null;
     if (!uiInteractionActive.value) return;
     uiInteractionActive.value = false;
-    _superResBackend.setUiBusy(false);
+    notifyNativeUiBusy(false);
     final idle = _uiIdleCompleter;
     _uiIdleCompleter = null;
     if (idle != null && !idle.isCompleted) {
@@ -958,7 +996,7 @@ class SrQueueManager extends ChangeNotifier {
             pageIndex: spec.pageIndex,
             actualFilePath: candidatePath,
             limitMb: _readerSettings.srCacheLimitMb,
-            protectedChapterKeys: _protectedChapterScopes,
+            protectedChapterKeysProvider: () => _protectedChapterScopes,
           );
           return SrPageResult(
             status: SrPageOutcomeStatus.cacheHit,
@@ -1055,8 +1093,13 @@ class SrQueueManager extends ChangeNotifier {
             error: decode.error ?? '原图解码失败',
           );
         } else {
-          // 在 GPU 计算当页的同时，并行让 decodePool 预解码下一页！
-          if (nextHint != null && nextHint.pageKey != spec.pageKey) {
+          // 首次冷启动 AI 超分引擎（Vulkan 实例与管线编译峰值内存最高）时跳过并行预解码，
+          // 避免与 Bitmap/DirectByteBuffer 叠加引发低内存强杀；引擎温热后恢复流水线重叠预解码。
+          final isColdFirstAiInit =
+              spec.profile.isAiNcnn && activeAiBackendName == null;
+          if (!isColdFirstAiInit &&
+              nextHint != null &&
+              nextHint.pageKey != spec.pageKey) {
             _schedulePreDecode(nextHint);
           }
 
@@ -1401,7 +1444,7 @@ class SrQueueManager extends ChangeNotifier {
             pageIndex: spec.pageIndex,
             actualFilePath: writtenPath,
             limitMb: _readerSettings.srCacheLimitMb,
-            protectedChapterKeys: _protectedChapterScopes,
+            protectedChapterKeysProvider: () => _protectedChapterScopes,
           );
         }
       } else {
@@ -1512,16 +1555,31 @@ class SrQueueManager extends ChangeNotifier {
         timeoutSeconds: _readerSettings.imageLoadTimeout,
       );
       return await cache.getSingleFile(spec.imageSource);
-    } catch (_) {
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_queue.resolve_source_file',
+        ),
+      );
       return null;
     }
   }
 
   Future<Directory> _resolveWorkDir() async {
+    final cached = _cachedWorkDir;
+    if (cached != null) {
+      if (!await cached.exists()) {
+        await cached.create(recursive: true);
+      }
+      return cached;
+    }
     if (_workDirOverride != null) {
       if (!await _workDirOverride.exists()) {
         await _workDirOverride.create(recursive: true);
       }
+      _cachedWorkDir = _workDirOverride;
       return _workDirOverride;
     }
     final tmp = await getTemporaryDirectory();
@@ -1529,6 +1587,7 @@ class SrQueueManager extends ChangeNotifier {
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
+    _cachedWorkDir = dir;
     return dir;
   }
 
@@ -1541,12 +1600,15 @@ class SrQueueManager extends ChangeNotifier {
     return dir;
   }
 
-  Future<void> _sweepEphemeralDir() async {
+  Future<void> _sweepEphemeralDir(int capturedGen) async {
     try {
+      if (capturedGen != _ephemeralGeneration) return;
       final workDir = await _resolveWorkDir();
+      if (capturedGen != _ephemeralGeneration) return;
       final dir = Directory(p.join(workDir.path, _ephemeralDirName));
       if (!await dir.exists()) return;
       await for (final entity in dir.list(followLinks: false)) {
+        if (capturedGen != _ephemeralGeneration) return;
         try {
           await entity.delete(recursive: true);
         } catch (_) {}
@@ -1567,10 +1629,12 @@ class SrQueueManager extends ChangeNotifier {
   }
 
   static void _tryDeleteQuietly(String path) {
-    try {
-      final f = File(path);
-      if (f.existsSync()) f.deleteSync();
-    } catch (_) {}
+    unawaited(() async {
+      try {
+        final f = File(path);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }());
   }
 
   /// 当前受 LRU 保护的章节作用域集合（在读、在队，以及用户开启保护后的全部已下载/已导入离线章节）。
@@ -1626,10 +1690,14 @@ class SrQueueManager extends ChangeNotifier {
     }
   }
 
-  /// 系统发出内存告警时安全回收闲置 GPU 资源。
+  /// 系统发出内存告警时安全回收闲置 GPU 资源；阅读会话或前台队列活跃期间绝不销毁重建原生设备。
   Future<void> onMemoryPressure() async {
     if (_disposed) return;
-    if (!hasActiveBackgroundWork && _inFlightPageKey == null) {
+    if (!hasActiveBackgroundWork &&
+        _inFlightPageKey == null &&
+        _activeReadingChapterScopes.isEmpty &&
+        _p0Queue.isEmpty &&
+        _p1Queue.isEmpty) {
       await releaseIdleResources();
     } else {
       await _trimIdleMemory();
@@ -1666,7 +1734,7 @@ class SrQueueManager extends ChangeNotifier {
     }
     await _superResBackend.releaseResources();
     if (changed) {
-      _notifyAndPersist();
+      _notifyAndPersist(immediate: true);
     }
   }
 
@@ -1681,8 +1749,11 @@ class SrQueueManager extends ChangeNotifier {
 
   @override
   Future<void> dispose() async {
+    await _flushPersistQueue();
     setUiInteractionActive(false);
     _disposed = true;
+    _persistDebounceTimer?.cancel();
+    _persistDebounceTimer = null;
     _uiInteractionSafetyTimer?.cancel();
     _uiInteractionSafetyTimer = null;
     final idle = _uiIdleCompleter;

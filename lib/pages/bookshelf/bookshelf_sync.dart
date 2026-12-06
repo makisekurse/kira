@@ -18,6 +18,21 @@ extension _BookshelfSync on _BookshelfPageState {
 
   void _rebuildSearchIndex(List<BookshelfItem> items) {
     final index = <String, String>{};
+    _appendEntriesToSearchIndex(index, items);
+    _searchIndex = index;
+  }
+
+  void _appendSearchIndex(Iterable<BookshelfItem> items) {
+    if (items.isEmpty) return;
+    final index = Map<String, String>.of(_searchIndex);
+    _appendEntriesToSearchIndex(index, items);
+    _searchIndex = index;
+  }
+
+  void _appendEntriesToSearchIndex(
+    Map<String, String> index,
+    Iterable<BookshelfItem> items,
+  ) {
     for (final item in items) {
       final comic = item.comic;
       final parts = <String>[
@@ -28,7 +43,6 @@ extension _BookshelfSync on _BookshelfPageState {
       ];
       index[comic.pathWord] = ZhSearchNormalizer.normalize(parts.join(' '));
     }
-    _searchIndex = index;
   }
 
   bool _hasUpdate(BookshelfItem item) =>
@@ -170,7 +184,7 @@ extension _BookshelfSync on _BookshelfPageState {
     _setState(() => _updatedPathWords = const <String>{});
   }
 
-  /// 后台串行补齐剩余收藏页并整份写入缓存，彻底消除「有更新」筛选空翻与刷新截断。
+  /// 后台串行补齐剩余收藏页并在结束时整份写入缓存，彻底消除「有更新」筛选空翻与刷新截断。
   Future<void> _syncRemainingPages(
     int syncGeneration, {
     bool isManualLoadMore = false,
@@ -182,6 +196,8 @@ extension _BookshelfSync on _BookshelfPageState {
       _loadMoreError = null;
     });
 
+    var syncedAny = false;
+    DateTime? syncedCacheTime;
     try {
       while (mounted &&
           syncGeneration == _syncGeneration &&
@@ -210,21 +226,41 @@ extension _BookshelfSync on _BookshelfPageState {
           break;
         }
 
-        final merged = mergeUniqueItems(_items, data.list);
+        final existingPathWords = <String>{
+          for (final item in _items) item.comic.pathWord,
+        };
+        final added = <BookshelfItem>[
+          for (final item in data.list)
+            if (existingPathWords.add(item.comic.pathWord)) item,
+        ];
+        final merged = added.isEmpty ? _items : [..._items, ...added];
         final nextOffset = _offset + data.list.length;
         final nextTotal = data.total < merged.length
             ? merged.length
             : data.total;
-        final localState = await _resolveLocalState(merged);
+        final deltaLocal = added.isEmpty
+            ? null
+            : await _resolveLocalState(added);
         if (!mounted || syncGeneration != _syncGeneration) return;
 
         final cacheTime = _comicCacheTime ?? DateTime.now();
-        _rebuildSearchIndex(merged);
+        _appendSearchIndex(added);
         _setState(() {
           _items = merged;
-          _updatedPathWords = localState.updatedPathWords;
-          _localReadChapterIds = localState.readChapterIds;
-          _localLatestChapters = localState.latestChapterNames;
+          if (deltaLocal != null) {
+            _updatedPathWords = {
+              ..._updatedPathWords,
+              ...deltaLocal.updatedPathWords,
+            };
+            _localReadChapterIds = {
+              ..._localReadChapterIds,
+              ...deltaLocal.readChapterIds,
+            };
+            _localLatestChapters = {
+              ..._localLatestChapters,
+              ...deltaLocal.latestChapterNames,
+            };
+          }
           ++_historyGeneration;
           _total = nextTotal;
           _offset = nextOffset > nextTotal ? nextTotal : nextOffset;
@@ -232,7 +268,8 @@ extension _BookshelfSync on _BookshelfPageState {
           _loadMoreError = null;
         });
         _notifyTotalChanged();
-        unawaited(_saveComicCache(merged, nextTotal, cacheTime, _ordering));
+        syncedAny = true;
+        syncedCacheTime = cacheTime;
       }
     } catch (e, stack) {
       unawaited(
@@ -249,6 +286,16 @@ extension _BookshelfSync on _BookshelfPageState {
         _setState(() => _loadMoreError = NetworkError.message(e));
       }
     } finally {
+      if (syncedAny && syncGeneration == _syncGeneration) {
+        unawaited(
+          _saveComicCache(
+            _items,
+            _total,
+            syncedCacheTime ?? _comicCacheTime ?? DateTime.now(),
+            _ordering,
+          ),
+        );
+      }
       if (mounted && syncGeneration == _syncGeneration) {
         _setState(() {
           _syncingAll = false;

@@ -2,17 +2,61 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <fstream>
+#include <mutex>
+
+#ifdef __ANDROID__
+#include <sys/resource.h>
+#endif
 
 namespace kira_restore {
 
 namespace {
 
 constexpr int32_t kMinRestoreDimension = 8;
+constexpr int64_t kMaxRestoreUiYieldMs = 600;
 std::atomic<int32_t> g_restore_cancel_gen{0};
+std::atomic<int32_t> g_restore_ui_busy{0};
+std::mutex g_restore_ui_busy_mu;
+std::condition_variable g_restore_ui_busy_cv;
+
+void lowerRestoreWorkerThreadPriority() {
+#ifdef __ANDROID__
+  thread_local bool priority_lowered = false;
+  if (!priority_lowered) {
+    priority_lowered = true;
+    setpriority(PRIO_PROCESS, 0, 10);
+  }
+#endif
+}
+
+bool isRestoreCancelled(int32_t expected_gen) {
+  return expected_gen > 0 &&
+         g_restore_cancel_gen.load(std::memory_order_acquire) != expected_gen;
+}
+
+bool waitWhileRestoreUiBusy(int32_t expected_gen) {
+  if (g_restore_ui_busy.load(std::memory_order_acquire) == 0) {
+    return isRestoreCancelled(expected_gen);
+  }
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::milliseconds(kMaxRestoreUiYieldMs);
+  std::unique_lock<std::mutex> lock(g_restore_ui_busy_mu);
+  while (g_restore_ui_busy.load(std::memory_order_acquire) != 0) {
+    if (isRestoreCancelled(expected_gen)) return true;
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) break;
+    const auto step = std::min(deadline, now + std::chrono::milliseconds(25));
+    g_restore_ui_busy_cv.wait_until(lock, step);
+  }
+  return isRestoreCancelled(expected_gen);
+}
 
 void copyError(const std::string& msg, char* buf, size_t cap) {
   if (!buf || cap == 0) return;
@@ -586,9 +630,12 @@ bool Engine::runTileWithSize(const LoadedModel& model,
     const bool is_final = (s + 1 == total_stages);
     VkImage target_img = imageForSlot(model, st.target_slot);
 
+    // Establish a WAR execution dependency against prior compute stage reads
+    // whenever a multi-stage model reuses an intermediate slot.
     cmdImageBarrier(vk_, cmd_buf_, target_img, VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_WRITE_BIT,
-                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                    s == 0 ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                           : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
     const uint32_t span_x = static_cast<uint32_t>(ext_w) * st.dispatch_scale_x;
@@ -728,6 +775,7 @@ int32_t Engine::runImage(int32_t model_id,
                          int32_t tile_size,
                          int32_t expected_gen,
                          std::string& err) {
+  lowerRestoreWorkerThreadPriority();
   auto it = models_.find(model_id);
   if (it == models_.end()) {
     err = "Requested restore model is not loaded";
@@ -738,8 +786,7 @@ int32_t Engine::runImage(int32_t model_id,
     err = "Invalid image dimensions or pointers";
     return KIRA_RESTORE_ERR;
   }
-  if (expected_gen > 0 &&
-      g_restore_cancel_gen.load(std::memory_order_acquire) != expected_gen) {
+  if (isRestoreCancelled(expected_gen)) {
     return KIRA_RESTORE_CANCELLED;
   }
 
@@ -777,9 +824,7 @@ int32_t Engine::runImage(int32_t model_id,
 
   for (int32_t ty = 0; ty < height; ty += effective_tile) {
     for (int32_t tx = 0; tx < width; tx += effective_tile) {
-      if (expected_gen > 0 &&
-          g_restore_cancel_gen.load(std::memory_order_acquire) !=
-              expected_gen) {
+      if (waitWhileRestoreUiBusy(expected_gen)) {
         return KIRA_RESTORE_CANCELLED;
       }
       if (!runTileWithSize(model, src_rgba, width, height, dst_rgba, tx, ty,
@@ -808,14 +853,23 @@ void kira_restore_free(void* ptr) { std::free(ptr); }
 KiraRestoreEngine* kira_restore_create(int32_t allow_software,
                                        char* err_buf,
                                        size_t err_cap) {
-  auto* engine = new KiraRestoreEngine();
-  std::string err;
-  if (!engine->impl.init(allow_software != 0, err)) {
-    kira_restore::copyError(err, err_buf, err_cap);
-    delete engine;
+  try {
+    auto* engine = new KiraRestoreEngine();
+    std::string err;
+    if (!engine->impl.init(allow_software != 0, err)) {
+      kira_restore::copyError(err, err_buf, err_cap);
+      delete engine;
+      return nullptr;
+    }
+    return engine;
+  } catch (const std::exception& e) {
+    kira_restore::copyError(e.what(), err_buf, err_cap);
+    return nullptr;
+  } catch (...) {
+    kira_restore::copyError("Unknown native exception in kira_restore_create",
+                            err_buf, err_cap);
     return nullptr;
   }
-  return engine;
 }
 
 void kira_restore_destroy(KiraRestoreEngine* engine) { delete engine; }
@@ -827,17 +881,42 @@ const char* kira_restore_device_name(const KiraRestoreEngine* engine) {
 int32_t kira_restore_set_cache_dir(KiraRestoreEngine* engine,
                                    const char* cache_dir) {
   if (!engine) return -1;
-  return engine->impl.setCacheDir(cache_dir) ? 0 : -1;
+  try {
+    return engine->impl.setCacheDir(cache_dir) ? 0 : -1;
+  } catch (...) {
+    return -1;
+  }
 }
 
 int32_t kira_restore_bump_generation(void) {
-  return kira_restore::g_restore_cancel_gen.fetch_add(
-             1, std::memory_order_acq_rel) +
-         1;
+  const int32_t next = kira_restore::g_restore_cancel_gen.fetch_add(
+                           1, std::memory_order_acq_rel) +
+                       1;
+  {
+    std::lock_guard<std::mutex> lock(kira_restore::g_restore_ui_busy_mu);
+  }
+  kira_restore::g_restore_ui_busy_cv.notify_all();
+  return next;
 }
 
 int32_t kira_restore_current_generation(void) {
   return kira_restore::g_restore_cancel_gen.load(std::memory_order_acquire);
+}
+
+void kira_restore_set_ui_busy(int32_t busy) {
+  const int32_t normalized = busy != 0 ? 1 : 0;
+  const int32_t prev = kira_restore::g_restore_ui_busy.exchange(
+      normalized, std::memory_order_acq_rel);
+  if (prev != 0 && normalized == 0) {
+    {
+      std::lock_guard<std::mutex> lock(kira_restore::g_restore_ui_busy_mu);
+    }
+    kira_restore::g_restore_ui_busy_cv.notify_all();
+  }
+}
+
+int32_t kira_restore_is_ui_busy(void) {
+  return kira_restore::g_restore_ui_busy.load(std::memory_order_acquire);
 }
 
 int32_t kira_restore_load_model(KiraRestoreEngine* engine,
@@ -850,12 +929,22 @@ int32_t kira_restore_load_model(KiraRestoreEngine* engine,
     kira_restore::copyError("Engine is null", err_buf, err_cap);
     return -1;
   }
-  std::string err;
-  if (!engine->impl.loadModel(model_id, pack_bytes, pack_len, err)) {
-    kira_restore::copyError(err, err_buf, err_cap);
+  try {
+    std::string err;
+    if (!engine->impl.loadModel(model_id, pack_bytes, pack_len, err)) {
+      kira_restore::copyError(err, err_buf, err_cap);
+      return -1;
+    }
+    return 0;
+  } catch (const std::exception& e) {
+    kira_restore::copyError(e.what(), err_buf, err_cap);
+    return -1;
+  } catch (...) {
+    kira_restore::copyError(
+        "Unknown native exception in kira_restore_load_model", err_buf,
+        err_cap);
     return -1;
   }
-  return 0;
 }
 
 int32_t kira_restore_get_model_scale(const KiraRestoreEngine* engine,
@@ -878,13 +967,22 @@ int32_t kira_restore_run_tile(KiraRestoreEngine* engine,
     kira_restore::copyError("Engine is null", err_buf, err_cap);
     return -1;
   }
-  std::string err;
-  if (!engine->impl.runTile(model_id, src_rgba, width, height, dst_rgba, tile_x,
-                            tile_y, err)) {
-    kira_restore::copyError(err, err_buf, err_cap);
+  try {
+    std::string err;
+    if (!engine->impl.runTile(model_id, src_rgba, width, height, dst_rgba,
+                              tile_x, tile_y, err)) {
+      kira_restore::copyError(err, err_buf, err_cap);
+      return -1;
+    }
+    return 0;
+  } catch (const std::exception& e) {
+    kira_restore::copyError(e.what(), err_buf, err_cap);
+    return -1;
+  } catch (...) {
+    kira_restore::copyError("Unknown native exception in kira_restore_run_tile",
+                            err_buf, err_cap);
     return -1;
   }
-  return 0;
 }
 
 int32_t kira_restore_run_image(KiraRestoreEngine* engine,
@@ -901,14 +999,23 @@ int32_t kira_restore_run_image(KiraRestoreEngine* engine,
     kira_restore::copyError("Engine is null", err_buf, err_cap);
     return KIRA_RESTORE_ERR;
   }
-  std::string err;
-  const int32_t rc = engine->impl.runImage(model_id, src_rgba, width, height,
-                                           dst_rgba, tile_size, expected_gen,
-                                           err);
-  if (rc == KIRA_RESTORE_ERR) {
-    kira_restore::copyError(err, err_buf, err_cap);
+  try {
+    std::string err;
+    const int32_t rc = engine->impl.runImage(
+        model_id, src_rgba, width, height, dst_rgba, tile_size, expected_gen,
+        err);
+    if (rc == KIRA_RESTORE_ERR) {
+      kira_restore::copyError(err, err_buf, err_cap);
+    }
+    return rc;
+  } catch (const std::exception& e) {
+    kira_restore::copyError(e.what(), err_buf, err_cap);
+    return KIRA_RESTORE_ERR;
+  } catch (...) {
+    kira_restore::copyError(
+        "Unknown native exception in kira_restore_run_image", err_buf, err_cap);
+    return KIRA_RESTORE_ERR;
   }
-  return rc;
 }
 
 }  // extern "C"

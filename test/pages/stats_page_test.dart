@@ -735,4 +735,66 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('overview cards display total and today reading duration', (
+    tester,
+  ) async {
+    final today = _dayKey(DateTime.now());
+    SharedPreferences.setMockInitialValues({
+      'reader_reading_stats_enabled': true,
+      'reading_stats_v1': jsonEncode({
+        'comicMeta': {
+          'comic-a': {
+            'name': '漫画A',
+            'tags': ['恋爱'],
+            'chapterImages': {'ch-1': 12},
+          },
+        },
+        'daily': {today: 12},
+        'comicTotalDurationSeconds': 5400, // 1 小时 30 分钟
+        'comicDurationDaily': {today: 1500}, // 今日 25 分钟
+        'novelMeta': {
+          'novel-a': {
+            'name': '小说A',
+            'tags': ['奇幻'],
+            'totalWords': 1000,
+            'chapters': {
+              'v1': {'0': today},
+            },
+          },
+        },
+        'novelDaily': {today: 1000},
+        'novelTotalDurationSeconds': 45, // 不足 1 分钟
+        'novelDurationDaily': {today: 45},
+      }),
+    });
+    ReaderSettings().resetPrefsCache();
+    await ReaderSettings().initFromPrefs(await SharedPreferences.getInstance());
+    ReadingStats.reloadFromPrefs();
+
+    await tester.pumpWidget(_buildTestApp(const StatsPage()));
+    await tester.pumpAndSettle();
+
+    final comicDuration = find.byKey(const ValueKey('stats-comic-duration'));
+    expect(
+      find.descendant(of: comicDuration, matching: find.text('1 小时 30 分')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: comicDuration, matching: find.text('今日 25 分钟')),
+      findsOneWidget,
+    );
+
+    final novelDuration = find.byKey(const ValueKey('stats-novel-duration'));
+    await _showPageItem(tester, novelDuration);
+    expect(
+      find.descendant(of: novelDuration, matching: find.text('<1 分钟')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: novelDuration, matching: find.text('今日 <1 分钟')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

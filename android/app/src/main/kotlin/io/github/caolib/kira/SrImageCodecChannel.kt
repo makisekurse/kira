@@ -215,11 +215,33 @@ internal object SrImageCodecChannel {
 
             val width = rgbaBitmap.width
             val height = rgbaBitmap.height
-            val byteCount = width * height * 4
-            // Allocate direct off-heap buffer to avoid JVM heap spikes on large comic pages.
-            val buffer = ByteBuffer.allocateDirect(byteCount)
-            rgbaBitmap.copyPixelsToBuffer(buffer)
-            buffer.flip()
+            val tightRowBytes = width * 4
+            val byteCount = tightRowBytes * height
+            val buffer: ByteBuffer
+            if (rgbaBitmap.rowBytes == tightRowBytes) {
+                // Allocate direct off-heap buffer to avoid JVM heap spikes on large comic pages.
+                buffer = ByteBuffer.allocateDirect(byteCount)
+                rgbaBitmap.copyPixelsToBuffer(buffer)
+                buffer.flip()
+            } else {
+                // Handle OEM-padded row strides safely by stripping padding per row.
+                val padded = ByteBuffer.allocateDirect(rgbaBitmap.byteCount)
+                rgbaBitmap.copyPixelsToBuffer(padded)
+                padded.flip()
+                buffer = ByteBuffer.allocateDirect(byteCount)
+                val rowStride = rgbaBitmap.rowBytes
+                val rowTmp = ByteArray(tightRowBytes)
+                for (y in 0 until height) {
+                    padded.position(y * rowStride)
+                    padded.get(rowTmp, 0, tightRowBytes)
+                    buffer.put(rowTmp)
+                }
+                buffer.flip()
+            }
+            // Free native Bitmap memory immediately before disk I/O to reduce peak RSS.
+            if (!rgbaBitmap.isRecycled) {
+                rgbaBitmap.recycle()
+            }
 
             val outFile = File(rawOutPath)
             outFile.parentFile?.mkdirs()
@@ -264,14 +286,15 @@ internal object SrImageCodecChannel {
         }
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        var hasTransparency = false
         var actualFormat = requestedFormat.lowercase()
+        val wantJpeg = actualFormat == "jpeg" || actualFormat == "jpg"
+        var hasTransparency = false
         var targetFile = File(outputPath)
         targetFile.parentFile?.mkdirs()
         var tmpFile = File("$outputPath.${System.nanoTime()}.tmp")
         try {
             // Stream raw RGBA in bounded horizontal strips (~2 MB working set instead of 48 MB mmap)
-            // while accurately detecting whether any pixel uses transparency.
+            // while only scanning alpha when JPEG output is requested.
             val stripRows = minOf(ENCODE_STRIP_ROWS, height)
             val rowBytes = width * 4
             val stripBytes = ByteArray(stripRows * rowBytes)
@@ -284,16 +307,27 @@ internal object SrImageCodecChannel {
                     readFully(bis, stripBytes, bytesToRead)
                     val pixelCount = rowsToRead * width
                     var bi = 0
-                    for (pi in 0 until pixelCount) {
-                        val r = stripBytes[bi].toInt() and 0xFF
-                        val g = stripBytes[bi + 1].toInt() and 0xFF
-                        val b = stripBytes[bi + 2].toInt() and 0xFF
-                        val a = stripBytes[bi + 3].toInt() and 0xFF
-                        bi += 4
-                        if (a != 255) {
-                            hasTransparency = true
+                    if (wantJpeg && !hasTransparency) {
+                        for (pi in 0 until pixelCount) {
+                            val r = stripBytes[bi].toInt() and 0xFF
+                            val g = stripBytes[bi + 1].toInt() and 0xFF
+                            val b = stripBytes[bi + 2].toInt() and 0xFF
+                            val a = stripBytes[bi + 3].toInt() and 0xFF
+                            bi += 4
+                            if (a != 255) {
+                                hasTransparency = true
+                            }
+                            stripPixels[pi] = (a shl 24) or (r shl 16) or (g shl 8) or b
                         }
-                        stripPixels[pi] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                    } else {
+                        for (pi in 0 until pixelCount) {
+                            val r = stripBytes[bi].toInt() and 0xFF
+                            val g = stripBytes[bi + 1].toInt() and 0xFF
+                            val b = stripBytes[bi + 2].toInt() and 0xFF
+                            val a = stripBytes[bi + 3].toInt() and 0xFF
+                            bi += 4
+                            stripPixels[pi] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                        }
                     }
                     bitmap.setPixels(stripPixels, 0, width, 0, y, width, rowsToRead)
                     y += rowsToRead
@@ -301,7 +335,7 @@ internal object SrImageCodecChannel {
             }
 
             // If JPEG was requested but image has alpha transparency, switch to WebP cleanly.
-            val useJpeg = (actualFormat == "jpeg" || actualFormat == "jpg") && !hasTransparency
+            val useJpeg = wantJpeg && !hasTransparency
             val compressFormat: Bitmap.CompressFormat
             val clampedQuality: Int
             if (useJpeg) {

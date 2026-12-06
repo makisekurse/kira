@@ -193,6 +193,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// 阅读区域（图片、图片间空白）的单击入口。
   void _handleReadingSurfaceTap() {
+    _durationTracker.markActivity();
     if (_qualityPanelOpen) return;
     if (_flingBrakeGuard.consumeTap()) return;
     _toggleToolbar();
@@ -206,6 +207,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// 双击漫画页切换缩放（未放大时以点击处为中心平滑放大至 1.75×，已放大时平滑复位 1.0× 并恢复翻页）。
   void _handleReaderDoubleTapZoom(Offset? globalPosition) {
+    _durationTracker.markActivity();
     final controller = _isPageMode
         ? _activePageZoomController
         : _scrollZoomController;
@@ -226,6 +228,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       :final scrollDelta,
       :final dragDetails,
     ) when (scrollDelta ?? 0) != 0) {
+      _durationTracker.markActivity();
       _flingBrakeGuard.recordScroll(
         isDrag: dragDetails != null,
         at: DateTime.now(),
@@ -261,10 +264,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   double _instantTurnDragDelta = 0;
   bool _instantTurnCommitted = false;
   bool _volumeChannelAvailable = true;
+  bool? _lastVolumeIntercept;
   int _scrollModeInitialIndex = 0;
   // 列表因裁剪重建时保留当前可见项在视口中的相对位置，避免突然顶对齐。
   double _scrollModeInitialAlignment = 0.0;
   int _scrollWidgetVersion = 0;
+
+  // 阅读时长统计状态：仅当正文已加载、应用在前台、路由当前可见且开启统计时累计。
+  final _durationTracker = ReadingDurationTracker(isNovel: false);
+  bool _readerForeground = true;
+  ModalRoute<dynamic>? _readerRoute;
+  // 路由进场动画期间暂缓原生 Vulkan/ncnn 超分启动，避免首帧与 Impeller 争抢 GPU 驱动。
+  Animation<double>? _routeTransitionAnimation;
+  bool _holdingRouteTransitionUiBusy = false;
 
   // 翻页模式：当前页图片处于捏合放大状态。放大期间单指拖动用于平移图片，
   // 需暂时禁用翻页手势（PageView 滑动/无动画翻页拖拽），否则翻页手势会因
@@ -300,6 +312,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   // 以及在双页模式下识别横图并自动独占单页。
   // Map 保持插入序，超限时淘汰最早写入的项。
   final Map<String, Size> _imageNaturalSizes = {};
+  final Set<String> _resolvingImageSizes = {};
+  double? _cachedTypicalAspectRatio;
+  bool _typicalAspectRatioDirty = true;
   final Set<String> _failedImageSources = {};
   final Set<String> _mountedOriginalPageKeys = {};
 
@@ -432,6 +447,34 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   bool _isFirstLoad = true;
 
+  void _syncReadingDurationTracker() {
+    final active =
+        mounted &&
+        !_loading &&
+        _detail != null &&
+        _readerForeground &&
+        (_readerRoute?.isCurrent ?? true) &&
+        ReadingStats.isEnabled;
+    _durationTracker.setActive(active);
+  }
+
+  void _onRouteTransitionStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      _releaseRouteTransitionUiBusy();
+    }
+  }
+
+  void _releaseRouteTransitionUiBusy() {
+    if (!_holdingRouteTransitionUiBusy) return;
+    _holdingRouteTransitionUiBusy = false;
+    _routeTransitionAnimation?.removeStatusListener(_onRouteTransitionStatus);
+    _routeTransitionAnimation = null;
+    if (!_pageTurnInteracting && !_volumeKeyRapidTurning) {
+      _srQueue.setUiInteractionActive(false);
+    }
+  }
+
   void _expandReaderImageCache() {
     final cache = PaintingBinding.instance.imageCache;
     if (_previousImageCacheMaxBytes != null) return;
@@ -455,6 +498,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _expandReaderImageCache();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _readerForeground =
+        lifecycle == null || lifecycle == AppLifecycleState.resumed;
     if (widget.restoreBackend != null || widget.superResBackend != null) {
       final tmp = Directory.systemTemp.createTempSync('kira_sr_reader_test_');
       _localTestSrTempDir = tmp;
@@ -494,6 +540,30 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    _readerRoute = route;
+    // 首次进入路由转场动画期间短暂挂起原生 Vulkan/ncnn 推理，等路由过渡结束再启动，
+    // 防止进漫画瞬间同时初始化 Vulkan 计算实例与 Impeller 转场渲染引发驱动崩溃或闪退。
+    if (_routeTransitionAnimation == null && !_holdingRouteTransitionUiBusy) {
+      final anim = route?.animation;
+      if (anim != null &&
+          anim.status != AnimationStatus.completed &&
+          anim.status != AnimationStatus.dismissed) {
+        _routeTransitionAnimation = anim;
+        _holdingRouteTransitionUiBusy = true;
+        _srQueue.setUiInteractionActive(
+          true,
+          maxHold: const Duration(milliseconds: 500),
+        );
+        anim.addStatusListener(_onRouteTransitionStatus);
+      }
+    }
+    _syncReadingDurationTracker();
+  }
+
+  @override
   void dispose() {
     _preloadGeneration++;
     _pageSettleTimer?.cancel();
@@ -506,13 +576,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _programmaticTurnSerial++;
     _deferredPageSettleWork = null;
     _pageTurnInteracting = false;
+    _routeTransitionAnimation?.removeStatusListener(_onRouteTransitionStatus);
+    _routeTransitionAnimation = null;
+    _holdingRouteTransitionUiBusy = false;
     _srQueue.setUiInteractionActive(false);
     _restoreReaderImageCache();
     WidgetsBinding.instance.removeObserver(this);
     _user.reader.removeListener(_onScreenOnSettingsChanged);
     _setScreenOn(false);
-    // 进度保存是防抖的，离开阅读页必须立刻落盘，否则最后几页会丢。
+    // 进度与阅读时长统计均为防抖落盘，离开阅读页必须立刻冲刷。
     unawaited(ReadingHistory.flush());
+    unawaited(_durationTracker.dispose().then((_) => ReadingStats.flush()));
     _srQueue.diskCache.removeListener(_onSrStateChanged);
     _srQueue.removeListener(_onSrStateChanged);
     _srQueue.clearForegroundQueue();
@@ -530,6 +604,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         }),
       );
     }
+    _lastVolumeIntercept = false;
     _setVolumeIntercept(false);
     _systemUi.restore();
     _volumeChannel.setMethodCallHandler(null);
@@ -562,7 +637,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (modelId.isNotEmpty) {
       try {
         resolved = await _srModelManager.resolveInstalled(modelId);
-      } catch (_) {
+      } catch (e, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            e,
+            stackTrace: stack,
+            source: 'reader.resolve_ai_sr_model',
+          ),
+        );
         resolved = null;
       }
     }
@@ -579,6 +661,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   void _onScreenOnSettingsChanged() {
     _setScreenOn(_user.reader.keepScreenOn);
+    _syncReadingDurationTracker();
   }
 
   void _setScreenOn(bool enabled) {
@@ -610,12 +693,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _readerForeground = state == AppLifecycleState.resumed;
+    _syncReadingDurationTracker();
     _setScreenOn(
       state == AppLifecycleState.resumed && _user.reader.keepScreenOn,
     );
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      unawaited(_durationTracker.flush().then((_) => ReadingStats.flush()));
       _volumeRapidEndTimer?.cancel();
       _volumeRapidEndTimer = null;
       _volumeKeyRapidTurning = false;

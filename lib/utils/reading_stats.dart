@@ -142,6 +142,50 @@ class ReadingStats {
     _scheduleFlush(novel: true);
   }
 
+  static const _maxDurationChunkSeconds = 3600;
+
+  /// 记录本次有效阅读时长（秒），按漫画/小说分别累计总时长与每日时长。
+  /// 单次写入上限 1 小时，防止系统时钟跳变或异常回传污染统计。
+  static Future<void> recordReadingDuration({
+    required int seconds,
+    required bool isNovel,
+    DateTime? recordedAt,
+  }) async {
+    if (_restoring || _clearing != null || !isEnabled) return;
+    if (seconds <= 0) return;
+    final clamped = seconds > _maxDurationChunkSeconds
+        ? _maxDurationChunkSeconds
+        : seconds;
+    final generation = _generation;
+    final today = _dayKey(recordedAt ?? DateTime.now());
+    if (isNovel) {
+      final initialization = _initializingNovels;
+      if (initialization != null) await initialization;
+    }
+    final data = await _loadCache();
+    if (_restoring ||
+        _clearing != null ||
+        !isEnabled ||
+        generation != _generation) {
+      return;
+    }
+    if (isNovel) {
+      data.novelTotalDurationSeconds += clamped;
+      data.novelDurationDaily[today] =
+          (data.novelDurationDaily[today] ?? 0) + clamped;
+      data.novelSince ??= today;
+      _pruneDaily(data.novelDurationDaily);
+      _scheduleFlush(novel: true);
+    } else {
+      data.comicTotalDurationSeconds += clamped;
+      data.comicDurationDaily[today] =
+          (data.comicDurationDaily[today] ?? 0) + clamped;
+      data.since ??= today;
+      _pruneDaily(data.comicDurationDaily);
+      _scheduleFlush();
+    }
+  }
+
   /// 开启后仅在小说统计全零时从全部本地断点初始化；清除后可再次初始化。
   /// 只补书/已知卷/当前章节，不推算历史字数、其他章节或每日活跃度。
   static Future<void> initializeNovelsFromHistory() {
@@ -285,9 +329,17 @@ class ReadingStats {
         comicMeta: novel == true ? data.comicMeta : {},
         daily: novel == true ? data.daily : {},
         since: novel == true ? data.since : null,
+        comicDurationDaily: novel == true ? data.comicDurationDaily : {},
+        comicTotalDurationSeconds: novel == true
+            ? data.comicTotalDurationSeconds
+            : 0,
         novelMeta: novel == false ? data.novelMeta : {},
         novelDaily: novel == false ? data.novelDaily : {},
         novelSince: novel == false ? data.novelSince : null,
+        novelDurationDaily: novel == false ? data.novelDurationDaily : {},
+        novelTotalDurationSeconds: novel == false
+            ? data.novelTotalDurationSeconds
+            : 0,
         // 清除小说时重置初始化标记，下一次加载统计可重新导入本地断点。
         novelHistoryInitialized: novel == false && data.novelHistoryInitialized,
       );
@@ -388,6 +440,8 @@ class ReadingStats {
     daily.removeWhere((k, _) => k.compareTo(cutoffKey) < 0);
   }
 
+  static String dayKeyFor(DateTime t) => _dayKey(t);
+
   static String _dayKey(DateTime t) =>
       '${t.year.toString().padLeft(4, '0')}'
       '-${t.month.toString().padLeft(2, '0')}'
@@ -404,6 +458,11 @@ int pagesReadCount(ReadingStatsSnapshot s) => s.comicMeta.values.fold<int>(
   (sum, c) => sum + c.chapterImages.values.fold<int>(0, (a, b) => a + b),
 );
 
+int comicDurationSeconds(ReadingStatsSnapshot s) =>
+    s.comicTotalDurationSeconds > 0
+    ? s.comicTotalDurationSeconds
+    : s.comicDurationDaily.values.fold<int>(0, (a, b) => a + b);
+
 int novelsReadCount(ReadingStatsSnapshot s) => s.novelMeta.length;
 
 int novelWordsReadCount(ReadingStatsSnapshot s) =>
@@ -417,6 +476,14 @@ int novelChaptersReadCount(ReadingStatsSnapshot s) =>
       0,
       (sum, n) => sum + n.chapters.values.fold<int>(0, (a, b) => a + b.length),
     );
+
+int novelDurationSeconds(ReadingStatsSnapshot s) =>
+    s.novelTotalDurationSeconds > 0
+    ? s.novelTotalDurationSeconds
+    : s.novelDurationDaily.values.fold<int>(0, (a, b) => a + b);
+
+int todayDurationSeconds(Map<String, int> daily, {DateTime? now}) =>
+    daily[ReadingStats.dayKeyFor(now ?? DateTime.now())] ?? 0;
 
 /// 常看类型按累计已读章节数加权，每本书内的同名标签只计一次。
 List<TagCount> topTags(ReadingStatsSnapshot s, {int limit = 10}) => _topTags(
@@ -457,26 +524,38 @@ class ReadingStatsSnapshot {
   final Map<String, ComicStat> comicMeta;
   final Map<String, int> daily;
   final DateTime? since;
+  final Map<String, int> comicDurationDaily;
+  final int comicTotalDurationSeconds;
   final Map<String, NovelStat> novelMeta;
   final Map<String, int> novelDaily;
   final DateTime? novelSince;
+  final Map<String, int> novelDurationDaily;
+  final int novelTotalDurationSeconds;
   final bool novelHistoryInitialized;
 
   const ReadingStatsSnapshot({
     required this.comicMeta,
     required this.daily,
     this.since,
+    this.comicDurationDaily = const {},
+    this.comicTotalDurationSeconds = 0,
     this.novelMeta = const {},
     this.novelDaily = const {},
     this.novelSince,
+    this.novelDurationDaily = const {},
+    this.novelTotalDurationSeconds = 0,
     this.novelHistoryInitialized = false,
   });
 
   bool get isEmpty =>
       comicMeta.isEmpty &&
       daily.isEmpty &&
+      comicTotalDurationSeconds == 0 &&
+      comicDurationDaily.isEmpty &&
       novelMeta.isEmpty &&
-      novelDaily.isEmpty;
+      novelDaily.isEmpty &&
+      novelTotalDurationSeconds == 0 &&
+      novelDurationDaily.isEmpty;
 }
 
 class ComicStat {
@@ -519,24 +598,36 @@ class _StatsData {
   final Map<String, _ComicStatData> comicMeta;
   final Map<String, int> daily;
   String? since;
+  final Map<String, int> comicDurationDaily;
+  int comicTotalDurationSeconds;
   final Map<String, _NovelStatData> novelMeta;
   final Map<String, int> novelDaily;
   String? novelSince;
+  final Map<String, int> novelDurationDaily;
+  int novelTotalDurationSeconds;
   bool novelHistoryInitialized;
 
-  /// 小说、卷、章节或字数非零时不合并历史；仅有零值日期不算阅读量。
+  /// 小说、卷、章节、字数或阅读时长非零时不合并历史；仅有零值日期不算阅读量。
   bool get hasNovelStats =>
-      novelMeta.isNotEmpty || novelDaily.values.any((count) => count != 0);
+      novelMeta.isNotEmpty ||
+      novelDaily.values.any((count) => count != 0) ||
+      novelTotalDurationSeconds > 0 ||
+      novelDurationDaily.values.any((seconds) => seconds > 0);
 
   _StatsData({
     required this.comicMeta,
     required this.daily,
     this.since,
+    Map<String, int>? comicDurationDaily,
+    this.comicTotalDurationSeconds = 0,
     required this.novelMeta,
     required this.novelDaily,
     this.novelSince,
+    Map<String, int>? novelDurationDaily,
+    this.novelTotalDurationSeconds = 0,
     this.novelHistoryInitialized = false,
-  });
+  }) : comicDurationDaily = comicDurationDaily ?? {},
+       novelDurationDaily = novelDurationDaily ?? {};
 
   factory _StatsData.empty() =>
       _StatsData(comicMeta: {}, daily: {}, novelMeta: {}, novelDaily: {});
@@ -578,13 +669,41 @@ class _StatsData {
         );
       }
     }
+    final comicDurationDaily = _readNonNegativeIntMap(
+      json['comicDurationDaily'],
+    );
+    final comicDailySum = comicDurationDaily.values.fold<int>(
+      0,
+      (a, b) => a + b,
+    );
+    final rawComicTotal = _readNonNegativeInt(
+      json['comicTotalDurationSeconds'],
+    );
+    final novelDurationDaily = _readNonNegativeIntMap(
+      json['novelDurationDaily'],
+    );
+    final novelDailySum = novelDurationDaily.values.fold<int>(
+      0,
+      (a, b) => a + b,
+    );
+    final rawNovelTotal = _readNonNegativeInt(
+      json['novelTotalDurationSeconds'],
+    );
     return _StatsData(
       comicMeta: comicMeta,
       daily: _readIntMap(json['daily']),
       since: json['since']?.toString(),
+      comicDurationDaily: comicDurationDaily,
+      comicTotalDurationSeconds: rawComicTotal >= comicDailySum
+          ? rawComicTotal
+          : comicDailySum,
       novelMeta: novelMeta,
       novelDaily: _readIntMap(json['novelDaily']),
       novelSince: json['novelSince']?.toString(),
+      novelDurationDaily: novelDurationDaily,
+      novelTotalDurationSeconds: rawNovelTotal >= novelDailySum
+          ? rawNovelTotal
+          : novelDailySum,
       novelHistoryInitialized: json['novelHistoryInitialized'] == true,
     );
   }
@@ -600,6 +719,9 @@ class _StatsData {
     },
     'daily': daily,
     if (since != null) 'since': since,
+    if (comicDurationDaily.isNotEmpty) 'comicDurationDaily': comicDurationDaily,
+    if (comicTotalDurationSeconds > 0)
+      'comicTotalDurationSeconds': comicTotalDurationSeconds,
     'novelMeta': {
       for (final e in novelMeta.entries)
         e.key: {
@@ -615,6 +737,9 @@ class _StatsData {
     },
     'novelDaily': novelDaily,
     if (novelSince != null) 'novelSince': novelSince,
+    if (novelDurationDaily.isNotEmpty) 'novelDurationDaily': novelDurationDaily,
+    if (novelTotalDurationSeconds > 0)
+      'novelTotalDurationSeconds': novelTotalDurationSeconds,
     if (novelHistoryInitialized) 'novelHistoryInitialized': true,
   };
 
@@ -633,6 +758,8 @@ class _StatsData {
     ),
     daily: Map.unmodifiable(daily),
     since: since == null ? null : DateTime.tryParse(since!),
+    comicDurationDaily: Map.unmodifiable(comicDurationDaily),
+    comicTotalDurationSeconds: comicTotalDurationSeconds,
     novelMeta: Map.unmodifiable(
       novelMeta.map(
         (k, v) => MapEntry(
@@ -655,6 +782,8 @@ class _StatsData {
     ),
     novelDaily: Map.unmodifiable(novelDaily),
     novelSince: novelSince == null ? null : DateTime.tryParse(novelSince!),
+    novelDurationDaily: Map.unmodifiable(novelDurationDaily),
+    novelTotalDurationSeconds: novelTotalDurationSeconds,
     novelHistoryInitialized: novelHistoryInitialized,
   );
 }
@@ -721,6 +850,24 @@ Map<String, Map<String, String>> _readNovelChapters(Object? value) {
   return result;
 }
 
+int _readNonNegativeInt(Object? value) {
+  if (value is int) return value > 0 ? value : 0;
+  if (value is num && value.isFinite && value > 0) return value.toInt();
+  return 0;
+}
+
+Map<String, int> _readNonNegativeIntMap(Object? value) {
+  if (value is! Map) return {};
+  final result = <String, int>{};
+  for (final entry in value.entries) {
+    final n = _readNonNegativeInt(entry.value);
+    if (n > 0) {
+      result[entry.key.toString()] = n;
+    }
+  }
+  return result;
+}
+
 Map<String, int> _readIntMap(Object? value) {
   if (value is Map) {
     final result = <String, int>{};
@@ -742,4 +889,133 @@ List<String> _readTags(Object? value) {
     return value.whereType<String>().where((t) => t.isNotEmpty).toList();
   }
   return const [];
+}
+
+/// 漫画/小说阅读页共用的有效阅读时长计时器。
+///
+/// - 仅在阅读页处于激活态（正文已加载、应用在前台、统计开关已开启）时计时；
+/// - 单段无交互超过 [idleTimeout]（默认 5 分钟）后自动封顶，避免亮屏挂机虚增；
+/// - 每 [flushInterval]（默认 60 秒）及暂停/离开页面时将累计整秒写入 [ReadingStats]。
+class ReadingDurationTracker {
+  ReadingDurationTracker({
+    required this.isNovel,
+    this.idleTimeout = const Duration(minutes: 5),
+    this.flushInterval = const Duration(seconds: 60),
+    DateTime Function()? clock,
+    Future<void> Function(int seconds, DateTime recordedAt)? onRecord,
+  }) : _clock = clock ?? DateTime.now,
+       _onRecord =
+           onRecord ??
+           ((seconds, recordedAt) => ReadingStats.recordReadingDuration(
+             seconds: seconds,
+             isNovel: isNovel,
+             recordedAt: recordedAt,
+           ));
+
+  final bool isNovel;
+  final Duration idleTimeout;
+  final Duration flushInterval;
+  final DateTime Function() _clock;
+  final Future<void> Function(int seconds, DateTime recordedAt) _onRecord;
+
+  bool _active = false;
+  bool _disposed = false;
+  DateTime? _segmentStart;
+  DateTime? _lastActivityAt;
+  int _pendingSeconds = 0;
+  int _carryMs = 0;
+  Timer? _flushTimer;
+
+  bool get isActive => _active;
+
+  void setActive(bool active) {
+    if (_disposed || _active == active) return;
+    final now = _clock();
+    if (active) {
+      _active = true;
+      _segmentStart = now;
+      _lastActivityAt = now;
+      _flushTimer?.cancel();
+      _flushTimer = Timer.periodic(flushInterval, (_) {
+        unawaited(flush());
+      });
+    } else {
+      _accrue(now);
+      _active = false;
+      _segmentStart = null;
+      _lastActivityAt = null;
+      _flushTimer?.cancel();
+      _flushTimer = null;
+      unawaited(flush());
+    }
+  }
+
+  /// 记录一次翻页/滚动/点按交互，刷新无操作封顶窗口并恢复挂起后的计时。
+  void markActivity() {
+    if (_disposed || !_active) return;
+    final now = _clock();
+    _accrue(now);
+    _lastActivityAt = now;
+    _segmentStart = now;
+  }
+
+  void _accrue(DateTime now) {
+    final start = _segmentStart;
+    final lastActivity = _lastActivityAt;
+    if (!_active || start == null || lastActivity == null) return;
+    final idleCap = lastActivity.add(idleTimeout);
+    final effectiveEnd = now.isBefore(idleCap) ? now : idleCap;
+    if (effectiveEnd.isAfter(start)) {
+      final deltaMs = effectiveEnd.difference(start).inMilliseconds + _carryMs;
+      _pendingSeconds += deltaMs ~/ 1000;
+      _carryMs = deltaMs % 1000;
+      _segmentStart = effectiveEnd;
+    }
+  }
+
+  Future<void> flush() async {
+    final now = _clock();
+    _accrue(now);
+    final seconds = _pendingSeconds;
+    if (seconds <= 0) return;
+    _pendingSeconds = 0;
+    try {
+      await _onRecord(seconds, now);
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'reading_stats.duration_flush',
+        ),
+      );
+    }
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    final now = _clock();
+    _accrue(now);
+    _disposed = true;
+    _active = false;
+    _segmentStart = null;
+    _lastActivityAt = null;
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    final seconds = _pendingSeconds;
+    _pendingSeconds = 0;
+    if (seconds > 0) {
+      try {
+        await _onRecord(seconds, now);
+      } catch (error, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            error,
+            stackTrace: stack,
+            source: 'reading_stats.duration_dispose',
+          ),
+        );
+      }
+    }
+  }
 }

@@ -42,6 +42,7 @@ class ApiTransport {
   final Map<String, Map<String, String>> _cookies = {};
 
   final Map<String, double> _hostWeights = {};
+  final Random _random = Random();
 
   ApiTransport({
     required this.dio,
@@ -186,7 +187,7 @@ class ApiTransport {
       return host;
     }
 
-    double r = Random().nextDouble() * totalWeight;
+    double r = _random.nextDouble() * totalWeight;
     for (final host in route) {
       r -= _hostWeights[host]!;
       if (r <= 0) return host;
@@ -222,7 +223,14 @@ class ApiTransport {
     Map<String, dynamic>? params,
   }) async {
     final resp = await dio.get(url(path), queryParameters: params);
-    return resp.data['results'];
+    final data = resp.data;
+    if (data is! Map) {
+      throw FormatException('Unexpected response payload for $path');
+    }
+    final results = data['results'];
+    if (results is Map<String, dynamic>) return results;
+    if (results is Map) return Map<String, dynamic>.from(results);
+    throw FormatException('Missing results map in response for $path');
   }
 
   void clearCookies() {

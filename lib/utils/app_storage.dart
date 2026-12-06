@@ -122,7 +122,13 @@ class AppPersistentCache {
     final raw = prefs.getString(cacheKey);
     if (raw == null) return null;
 
-    final decoded = jsonDecode(raw);
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      await prefs.remove(cacheKey);
+      return null;
+    }
     if (decoded is Map<String, dynamic> && decoded.containsKey(dataKey)) {
       final expiresAt = decoded[expiresAtKey] as int?;
       if (expiresAt != null &&
@@ -185,8 +191,9 @@ class AppPersistentCache {
     var removed = 0;
     for (final key in keys) {
       final raw = prefs.getString(key);
-      if (raw == null) continue;
-      final match = _expiresAtProbe.firstMatch(raw);
+      if (raw == null || raw.isEmpty) continue;
+      final tail = raw.length > 64 ? raw.substring(raw.length - 64) : raw;
+      final match = _expiresAtProbe.firstMatch(tail);
       if (match == null) continue;
       final expiresAt = int.tryParse(match.group(1) ?? '');
       if (expiresAt != null && now > expiresAt) {

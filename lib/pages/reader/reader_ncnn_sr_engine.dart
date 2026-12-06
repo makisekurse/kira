@@ -130,26 +130,26 @@ typedef _NcnnAllocNative = ffi.Pointer<ffi.Void> Function(ffi.Size);
 typedef _NcnnAllocDart = ffi.Pointer<ffi.Void> Function(int);
 typedef _NcnnFreeNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnFreeDart = void Function(ffi.Pointer<ffi.Void>);
-typedef _NcnnCreateNative = ffi.Pointer<ffi.Void> Function(
-  ffi.Int32,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Size,
-);
-typedef _NcnnCreateDart = ffi.Pointer<ffi.Void> Function(
-  int,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-);
+typedef _NcnnCreateNative =
+    ffi.Pointer<ffi.Void> Function(
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _NcnnCreateDart =
+    ffi.Pointer<ffi.Void> Function(
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
 typedef _NcnnDestroyNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnDestroyDart = void Function(ffi.Pointer<ffi.Void>);
-typedef _NcnnBackendNameNative = ffi.Pointer<ffi.Uint8> Function(
-  ffi.Pointer<ffi.Void>,
-);
-typedef _NcnnBackendNameDart = ffi.Pointer<ffi.Uint8> Function(
-  ffi.Pointer<ffi.Void>,
-);
+typedef _NcnnBackendNameNative =
+    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
+typedef _NcnnBackendNameDart =
+    ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnIntQueryNative = ffi.Int32 Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnIntQueryDart = int Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnGenOpNative = ffi.Int32 Function();
@@ -158,54 +158,58 @@ typedef _NcnnSetUiBusyNative = ffi.Void Function(ffi.Int32);
 typedef _NcnnSetUiBusyDart = void Function(int);
 typedef _NcnnTrimNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnTrimDart = void Function(ffi.Pointer<ffi.Void>);
-typedef _NcnnLoadModelNative = ffi.Int32 Function(
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Int32,
-  ffi.Int32,
-  ffi.Int32,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Size,
-);
-typedef _NcnnLoadModelDart = int Function(
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-  int,
-  int,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-);
-typedef _NcnnUpscaleNative = ffi.Int32 Function(
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Int32,
-  ffi.Int32,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Int32,
-  ffi.Pointer<ffi.Int32>,
-  ffi.Int32,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Size,
-);
-typedef _NcnnUpscaleDart = int Function(
-  ffi.Pointer<ffi.Void>,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-  int,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-  ffi.Pointer<ffi.Int32>,
-  int,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-);
+typedef _NcnnLoadModelNative =
+    ffi.Int32 Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _NcnnLoadModelDart =
+    int Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
+typedef _NcnnUpscaleNative =
+    ffi.Int32 Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Int32,
+      ffi.Pointer<ffi.Int32>,
+      ffi.Int32,
+      ffi.Pointer<ffi.Uint8>,
+      ffi.Size,
+    );
+typedef _NcnnUpscaleDart =
+    int Function(
+      ffi.Pointer<ffi.Void>,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+      ffi.Pointer<ffi.Int32>,
+      int,
+      ffi.Pointer<ffi.Uint8>,
+      int,
+    );
 
 String _readCString(ffi.Pointer<ffi.Uint8> ptr, int maxLen) {
   if (ptr == ffi.nullptr) return '';
@@ -533,12 +537,12 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
   }) async {
     await _ensureWorker();
     if (_currentGeneration != requestGeneration) {
-      if (deleteRawInAfter) _tryDeleteFileSync(rawInPath);
+      if (deleteRawInAfter) unawaited(_tryDeleteFileAsync(rawInPath));
       throw const ReaderRestoreCancelledException();
     }
     final port = _workerPort;
     if (port == null) {
-      if (deleteRawInAfter) _tryDeleteFileSync(rawInPath);
+      if (deleteRawInAfter) unawaited(_tryDeleteFileAsync(rawInPath));
       throw ReaderRestoreUnavailableException(
         _unavailableReason ?? 'ncnn 超分引擎不可用',
       );
@@ -627,12 +631,30 @@ void _tryDeleteFileSync(String path) {
   } catch (_) {}
 }
 
+Future<void> _tryDeleteFileAsync(String path) async {
+  try {
+    final file = File(path);
+    if (await file.exists()) await file.delete();
+  } catch (_) {}
+}
+
 void _writeBytesAtomicallySync(String path, Uint8List bytes) {
+  const chunkSize = 1 << 20; // 1 MiB 分块落盘，降低大块 I/O 瞬时内存尖峰。
   final target = File(path);
   target.parent.createSync(recursive: true);
   final tmp = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp');
   try {
-    tmp.writeAsBytesSync(bytes);
+    final raf = tmp.openSync(mode: FileMode.writeOnly);
+    try {
+      for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+        final end = offset + chunkSize < bytes.length
+            ? offset + chunkSize
+            : bytes.length;
+        raf.writeFromSync(bytes, offset, end);
+      }
+    } finally {
+      raf.closeSync();
+    }
     try {
       tmp.renameSync(target.path);
     } catch (_) {
@@ -851,6 +873,14 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       return;
     }
 
+    var srcFreed = false;
+    void releaseSrcEarly() {
+      if (!srcFreed) {
+        free(srcPtr.cast());
+        srcFreed = true;
+      }
+    }
+
     try {
       if (isFileMode) {
         final inFile = File(rawInPath!);
@@ -904,6 +934,9 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
         errPtr,
         errCap,
       );
+      // 推理完成后立即释放源 RGBA 原生缓冲（~14 MiB），降低写盘/拷贝期间峰值 RSS。
+      releaseSrcEarly();
+
       if (rc == 1) {
         replyPort.send(<String, Object?>{
           'type': resultType,
@@ -966,7 +999,7 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
         'error': '$e',
       });
     } finally {
-      free(srcPtr.cast());
+      releaseSrcEarly();
       free(dstPtr.cast());
     }
   });

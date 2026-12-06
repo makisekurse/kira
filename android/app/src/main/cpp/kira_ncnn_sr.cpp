@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -248,6 +250,12 @@ bool hasAnyTransparency(const uint8_t* src_rgba, int width, int height) {
   return false;
 }
 
+bool isNonEmptyFile(const char* path) {
+  if (!path || path[0] == '\0') return false;
+  std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+  return static_cast<bool>(ifs) && ifs.tellg() > 0;
+}
+
 void writeScaledAlphaChannel(const uint8_t* src_rgba,
                              int width,
                              int height,
@@ -256,9 +264,24 @@ void writeScaledAlphaChannel(const uint8_t* src_rgba,
   const int out_w = width * scale;
   const int out_h = height * scale;
   const float inv_scale = 1.0f / static_cast<float>(scale);
+
+  std::vector<int> x0_lut(static_cast<size_t>(out_w));
+  std::vector<int> x1_lut(static_cast<size_t>(out_w));
+  std::vector<float> wx_lut(static_cast<size_t>(out_w));
+  for (int ox = 0; ox < out_w; ++ox) {
+    const float fx = (static_cast<float>(ox) + 0.5f) * inv_scale - 0.5f;
+    const int x0 =
+        std::max(0, std::min(width - 1, static_cast<int>(std::floor(fx))));
+    x0_lut[static_cast<size_t>(ox)] = x0;
+    x1_lut[static_cast<size_t>(ox)] = std::min(width - 1, x0 + 1);
+    wx_lut[static_cast<size_t>(ox)] =
+        std::max(0.0f, std::min(1.0f, fx - static_cast<float>(x0)));
+  }
+
   for (int oy = 0; oy < out_h; ++oy) {
     const float fy = (static_cast<float>(oy) + 0.5f) * inv_scale - 0.5f;
-    const int y0 = std::max(0, std::min(height - 1, static_cast<int>(std::floor(fy))));
+    const int y0 =
+        std::max(0, std::min(height - 1, static_cast<int>(std::floor(fy))));
     const int y1 = std::min(height - 1, y0 + 1);
     const float wy = std::max(0.0f, std::min(1.0f, fy - static_cast<float>(y0)));
 
@@ -270,15 +293,14 @@ void writeScaledAlphaChannel(const uint8_t* src_rgba,
         dst_rgba + static_cast<size_t>(oy) * static_cast<size_t>(out_w) * 4u;
 
     for (int ox = 0; ox < out_w; ++ox) {
-      const float fx = (static_cast<float>(ox) + 0.5f) * inv_scale - 0.5f;
-      const int x0 = std::max(0, std::min(width - 1, static_cast<int>(std::floor(fx))));
-      const int x1 = std::min(width - 1, x0 + 1);
-      const float wx = std::max(0.0f, std::min(1.0f, fx - static_cast<float>(x0)));
+      const size_t x0 = static_cast<size_t>(x0_lut[static_cast<size_t>(ox)]);
+      const size_t x1 = static_cast<size_t>(x1_lut[static_cast<size_t>(ox)]);
+      const float wx = wx_lut[static_cast<size_t>(ox)];
 
-      const float a00 = static_cast<float>(row0[static_cast<size_t>(x0) * 4u + 3u]);
-      const float a10 = static_cast<float>(row0[static_cast<size_t>(x1) * 4u + 3u]);
-      const float a01 = static_cast<float>(row1[static_cast<size_t>(x0) * 4u + 3u]);
-      const float a11 = static_cast<float>(row1[static_cast<size_t>(x1) * 4u + 3u]);
+      const float a00 = static_cast<float>(row0[x0 * 4u + 3u]);
+      const float a10 = static_cast<float>(row0[x1 * 4u + 3u]);
+      const float a01 = static_cast<float>(row1[x0 * 4u + 3u]);
+      const float a11 = static_cast<float>(row1[x1 * 4u + 3u]);
       const float top = a00 + (a10 - a00) * wx;
       const float bot = a01 + (a11 - a01) * wx;
       const float a = top + (bot - top) * wy + 0.5f;
@@ -437,6 +459,10 @@ class Engine {
       err = "Invalid model param or bin path";
       return false;
     }
+    if (!isNonEmptyFile(param_path) || !isNonEmptyFile(bin_path)) {
+      err = "Model param or bin file is missing or empty";
+      return false;
+    }
     if (scale < 1 || scale > 4) {
       err = "Unsupported ncnn SR scale";
       return false;
@@ -502,7 +528,8 @@ class Engine {
     int32_t effective_tile = chooseEffectiveTileSize(tile_size);
     const bool has_alpha = hasAnyTransparency(src_rgba, width, height);
 
-    // Retry automatically with halved tile size if a large tile hits Vulkan OOM.
+    // Retry automatically with halved tile size if a large tile hits Vulkan OOM,
+    // and fall back to CPU cleanly if Vulkan still fails at the minimum tile.
     while (true) {
       last_tile_size_ = effective_tile;
       std::string attempt_err;
@@ -517,6 +544,16 @@ class Engine {
       if (using_gpu_ && effective_tile > 128) {
         effective_tile = std::max<int32_t>(128, (effective_tile / 2) & ~3);
         continue;
+      }
+      if (using_gpu_) {
+        std::string cpu_err;
+        if (loadInternal(false, cpu_err)) {
+          using_gpu_ = false;
+          backend_name_ =
+              "CPU fallback (" + std::to_string(cpu_threads_) + "T)";
+          effective_tile = chooseEffectiveTileSize(tile_size);
+          continue;
+        }
       }
       err = attempt_err;
       return KIRA_NCNN_ERR;
@@ -542,17 +579,19 @@ class Engine {
 
   int32_t chooseEffectiveTileSize(int32_t requested_tile) const {
     int32_t effective_tile =
-        requested_tile > 0 ? requested_tile : (using_gpu_ ? 256 : 128);
+        requested_tile > 0 ? requested_tile : (using_gpu_ ? 224 : 128);
     if (using_gpu_) {
       // Conservative caps keep Vulkan tile VRAM well below unified-memory and
-      // GPU watchdog limits while Flutter Impeller renders concurrently.
-      int32_t budget_cap = 384;
+      // Adreno/Mali GPU watchdog limits while Flutter Impeller renders concurrently.
+      // 2-stage UNet models (Real-CUGAN, prepadding >= 16) allocate significantly
+      // larger multi-scale activation tensors than compact ESRGAN models.
+      int32_t budget_cap = prepadding_ >= 16 ? 256 : 320;
       if (heap_budget_mb_ > 0 && heap_budget_mb_ < 512) {
         budget_cap = 160;
       } else if (heap_budget_mb_ > 0 && heap_budget_mb_ < 1500) {
-        budget_cap = 224;
+        budget_cap = prepadding_ >= 16 ? 192 : 224;
       } else if (heap_budget_mb_ > 0 && heap_budget_mb_ < 3000) {
-        budget_cap = 256;
+        budget_cap = prepadding_ >= 16 ? 224 : 256;
       }
       effective_tile = std::min<int32_t>(effective_tile, budget_cap);
     } else {
@@ -629,7 +668,8 @@ class Engine {
           configureExtractorAllocators(ex);
           ex.input(input_blob_.c_str(), in_tile);
           if (ex.extract(output_blob_.c_str(), out_tile) != 0 ||
-              out_tile.empty() || out_tile.c < 3) {
+              out_tile.empty() || out_tile.dims < 3 || out_tile.c < 3 ||
+              out_tile.elemsize != sizeof(float) || out_tile.elempack != 1) {
             err = "ncnn inference extraction failed";
             return KIRA_NCNN_ERR;
           }
@@ -709,6 +749,7 @@ class Engine {
     pipeline_cache_saved_ = false;
 
     ncnn::Option opt;
+    opt.lightmode = true;
     opt.num_threads = cpu_threads_;
     opt.use_vulkan_compute = false;
     opt.use_fp16_packed = true;
@@ -825,14 +866,23 @@ KiraNcnnEngine* kira_ncnn_create(int32_t use_gpu,
                                  const char* cache_dir,
                                  char* err_buf,
                                  size_t err_cap) {
-  auto* engine = new KiraNcnnEngine();
-  std::string err;
-  if (!engine->impl.init(use_gpu, cache_dir, err)) {
-    kira_ncnn::copyError(err, err_buf, err_cap);
-    delete engine;
+  try {
+    auto* engine = new KiraNcnnEngine();
+    std::string err;
+    if (!engine->impl.init(use_gpu, cache_dir, err)) {
+      kira_ncnn::copyError(err, err_buf, err_cap);
+      delete engine;
+      return nullptr;
+    }
+    return engine;
+  } catch (const std::exception& e) {
+    kira_ncnn::copyError(e.what(), err_buf, err_cap);
+    return nullptr;
+  } catch (...) {
+    kira_ncnn::copyError("Unknown native exception in kira_ncnn_create",
+                         err_buf, err_cap);
     return nullptr;
   }
-  return engine;
 }
 
 void kira_ncnn_destroy(KiraNcnnEngine* engine) { delete engine; }
@@ -885,8 +935,10 @@ int32_t kira_ncnn_is_ui_busy(void) {
 }
 
 void kira_ncnn_trim_memory(KiraNcnnEngine* engine) {
-  if (engine) {
+  if (!engine) return;
+  try {
     engine->impl.trimMemory();
+  } catch (...) {
   }
 }
 
@@ -904,13 +956,22 @@ int32_t kira_ncnn_load_model(KiraNcnnEngine* engine,
     kira_ncnn::copyError("Engine is null", err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
-  std::string err;
-  if (!engine->impl.loadModel(param_path, bin_path, input_blob, output_blob,
-                              scale, prepadding, sync_gap, err)) {
-    kira_ncnn::copyError(err, err_buf, err_cap);
+  try {
+    std::string err;
+    if (!engine->impl.loadModel(param_path, bin_path, input_blob, output_blob,
+                                scale, prepadding, sync_gap, err)) {
+      kira_ncnn::copyError(err, err_buf, err_cap);
+      return KIRA_NCNN_ERR;
+    }
+    return KIRA_NCNN_OK;
+  } catch (const std::exception& e) {
+    kira_ncnn::copyError(e.what(), err_buf, err_cap);
+    return KIRA_NCNN_ERR;
+  } catch (...) {
+    kira_ncnn::copyError("Unknown native exception in kira_ncnn_load_model",
+                         err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
-  return KIRA_NCNN_OK;
 }
 
 int32_t kira_ncnn_upscale_rgba(KiraNcnnEngine* engine,
@@ -927,14 +988,23 @@ int32_t kira_ncnn_upscale_rgba(KiraNcnnEngine* engine,
     kira_ncnn::copyError("Engine is null", err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
-  std::string err;
-  const int32_t rc = engine->impl.upscaleRgba(src_rgba, width, height, dst_rgba,
-                                              tile_size, cancel_gen_ptr,
-                                              expected_gen, err);
-  if (rc == KIRA_NCNN_ERR) {
-    kira_ncnn::copyError(err, err_buf, err_cap);
+  try {
+    std::string err;
+    const int32_t rc = engine->impl.upscaleRgba(
+        src_rgba, width, height, dst_rgba, tile_size, cancel_gen_ptr,
+        expected_gen, err);
+    if (rc == KIRA_NCNN_ERR) {
+      kira_ncnn::copyError(err, err_buf, err_cap);
+    }
+    return rc;
+  } catch (const std::exception& e) {
+    kira_ncnn::copyError(e.what(), err_buf, err_cap);
+    return KIRA_NCNN_ERR;
+  } catch (...) {
+    kira_ncnn::copyError("Unknown native exception in kira_ncnn_upscale_rgba",
+                         err_buf, err_cap);
+    return KIRA_NCNN_ERR;
   }
-  return rc;
 }
 
 }  // extern "C"

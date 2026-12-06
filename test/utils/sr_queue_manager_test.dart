@@ -283,11 +283,12 @@ void main() {
     expect(ephemeralFile, isNotNull);
     expect(ephemeralFile!.existsSync(), isTrue);
     manager.clearForegroundQueue();
-    expect(ephemeralFile.existsSync(), isFalse);
     expect(
       manager.peekCachedPageSync('comic-1', 'ch-1', profile2x.id, 0),
       isNull,
     );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(await ephemeralFile.exists(), isFalse);
 
     // 开启「Vulkan 离线增强写入持久缓存」后写入持久化 SrDiskCache。
     await settings.setSrPersistVulkanCache(true);

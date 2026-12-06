@@ -61,6 +61,7 @@ extension DownloadManagerLifecyclePart on DownloadManager {
     // 清空内存态:重载时必须从空的 manifest/队列重新填充,否则会与
     // 导入进来的新数据混合。
     _manifest.clear();
+    _comicInfoCache.clear();
     _queue.clear();
     _queuedKeys.clear();
     _pausedTaskKeys.clear();

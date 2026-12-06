@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../app_logger.dart';
 import '../download_manager.dart';
 import '../json_helpers.dart';
 import '../sr_disk_cache.dart';
@@ -14,7 +16,8 @@ import 'offline_transfer_models.dart';
 /// 双设备离线漫画与超分缓存资源包（`.kirapack`）导出 / 检视 / 导入服务。
 ///
 /// 采用 ZIP STORE（压缩等级 0）流式读写，避免对已压缩的 JPG/WebP 图片做无效重压，
-/// 即使数 GB 的漫画与超分缓存也能低内存高速打包和解包。
+/// 即使数 GB 的漫画与超分缓存也能低内存高速打包和解包；重度 ZIP 打包/检视/解包
+/// 全部下沉至后台 Isolate 执行，避免阻塞 UI 主线程。
 class OfflinePackExportFile {
   final String path;
   final String fileName;
@@ -105,7 +108,14 @@ class OfflinePackService {
       }
       files.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
       return files;
-    } catch (_) {
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'offline_pack.list_exported',
+        ),
+      );
       return const [];
     }
   }
@@ -118,7 +128,15 @@ class OfflinePackService {
         await file.delete();
         return true;
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'offline_pack.delete_exported',
+        ),
+      );
+    }
     return false;
   }
 
@@ -136,7 +154,15 @@ class OfflinePackService {
           } catch (_) {}
         }
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'offline_pack.clear_exported',
+        ),
+      );
+    }
     return deleted;
   }
 
@@ -244,7 +270,7 @@ class OfflinePackService {
     return result;
   }
 
-  /// 将选中的章节（离线原图与/或超分磁盘缓存）流式打包为 `.kirapack` 文件。
+  /// 将选中的章节（离线原图与/或超分磁盘缓存）于后台 Isolate 流式打包为 `.kirapack` 文件。
   Future<OfflinePackExportResult> exportPack({
     required List<OfflinePackChapterOption> chapters,
     required String outputPath,
@@ -262,7 +288,6 @@ class OfflinePackService {
     await downloads.init();
     await srCache.ensureInitialized();
 
-    // 按漫画分组，保持章节顺序。
     final grouped = <String, List<OfflinePackChapterOption>>{};
     for (final ch in chapters) {
       grouped.putIfAbsent(ch.comicPathWord, () => []).add(ch);
@@ -283,322 +308,80 @@ class OfflinePackService {
           (includeSrCache ? c.srBytes : 0),
     );
 
-    final outFile = File(outputPath);
-    await outFile.parent.create(recursive: true);
-    final tmpPath = '$outputPath.tmp';
-    final tmpFile = File(tmpPath);
-    if (await tmpFile.exists()) {
-      await tmpFile.delete();
-    }
-
-    var completedFiles = 0;
-    var completedBytes = 0;
-    final manifestComics = <OfflinePackManifestComic>[];
-
-    final encoder = ZipFileEncoder();
-    var encoderOpen = false;
-    try {
-      encoder.create(tmpPath, level: ZipFileEncoder.store);
-      encoderOpen = true;
-
-      for (final entry in grouped.entries) {
-        final pathWord = entry.key;
-        final selectedChapters = entry.value;
-        final safeComic = DownloadManager.safePathSegment(pathWord);
-        final comicName = selectedChapters.first.comicName;
-
-        String? comicMetaEntry;
-        String? coverEntry;
-        String? coverFileName;
-
-        if (includeOriginals && selectedChapters.any((ch) => ch.hasOriginals)) {
-          final comicDir = downloads.comicDirectoryFor(pathWord);
-          final comicMetaFile = File(p.join(comicDir.path, 'comic.json'));
-          final localInfo = downloads.getLocalComicInfo(pathWord);
-          final coverPath = localInfo?.coverPath;
-          if (coverPath != null && coverPath.isNotEmpty) {
-            final coverFile = File(coverPath);
-            if (await coverFile.exists()) {
-              coverFileName = p.basename(coverFile.path);
-              coverEntry = 'downloads/$safeComic/$coverFileName';
-              await encoder.addFile(
-                coverFile,
-                coverEntry,
-                ZipFileEncoder.store,
-              );
-            }
-          }
-          if (await comicMetaFile.exists()) {
-            final portableComicJson = await _buildPortableComicJson(
-              comicMetaFile,
-              coverFileName: coverFileName,
-            );
-            comicMetaEntry = 'downloads/$safeComic/comic.json';
-            _addStringNoCompress(
-              encoder,
-              comicMetaEntry,
-              jsonEncode(portableComicJson),
-            );
-          }
-        }
-
-        final manifestChapters = <OfflinePackManifestChapter>[];
-        for (final ch in selectedChapters) {
-          final safeChapter = DownloadManager.safePathSegment(ch.chapterUuid);
-          String? origPrefix;
-          var origCount = 0;
-          var origBytes = 0;
-
-          if (includeOriginals && ch.hasOriginals) {
-            final chapterDir = downloads.chapterDirectoryFor(
-              pathWord,
-              ch.chapterUuid,
-            );
-            if (await chapterDir.exists()) {
-              origPrefix = 'downloads/$safeComic/$safeChapter';
-              final chapterMetaFile = File(
-                p.join(chapterDir.path, 'chapter.json'),
-              );
-              if (await chapterMetaFile.exists()) {
-                final portableChapter = await _buildPortableChapterJson(
-                  chapterMetaFile,
-                );
-                _addStringNoCompress(
-                  encoder,
-                  '$origPrefix/chapter.json',
-                  jsonEncode(portableChapter),
-                );
-                completedFiles++;
-              }
-
-              await for (final entity in chapterDir.list(followLinks: false)) {
-                if (entity is! File) continue;
-                final name = p.basename(entity.path);
-                if (name == 'chapter.json' || name.endsWith('.tmp')) continue;
-                final len = await _safeLength(entity);
-                await encoder.addFile(
-                  entity,
-                  '$origPrefix/$name',
-                  ZipFileEncoder.store,
-                );
-                origCount++;
-                origBytes += len;
-                completedFiles++;
-                completedBytes += len;
-                onProgress?.call(
-                  OfflinePackProgress(
-                    stage: 'packing',
-                    completedFiles: completedFiles,
-                    totalFiles: totalFilesEst,
-                    completedBytes: completedBytes,
-                    totalBytes: totalBytesEst,
-                    currentLabel: '$comicName · ${ch.chapterName}',
-                  ),
-                );
-                await Future<void>.delayed(Duration.zero);
-              }
-            }
-          }
-
-          String? srPrefix;
-          final srProfiles = <String>[];
-          var srPageCount = 0;
-          var srBytes = 0;
-
-          if (includeSrCache && ch.hasSrCache) {
-            final srChapterPath = srCache.chapterDirPathSync(
-              pathWord,
-              ch.chapterUuid,
-            );
-            if (srChapterPath != null) {
-              final srChapterDir = Directory(srChapterPath);
-              if (await srChapterDir.exists()) {
-                final srSafeComic = SrDiskCache.safeSegment(pathWord);
-                final srSafeChapter = SrDiskCache.safeSegment(ch.chapterUuid);
-                srPrefix = 'sr_cache/$srSafeComic/$srSafeChapter';
-
-                await for (final profileEntity in srChapterDir.list(
-                  followLinks: false,
-                )) {
-                  if (profileEntity is! Directory) continue;
-                  final profileSeg = p.basename(profileEntity.path);
-                  final profileId = await _readSrProfileId(
-                    profileEntity,
-                    fallback: profileSeg,
-                  );
-                  var profilePages = 0;
-
-                  await for (final fileEntity in profileEntity.list(
-                    followLinks: false,
-                  )) {
-                    if (fileEntity is! File) continue;
-                    final fileName = p.basename(fileEntity.path);
-                    final isMeta = fileName == '_meta.json';
-                    final isPage = SrDiskCache.isCachedPageFileName(fileName);
-                    if (!isMeta && !isPage) continue;
-                    final len = await _safeLength(fileEntity);
-                    await encoder.addFile(
-                      fileEntity,
-                      '$srPrefix/$profileSeg/$fileName',
-                      ZipFileEncoder.store,
-                    );
-                    if (isPage) {
-                      profilePages++;
-                      srPageCount++;
-                      srBytes += len;
-                    }
-                    completedFiles++;
-                    completedBytes += len;
-                    onProgress?.call(
-                      OfflinePackProgress(
-                        stage: 'packing',
-                        completedFiles: completedFiles,
-                        totalFiles: totalFilesEst,
-                        completedBytes: completedBytes,
-                        totalBytes: totalBytesEst,
-                        currentLabel: '$comicName · ${ch.chapterName}（超分）',
-                      ),
-                    );
-                    await Future<void>.delayed(Duration.zero);
-                  }
-
-                  if (profilePages > 0) {
-                    srProfiles.add(profileId);
-                  }
-                }
-                if (srPageCount == 0) {
-                  srPrefix = null;
-                }
-              }
-            }
-          }
-
-          if (origPrefix != null || srPrefix != null) {
-            manifestChapters.add(
-              OfflinePackManifestChapter(
-                chapterUuid: ch.chapterUuid,
-                chapterName: ch.chapterName,
-                safeSegment: safeChapter,
-                summary: origPrefix != null ? ch.downloadSummary : null,
-                originalDirPrefix: origPrefix,
-                originalFileCount: origCount,
-                originalBytes: origBytes,
-                srDirPrefix: srPrefix,
-                srProfiles: srProfiles,
-                srPageCount: srPageCount,
-                srBytes: srBytes,
+    final comicPlans = <Map<String, Object?>>[];
+    for (final entry in grouped.entries) {
+      final pathWord = entry.key;
+      final selectedChapters = entry.value;
+      final safeComic = DownloadManager.safePathSegment(pathWord);
+      final comicName = selectedChapters.first.comicName;
+      final comicDir = downloads.comicDirectoryFor(pathWord);
+      final localInfo = downloads.getLocalComicInfo(pathWord);
+      comicPlans.add(<String, Object?>{
+        'pathWord': pathWord,
+        'comicName': comicName,
+        'safeComic': safeComic,
+        'comicDirPath': comicDir.path,
+        'coverPath': localInfo?.coverPath,
+        'srSafeComic': SrDiskCache.safeSegment(pathWord),
+        'chapters': <Map<String, Object?>>[
+          for (final ch in selectedChapters)
+            <String, Object?>{
+              'chapterUuid': ch.chapterUuid,
+              'chapterName': ch.chapterName,
+              'safeChapter': DownloadManager.safePathSegment(ch.chapterUuid),
+              'srSafeChapter': SrDiskCache.safeSegment(ch.chapterUuid),
+              'summaryJson': ch.downloadSummary?.toJson(),
+              'hasOriginals': ch.hasOriginals,
+              'chapterDirPath': downloads
+                  .chapterDirectoryFor(pathWord, ch.chapterUuid)
+                  .path,
+              'hasSrCache': ch.hasSrCache,
+              'srChapterPath': srCache.chapterDirPathSync(
+                pathWord,
+                ch.chapterUuid,
               ),
-            );
-          }
-        }
-
-        if (manifestChapters.isNotEmpty) {
-          manifestComics.add(
-            OfflinePackManifestComic(
-              pathWord: pathWord,
-              comicName: comicName,
-              safeSegment: safeComic,
-              comicMetaEntry: comicMetaEntry,
-              coverEntry: coverEntry,
-              coverFileName: coverFileName,
-              chapters: manifestChapters,
-            ),
-          );
-        }
-      }
-
-      if (manifestComics.isEmpty) {
-        throw StateError('所选章节没有可导出的原图或超分缓存文件');
-      }
-
-      final manifest = OfflinePackManifest(
-        formatVersion: OfflinePackManifest.currentFormatVersion,
-        createdAt: DateTime.now(),
-        sourcePlatform: Platform.operatingSystem,
-        includesOriginals: manifestComics.any(
-          (c) => c.chapters.any((ch) => ch.originalDirPrefix != null),
-        ),
-        includesSrCache: manifestComics.any(
-          (c) => c.chapters.any((ch) => ch.srDirPrefix != null),
-        ),
-        comics: manifestComics,
-      );
-
-      _addStringNoCompress(
-        encoder,
-        OfflinePackManifest.manifestEntryName,
-        jsonEncode(manifest.toJson()),
-      );
-
-      await encoder.close();
-      encoderOpen = false;
-
-      if (await outFile.exists()) {
-        await outFile.delete();
-      }
-      try {
-        await tmpFile.rename(outputPath);
-      } on FileSystemException {
-        await tmpFile.copy(outputPath);
-        try {
-          if (await tmpFile.exists()) await tmpFile.delete();
-        } catch (_) {}
-      }
-      final finalSize = await _safeLength(outFile);
-      return OfflinePackExportResult(
-        outputPath: outputPath,
-        manifest: manifest,
-        fileSizeBytes: finalSize,
-      );
-    } catch (_) {
-      if (encoderOpen) {
-        try {
-          await encoder.close();
-        } catch (_) {}
-      }
-      try {
-        if (await tmpFile.exists()) await tmpFile.delete();
-      } catch (_) {}
-      rethrow;
+            },
+        ],
+      });
     }
+
+    final response = await _runIsolateTask(
+      _exportPackWorkerEntry,
+      <String, Object?>{
+        'outputPath': outputPath,
+        'includeOriginals': includeOriginals,
+        'includeSrCache': includeSrCache,
+        'totalFilesEst': totalFilesEst,
+        'totalBytesEst': totalBytesEst,
+        'sourcePlatform': Platform.operatingSystem,
+        'comics': comicPlans,
+      },
+      debugName: 'kira-pack-export',
+      onProgress: onProgress,
+    );
+
+    final manifestJson = Map<String, dynamic>.from(
+      response['manifestJson'] as Map,
+    );
+    final finalSize = response['fileSizeBytes'] as int;
+    return OfflinePackExportResult(
+      outputPath: outputPath,
+      manifest: OfflinePackManifest.fromJson(manifestJson),
+      fileSizeBytes: finalSize,
+    );
   }
 
-  /// 快速检视 `.kirapack` 内部清单（只读取 ZIP 中央目录与 `pack_manifest.json`，几乎零内存开销）。
+  /// 快速检视 `.kirapack` 内部清单（在后台 Isolate 只读取 ZIP 中央目录与 `pack_manifest.json`）。
   Future<OfflinePackManifest> inspectPack(String packPath) async {
     final file = File(packPath);
     if (!await file.exists()) {
       throw FileSystemException('找不到资源包文件', packPath);
     }
-    final input = InputFileStream(packPath);
-    Archive? archive;
-    try {
-      archive = ZipDecoder().decodeStream(input);
-      final manifestEntry = archive.find(OfflinePackManifest.manifestEntryName);
-      if (manifestEntry == null) {
-        throw const FormatException('无效的 .kirapack 资源包：缺少 pack_manifest.json');
-      }
-      final bytes = manifestEntry.readBytes();
-      if (bytes == null || bytes.isEmpty) {
-        throw const FormatException('资源包清单为空');
-      }
-      final decoded = jsonDecode(utf8.decode(bytes));
-      if (decoded is! Map) {
-        throw const FormatException('资源包清单格式异常');
-      }
-      return OfflinePackManifest.fromJson(
-        Map<String, dynamic>.from(
-          decoded.map((k, v) => MapEntry(k.toString(), v)),
-        ),
-      );
-    } finally {
-      if (archive != null) {
-        await archive.clear();
-      }
-      await input.close();
-    }
+    final manifestJson = await Isolate.run(() => _inspectPackSync(packPath));
+    return OfflinePackManifest.fromJson(manifestJson);
   }
 
-  /// 将 `.kirapack` 资源包流式导入当前设备，自动重写路径并合并漫画清单与超分缓存索引。
+  /// 将 `.kirapack` 资源包于后台 Isolate 流式解包并导入当前设备，主线程只负责注册元数据与驱逐旧纹理。
   Future<OfflinePackImportResult> importPack({
     required String packPath,
     OfflinePackConflictPolicy conflictPolicy =
@@ -614,350 +397,143 @@ class OfflinePackService {
     await downloads.init();
     final srRoot = await srCache.ensureInitialized();
     final overwrite = conflictPolicy == OfflinePackConflictPolicy.overwrite;
+    final downloadsRootPath = downloads.comicDirectoryFor('_').parent.path;
+    final existingDownloadedScopes = downloads
+        .allDownloadedChapterScopeKeys()
+        .toList(growable: false);
 
-    final input = InputFileStream(packPath);
-    Archive? archive;
+    final response = await _runIsolateTask(
+      _importPackWorkerEntry,
+      <String, Object?>{
+        'packPath': packPath,
+        'overwrite': overwrite,
+        'importOriginals': importOriginals,
+        'importSrCache': importSrCache,
+        'downloadsRootPath': downloadsRootPath,
+        'srRoot': srRoot,
+        'existingDownloadedScopes': existingDownloadedScopes,
+      },
+      debugName: 'kira-pack-import',
+      onProgress: onProgress,
+    );
+
+    // 1. 在主线程原子登记离线下载漫画元数据与章节清单（每部漫画写一次）。
+    final origRegistrations = (response['origRegistrations'] as List<dynamic>)
+        .cast<Map<String, Object?>>();
+    for (final reg in origRegistrations) {
+      final pathWord = reg['pathWord'] as String;
+      final comicInfoRaw = reg['comicInfoJson'] as Map<String, dynamic>?;
+      final comicInfo = comicInfoRaw != null
+          ? LocalComicInfo.fromJson(comicInfoRaw)
+          : LocalComicInfo.fallback(pathWord, updatedAt: DateTime.now());
+      final chaptersRaw = (reg['chapters'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      final summaries = [
+        for (final chJson in chaptersRaw)
+          DownloadedChapterSummary.fromJson(chJson),
+      ];
+      if (summaries.isNotEmpty) {
+        await downloads.registerImportedComicAndChapters(
+          pathWord: pathWord,
+          comicInfo: comicInfo,
+          chapters: summaries,
+          overwriteExisting: overwrite,
+        );
+      }
+    }
+
+    // 2. 驱逐被覆盖的旧超分图纹理，避免 ImageCache 继续命中陈旧图片。
+    final overwrittenSrPaths = (response['overwrittenSrPaths'] as List<dynamic>)
+        .cast<String>();
+    for (final path in overwrittenSrPaths) {
+      SrDiskCache.evictFileFromImageCache(File(path));
+    }
+
+    // 3. 标记导入的超分章节元数据并失效内存索引。
+    final srMarks = (response['srMarks'] as List<dynamic>)
+        .cast<Map<String, Object?>>();
+    for (final mark in srMarks) {
+      await srCache.markChapterImported(
+        comicPathWord: mark['comicPathWord'] as String,
+        comicName: mark['comicName'] as String?,
+        chapterUuid: mark['chapterUuid'] as String,
+        chapterName: mark['chapterName'] as String?,
+        totalPages: mark['totalPages'] as int?,
+      );
+    }
+
+    final importedSrPages = response['importedSrPages'] as int;
+    if (importSrCache && importedSrPages > 0) {
+      srCache.invalidateAllIndices();
+    }
+
+    return OfflinePackImportResult(
+      importedComics: response['importedComics'] as int,
+      importedOriginalChapters: response['importedOriginalChapters'] as int,
+      skippedOriginalChapters: response['skippedOriginalChapters'] as int,
+      importedSrChapters: response['importedSrChapters'] as int,
+      skippedSrChapters: response['skippedSrChapters'] as int,
+      importedSrPages: importedSrPages,
+      importedSrBytes: response['importedSrBytes'] as int,
+    );
+  }
+
+  Future<Map<String, Object?>> _runIsolateTask(
+    void Function(Map<String, Object?>) entryPoint,
+    Map<String, Object?> payload, {
+    required String debugName,
+    void Function(OfflinePackProgress progress)? onProgress,
+  }) async {
+    final port = ReceivePort();
+    final completer = Completer<Map<String, Object?>>();
+    final sub = port.listen((dynamic message) {
+      if (message is! Map) return;
+      final type = message['type'] as String?;
+      if (type == 'progress') {
+        onProgress?.call(
+          OfflinePackProgress(
+            stage: message['stage'] as String,
+            completedFiles: message['completedFiles'] as int,
+            totalFiles: message['totalFiles'] as int,
+            completedBytes: message['completedBytes'] as int,
+            totalBytes: message['totalBytes'] as int,
+            currentLabel: message['currentLabel'] as String? ?? '',
+          ),
+        );
+        return;
+      }
+      if (type == 'done') {
+        if (!completer.isCompleted) {
+          completer.complete(message.cast<String, Object?>());
+        }
+        return;
+      }
+      if (type == 'error') {
+        if (!completer.isCompleted) {
+          final kind = message['kind'] as String? ?? 'error';
+          final msg = message['message'] as String? ?? '资源包处理失败';
+          final path = message['path'] as String? ?? '';
+          final Object err = switch (kind) {
+            'FormatException' => FormatException(msg),
+            'FileSystemException' => FileSystemException(msg, path),
+            'StateError' => StateError(msg),
+            'ArgumentError' => ArgumentError(msg),
+            _ => StateError(msg),
+          };
+          completer.completeError(err);
+        }
+      }
+    });
+
     try {
-      archive = ZipDecoder().decodeStream(input);
-      final manifestEntry = archive.find(OfflinePackManifest.manifestEntryName);
-      if (manifestEntry == null) {
-        throw const FormatException('无效的 .kirapack 资源包：缺少 pack_manifest.json');
-      }
-      final manifestBytes = manifestEntry.readBytes();
-      if (manifestBytes == null || manifestBytes.isEmpty) {
-        throw const FormatException('资源包清单为空');
-      }
-      final manifestRaw = jsonDecode(utf8.decode(manifestBytes));
-      if (manifestRaw is! Map) {
-        throw const FormatException('资源包清单格式异常');
-      }
-      final manifest = OfflinePackManifest.fromJson(
-        Map<String, dynamic>.from(
-          manifestRaw.map((k, v) => MapEntry(k.toString(), v)),
-        ),
-      );
-
-      final entryByPath = <String, ArchiveFile>{};
-      for (final entry in archive.files) {
-        if (!entry.isFile) continue;
-        final normalized = _normalizeArchivePath(entry.name);
-        if (normalized == null) continue;
-        entryByPath[normalized] = entry;
-      }
-
-      final totalBytesEst =
-          (importOriginals ? manifest.totalOriginalBytes : 0) +
-          (importSrCache ? manifest.totalSrBytes : 0);
-      final totalFilesEst = entryByPath.length;
-      var completedFiles = 0;
-      var completedBytes = 0;
-
-      final touchedComics = <String>{};
-      var importedOrigChapters = 0;
-      var skippedOrigChapters = 0;
-      var importedSrChapters = 0;
-      var skippedSrChapters = 0;
-      var importedSrPages = 0;
-      var importedSrBytes = 0;
-
-      for (final comic in manifest.comics) {
-        if (comic.pathWord.isEmpty) continue;
-
-        if (importOriginals) {
-          final targetComicDir = downloads.comicDirectoryFor(comic.pathWord);
-          String? targetCoverPath;
-
-          final coverEntryName = comic.coverEntry == null
-              ? null
-              : _normalizeArchivePath(comic.coverEntry!);
-          final coverFileName = comic.coverFileName;
-          if (coverEntryName != null &&
-              coverFileName != null &&
-              _isSafeFileName(coverFileName)) {
-            final coverEntry = entryByPath[coverEntryName];
-            if (coverEntry != null) {
-              await targetComicDir.create(recursive: true);
-              final destCover = _safeChildPath(targetComicDir, coverFileName);
-              final coverFile = File(destCover);
-              if (overwrite || !await coverFile.exists()) {
-                await _extractArchiveFile(coverEntry, destCover);
-              }
-              if (await coverFile.exists()) {
-                targetCoverPath = destCover;
-              }
-            }
-          }
-
-          LocalComicInfo? comicInfo;
-          final comicMetaName = comic.comicMetaEntry == null
-              ? null
-              : _normalizeArchivePath(comic.comicMetaEntry!);
-          if (comicMetaName != null) {
-            final metaEntry = entryByPath[comicMetaName];
-            if (metaEntry != null) {
-              comicInfo = _parseImportedComicInfo(
-                metaEntry,
-                pathWord: comic.pathWord,
-                comicName: comic.comicName,
-                targetCoverPath: targetCoverPath,
-              );
-            }
-          }
-
-          final chaptersToRegister = <DownloadedChapterSummary>[];
-          for (final ch in comic.chapters) {
-            final origPrefixRaw = ch.originalDirPrefix;
-            if (origPrefixRaw == null) continue;
-            final origPrefix = _normalizeArchivePath(origPrefixRaw);
-            if (origPrefix == null) continue;
-
-            if (!overwrite &&
-                downloads.isDownloaded(comic.pathWord, ch.chapterUuid)) {
-              skippedOrigChapters++;
-              continue;
-            }
-
-            final targetChapterDir = downloads.chapterDirectoryFor(
-              comic.pathWord,
-              ch.chapterUuid,
-            );
-            await targetChapterDir.create(recursive: true);
-
-            final chapterPrefixSlash = '$origPrefix/';
-            ArchiveFile? chapterMetaEntry;
-            var extractedPages = 0;
-
-            for (final kv in entryByPath.entries) {
-              if (!kv.key.startsWith(chapterPrefixSlash)) continue;
-              final rel = kv.key.substring(chapterPrefixSlash.length);
-              if (rel.contains('/') || !_isSafeFileName(rel)) continue;
-              if (rel == 'chapter.json') {
-                chapterMetaEntry = kv.value;
-                continue;
-              }
-              final destPath = _safeChildPath(targetChapterDir, rel);
-              await _extractArchiveFile(kv.value, destPath);
-              extractedPages++;
-              completedFiles++;
-              completedBytes += kv.value.size;
-              onProgress?.call(
-                OfflinePackProgress(
-                  stage: 'importing',
-                  completedFiles: completedFiles,
-                  totalFiles: totalFilesEst,
-                  completedBytes: completedBytes,
-                  totalBytes: totalBytesEst,
-                  currentLabel: '${comic.comicName} · ${ch.chapterName}',
-                ),
-              );
-              await Future<void>.delayed(Duration.zero);
-            }
-
-            if (chapterMetaEntry != null) {
-              final rewritten = _rewriteImportedChapterJson(
-                chapterMetaEntry,
-                targetChapterDir: targetChapterDir,
-              );
-              final destMeta = _safeChildPath(targetChapterDir, 'chapter.json');
-              await File(destMeta).writeAsString(jsonEncode(rewritten));
-            }
-
-            if (extractedPages > 0 || chapterMetaEntry != null) {
-              final summary =
-                  ch.summary ??
-                  DownloadedChapterSummary(
-                    chapterUuid: ch.chapterUuid,
-                    chapterName: ch.chapterName,
-                    pageCount: extractedPages,
-                    savedAt: DateTime.now(),
-                  );
-              chaptersToRegister.add(summary);
-              importedOrigChapters++;
-              touchedComics.add(comic.pathWord);
-            }
-          }
-
-          if (chaptersToRegister.isNotEmpty) {
-            await downloads.registerImportedComicAndChapters(
-              pathWord: comic.pathWord,
-              comicInfo:
-                  comicInfo ??
-                  LocalComicInfo.fallback(
-                    comic.pathWord,
-                    updatedAt: DateTime.now(),
-                  ),
-              chapters: chaptersToRegister,
-              overwriteExisting: overwrite,
-            );
-          }
-        }
-
-        if (importSrCache && srRoot != null) {
-          final comicSrPath = srCache.comicDirPathSync(comic.pathWord);
-          if (comicSrPath != null &&
-              comic.chapters.any((ch) => ch.srDirPrefix != null)) {
-            final comicSrDir = Directory(comicSrPath);
-            await comicSrDir.create(recursive: true);
-            final comicSrMeta = File(p.join(comicSrDir.path, '_meta.json'));
-            if (overwrite || !await comicSrMeta.exists()) {
-              await comicSrMeta.writeAsString(
-                jsonEncode({
-                  'comicPathWord': comic.pathWord,
-                  'comicName': comic.comicName,
-                }),
-              );
-            }
-          }
-          for (final ch in comic.chapters) {
-            final srPrefixRaw = ch.srDirPrefix;
-            if (srPrefixRaw == null) continue;
-            final srPrefix = _normalizeArchivePath(srPrefixRaw);
-            if (srPrefix == null) continue;
-
-            final chapterSrPath = srCache.chapterDirPathSync(
-              comic.pathWord,
-              ch.chapterUuid,
-            );
-            if (chapterSrPath != null) {
-              await Directory(chapterSrPath).create(recursive: true);
-            }
-
-            final srPrefixSlash = '$srPrefix/';
-            final byProfileSeg = <String, Map<String, ArchiveFile>>{};
-            for (final kv in entryByPath.entries) {
-              if (!kv.key.startsWith(srPrefixSlash)) continue;
-              final rel = kv.key.substring(srPrefixSlash.length);
-              final slashIdx = rel.indexOf('/');
-              if (slashIdx <= 0) continue;
-              final profileSeg = rel.substring(0, slashIdx);
-              final fileName = rel.substring(slashIdx + 1);
-              if (fileName.contains('/') ||
-                  !_isSafeFileName(profileSeg) ||
-                  !_isSafeFileName(fileName)) {
-                continue;
-              }
-              byProfileSeg.putIfAbsent(profileSeg, () => {})[fileName] =
-                  kv.value;
-            }
-
-            if (byProfileSeg.isEmpty) continue;
-
-            var chapterWroteAny = false;
-            var chapterSkippedAny = false;
-            final srRootDir = Directory(srRoot);
-
-            for (final profileEntry in byProfileSeg.entries) {
-              final profileSeg = profileEntry.key;
-              final filesMap = profileEntry.value;
-              final metaArchiveFile = filesMap['_meta.json'];
-              final resolvedProfileId = _extractProfileIdFromArchiveMeta(
-                metaArchiveFile,
-                fallback: profileSeg,
-              );
-              final targetProfilePath = srCache.profileDirPathSync(
-                comic.pathWord,
-                ch.chapterUuid,
-                resolvedProfileId,
-              );
-              if (targetProfilePath == null) continue;
-              final targetProfileDir = Directory(targetProfilePath);
-              if (!p.isWithin(
-                p.normalize(p.absolute(srRootDir.path)),
-                p.normalize(p.absolute(targetProfileDir.path)),
-              )) {
-                continue;
-              }
-              await targetProfileDir.create(recursive: true);
-
-              for (final fileKv in filesMap.entries) {
-                final fileName = fileKv.key;
-                final af = fileKv.value;
-                if (fileName == '_meta.json') continue;
-                final pageIdx = SrDiskCache.parseCachedPageIndex(fileName);
-                if (pageIdx == null) continue;
-
-                final existingForPage = _findExistingSrPageFiles(
-                  targetProfileDir,
-                  pageIdx,
-                );
-                if (!overwrite && existingForPage.isNotEmpty) {
-                  chapterSkippedAny = true;
-                  continue;
-                }
-                if (overwrite) {
-                  for (final oldFile in existingForPage) {
-                    try {
-                      if (await oldFile.exists()) await oldFile.delete();
-                    } catch (_) {}
-                  }
-                }
-
-                final destPath = _safeChildPath(targetProfileDir, fileName);
-                await _extractArchiveFile(af, destPath);
-                chapterWroteAny = true;
-                importedSrPages++;
-                importedSrBytes += af.size;
-                completedFiles++;
-                completedBytes += af.size;
-                onProgress?.call(
-                  OfflinePackProgress(
-                    stage: 'importing',
-                    completedFiles: completedFiles,
-                    totalFiles: totalFilesEst,
-                    completedBytes: completedBytes,
-                    totalBytes: totalBytesEst,
-                    currentLabel: '${comic.comicName} · ${ch.chapterName}（超分）',
-                  ),
-                );
-                await Future<void>.delayed(Duration.zero);
-              }
-
-              if (metaArchiveFile != null) {
-                final metaDest = _safeChildPath(targetProfileDir, '_meta.json');
-                if (overwrite || !await File(metaDest).exists()) {
-                  await _extractArchiveFile(metaArchiveFile, metaDest);
-                }
-              }
-            }
-
-            if (chapterWroteAny || chapterSkippedAny) {
-              await srCache.markChapterImported(
-                comicPathWord: comic.pathWord,
-                comicName: comic.comicName,
-                chapterUuid: ch.chapterUuid,
-                chapterName: ch.chapterName,
-                totalPages: ch.summary?.pageCount,
-              );
-            }
-
-            if (chapterWroteAny) {
-              importedSrChapters++;
-              touchedComics.add(comic.pathWord);
-            } else if (chapterSkippedAny) {
-              skippedSrChapters++;
-            }
-          }
-        }
-      }
-
-      if (importSrCache && importedSrPages > 0) {
-        srCache.invalidateAllIndices();
-      }
-
-      return OfflinePackImportResult(
-        importedComics: touchedComics.length,
-        importedOriginalChapters: importedOrigChapters,
-        skippedOriginalChapters: skippedOrigChapters,
-        importedSrChapters: importedSrChapters,
-        skippedSrChapters: skippedSrChapters,
-        importedSrPages: importedSrPages,
-        importedSrBytes: importedSrBytes,
-      );
+      await Isolate.spawn(entryPoint, <String, Object?>{
+        ...payload,
+        'replyPort': port.sendPort,
+      }, debugName: debugName);
+      return await completer.future;
     } finally {
-      if (archive != null) {
-        await archive.clear();
-      }
-      await input.close();
+      await sub.cancel();
+      port.close();
     }
   }
 
@@ -976,206 +552,930 @@ class OfflinePackService {
       final name = p.basename(entity.path);
       if (name == 'chapter.json' || name.endsWith('.tmp')) continue;
       count++;
-      bytes += await _safeLength(entity);
+      bytes += await _safeLengthAsync(entity);
     }
     return (fileCount: count, bytes: bytes);
   }
 
-  Future<int> _safeLength(File file) async {
+  Future<int> _safeLengthAsync(File file) async {
     try {
       return await file.length();
     } catch (_) {
       return 0;
     }
   }
+}
 
-  void _addStringNoCompress(
-    ZipFileEncoder encoder,
-    String archivePath,
-    String content,
-  ) {
-    final bytes = utf8.encode(content);
-    final af = ArchiveFile.noCompress(archivePath, bytes.length, bytes);
-    encoder.addArchiveFile(af);
+// ── 后台 Isolate 纯函数与 Worker ────────────────────────────────────────────
+
+Map<String, dynamic> _inspectPackSync(String packPath) {
+  final file = File(packPath);
+  if (!file.existsSync()) {
+    throw FileSystemException('找不到资源包文件', packPath);
   }
-
-  Future<Map<String, dynamic>> _buildPortableComicJson(
-    File comicMetaFile, {
-    required String? coverFileName,
-  }) async {
-    final raw = jsonDecode(await comicMetaFile.readAsString());
-    if (raw is! Map) return <String, dynamic>{};
-    final map = Map<String, dynamic>.from(
-      raw.map((k, v) => MapEntry(k.toString(), v)),
-    );
-    if (coverFileName != null && coverFileName.isNotEmpty) {
-      map['cover_path'] = coverFileName;
-      final comicRaw = jsonMap(map, 'comic');
-      if (comicRaw != null) {
-        comicRaw['cover'] = coverFileName;
-        map['comic'] = comicRaw;
-      }
-    } else {
-      map['cover_path'] = null;
+  final input = InputFileStream(packPath);
+  Archive? archive;
+  try {
+    archive = ZipDecoder().decodeStream(input);
+    final manifestEntry = archive.find(OfflinePackManifest.manifestEntryName);
+    if (manifestEntry == null) {
+      throw const FormatException('无效的 .kirapack 资源包：缺少 pack_manifest.json');
     }
-    return map;
-  }
-
-  Future<Map<String, dynamic>> _buildPortableChapterJson(
-    File chapterMetaFile,
-  ) async {
-    final raw = jsonDecode(await chapterMetaFile.readAsString());
-    if (raw is! Map) return <String, dynamic>{};
-    final map = Map<String, dynamic>.from(
-      raw.map((k, v) => MapEntry(k.toString(), v)),
+    final bytes = manifestEntry.readBytes();
+    if (bytes == null || bytes.isEmpty) {
+      throw const FormatException('资源包清单为空');
+    }
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is! Map) {
+      throw const FormatException('资源包清单格式异常');
+    }
+    return Map<String, dynamic>.from(
+      decoded.map((k, v) => MapEntry(k.toString(), v)),
     );
-    final contents = jsonList(map, 'contents').map((item) {
-      final s = item?.toString() ?? '';
-      if (s.isEmpty) return '';
-      return p.basename(s.replaceAll('\\', '/'));
-    }).toList();
-    map['contents'] = contents;
-    return map;
+  } finally {
+    archive?.clearSync();
+    input.closeSync();
+  }
+}
+
+void _sendWorkerError(SendPort replyPort, Object error) {
+  final kind = switch (error) {
+    FormatException() => 'FormatException',
+    FileSystemException() => 'FileSystemException',
+    StateError() => 'StateError',
+    ArgumentError() => 'ArgumentError',
+    _ => 'error',
+  };
+  final message = switch (error) {
+    FormatException(:final message) => message,
+    FileSystemException(:final message) => message,
+    StateError(:final message) => message,
+    ArgumentError(:final message) => '${message ?? error}',
+    _ => '$error',
+  };
+  final path = error is FileSystemException ? (error.path ?? '') : '';
+  replyPort.send(<String, Object?>{
+    'type': 'error',
+    'kind': kind,
+    'message': message,
+    'path': path,
+  });
+}
+
+Future<void> _exportPackWorkerEntry(Map<String, Object?> args) async {
+  final replyPort = args['replyPort'] as SendPort;
+  final outputPath = args['outputPath'] as String;
+  final includeOriginals = args['includeOriginals'] as bool;
+  final includeSrCache = args['includeSrCache'] as bool;
+  final totalFilesEst = args['totalFilesEst'] as int;
+  final totalBytesEst = args['totalBytesEst'] as int;
+  final sourcePlatform = args['sourcePlatform'] as String;
+  final comicPlans = (args['comics'] as List<dynamic>)
+      .cast<Map<String, Object?>>();
+
+  final outFile = File(outputPath);
+  final tmpPath = '$outputPath.tmp';
+  final tmpFile = File(tmpPath);
+  final encoder = ZipFileEncoder();
+  var encoderOpen = false;
+  var lastProgressMs = 0;
+
+  void emitProgress({
+    required int completedFiles,
+    required int completedBytes,
+    required String label,
+    bool force = false,
+  }) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (!force && nowMs - lastProgressMs < 80) return;
+    lastProgressMs = nowMs;
+    replyPort.send(<String, Object?>{
+      'type': 'progress',
+      'stage': 'packing',
+      'completedFiles': completedFiles,
+      'totalFiles': totalFilesEst,
+      'completedBytes': completedBytes,
+      'totalBytes': totalBytesEst,
+      'currentLabel': label,
+    });
   }
 
-  Future<String> _readSrProfileId(
-    Directory profileDir, {
-    required String fallback,
-  }) async {
-    final metaFile = File(p.join(profileDir.path, '_meta.json'));
-    if (await metaFile.exists()) {
-      try {
-        final raw = jsonDecode(await metaFile.readAsString());
-        if (raw is Map) {
-          final id = raw['profileId']?.toString().trim();
-          if (id != null && id.isNotEmpty) return id;
+  try {
+    outFile.parent.createSync(recursive: true);
+    if (tmpFile.existsSync()) tmpFile.deleteSync();
+
+    var completedFiles = 0;
+    var completedBytes = 0;
+    final manifestComics = <OfflinePackManifestComic>[];
+
+    encoder.create(tmpPath, level: ZipFileEncoder.store);
+    encoderOpen = true;
+
+    for (final comicPlan in comicPlans) {
+      final pathWord = comicPlan['pathWord'] as String;
+      final comicName = comicPlan['comicName'] as String;
+      final safeComic = comicPlan['safeComic'] as String;
+      final comicDirPath = comicPlan['comicDirPath'] as String;
+      final coverPath = comicPlan['coverPath'] as String?;
+      final srSafeComic = comicPlan['srSafeComic'] as String;
+      final chapterPlans = (comicPlan['chapters'] as List<dynamic>)
+          .cast<Map<String, Object?>>();
+
+      String? comicMetaEntry;
+      String? coverEntry;
+      String? coverFileName;
+
+      if (includeOriginals &&
+          chapterPlans.any((ch) => ch['hasOriginals'] == true)) {
+        final comicMetaFile = File(p.join(comicDirPath, 'comic.json'));
+        if (coverPath != null && coverPath.isNotEmpty) {
+          final coverFile = File(coverPath);
+          if (coverFile.existsSync()) {
+            coverFileName = p.basename(coverFile.path);
+            coverEntry = 'downloads/$safeComic/$coverFileName';
+            await encoder.addFile(coverFile, coverEntry, ZipFileEncoder.store);
+          }
         }
+        if (comicMetaFile.existsSync()) {
+          final portableComicJson = _buildPortableComicJsonSync(
+            comicMetaFile,
+            coverFileName: coverFileName,
+          );
+          comicMetaEntry = 'downloads/$safeComic/comic.json';
+          _addStringNoCompress(
+            encoder,
+            comicMetaEntry,
+            jsonEncode(portableComicJson),
+          );
+        }
+      }
+
+      final manifestChapters = <OfflinePackManifestChapter>[];
+      for (final chPlan in chapterPlans) {
+        final chapterUuid = chPlan['chapterUuid'] as String;
+        final chapterName = chPlan['chapterName'] as String;
+        final safeChapter = chPlan['safeChapter'] as String;
+        final srSafeChapter = chPlan['srSafeChapter'] as String;
+        final summaryJson = chPlan['summaryJson'] as Map<String, dynamic>?;
+        final hasOriginals = chPlan['hasOriginals'] == true;
+        final chapterDirPath = chPlan['chapterDirPath'] as String;
+        final hasSrCache = chPlan['hasSrCache'] == true;
+        final srChapterPath = chPlan['srChapterPath'] as String?;
+
+        String? origPrefix;
+        var origCount = 0;
+        var origBytes = 0;
+
+        if (includeOriginals && hasOriginals) {
+          final chapterDir = Directory(chapterDirPath);
+          if (chapterDir.existsSync()) {
+            origPrefix = 'downloads/$safeComic/$safeChapter';
+            final chapterMetaFile = File(
+              p.join(chapterDir.path, 'chapter.json'),
+            );
+            if (chapterMetaFile.existsSync()) {
+              final portableChapter = _buildPortableChapterJsonSync(
+                chapterMetaFile,
+              );
+              _addStringNoCompress(
+                encoder,
+                '$origPrefix/chapter.json',
+                jsonEncode(portableChapter),
+              );
+              completedFiles++;
+            }
+
+            for (final entity in chapterDir.listSync(followLinks: false)) {
+              if (entity is! File) continue;
+              final name = p.basename(entity.path);
+              if (name == 'chapter.json' || name.endsWith('.tmp')) continue;
+              final len = _safeLengthSync(entity);
+              await encoder.addFile(
+                entity,
+                '$origPrefix/$name',
+                ZipFileEncoder.store,
+              );
+              origCount++;
+              origBytes += len;
+              completedFiles++;
+              completedBytes += len;
+              emitProgress(
+                completedFiles: completedFiles,
+                completedBytes: completedBytes,
+                label: '$comicName · $chapterName',
+              );
+            }
+          }
+        }
+
+        String? srPrefix;
+        final srProfiles = <String>[];
+        var srPageCount = 0;
+        var srBytes = 0;
+
+        if (includeSrCache && hasSrCache && srChapterPath != null) {
+          final srChapterDir = Directory(srChapterPath);
+          if (srChapterDir.existsSync()) {
+            srPrefix = 'sr_cache/$srSafeComic/$srSafeChapter';
+            for (final profileEntity in srChapterDir.listSync(
+              followLinks: false,
+            )) {
+              if (profileEntity is! Directory) continue;
+              final profileSeg = p.basename(profileEntity.path);
+              final profileId = _readSrProfileIdSync(
+                profileEntity,
+                fallback: profileSeg,
+              );
+              var profilePages = 0;
+
+              for (final fileEntity in profileEntity.listSync(
+                followLinks: false,
+              )) {
+                if (fileEntity is! File) continue;
+                final fileName = p.basename(fileEntity.path);
+                final isMeta = fileName == '_meta.json';
+                final isPage = SrDiskCache.isCachedPageFileName(fileName);
+                if (!isMeta && !isPage) continue;
+                final len = _safeLengthSync(fileEntity);
+                await encoder.addFile(
+                  fileEntity,
+                  '$srPrefix/$profileSeg/$fileName',
+                  ZipFileEncoder.store,
+                );
+                if (isPage) {
+                  profilePages++;
+                  srPageCount++;
+                  srBytes += len;
+                }
+                completedFiles++;
+                completedBytes += len;
+                emitProgress(
+                  completedFiles: completedFiles,
+                  completedBytes: completedBytes,
+                  label: '$comicName · $chapterName（超分）',
+                );
+              }
+
+              if (profilePages > 0) {
+                srProfiles.add(profileId);
+              }
+            }
+            if (srPageCount == 0) {
+              srPrefix = null;
+            }
+          }
+        }
+
+        if (origPrefix != null || srPrefix != null) {
+          manifestChapters.add(
+            OfflinePackManifestChapter(
+              chapterUuid: chapterUuid,
+              chapterName: chapterName,
+              safeSegment: safeChapter,
+              summary: origPrefix != null && summaryJson != null
+                  ? DownloadedChapterSummary.fromJson(summaryJson)
+                  : null,
+              originalDirPrefix: origPrefix,
+              originalFileCount: origCount,
+              originalBytes: origBytes,
+              srDirPrefix: srPrefix,
+              srProfiles: srProfiles,
+              srPageCount: srPageCount,
+              srBytes: srBytes,
+            ),
+          );
+        }
+      }
+
+      if (manifestChapters.isNotEmpty) {
+        manifestComics.add(
+          OfflinePackManifestComic(
+            pathWord: pathWord,
+            comicName: comicName,
+            safeSegment: safeComic,
+            comicMetaEntry: comicMetaEntry,
+            coverEntry: coverEntry,
+            coverFileName: coverFileName,
+            chapters: manifestChapters,
+          ),
+        );
+      }
+    }
+
+    if (manifestComics.isEmpty) {
+      throw StateError('所选章节没有可导出的原图或超分缓存文件');
+    }
+
+    final manifest = OfflinePackManifest(
+      formatVersion: OfflinePackManifest.currentFormatVersion,
+      createdAt: DateTime.now(),
+      sourcePlatform: sourcePlatform,
+      includesOriginals: manifestComics.any(
+        (c) => c.chapters.any((ch) => ch.originalDirPrefix != null),
+      ),
+      includesSrCache: manifestComics.any(
+        (c) => c.chapters.any((ch) => ch.srDirPrefix != null),
+      ),
+      comics: manifestComics,
+    );
+
+    _addStringNoCompress(
+      encoder,
+      OfflinePackManifest.manifestEntryName,
+      jsonEncode(manifest.toJson()),
+    );
+
+    await encoder.close();
+    encoderOpen = false;
+
+    if (outFile.existsSync()) outFile.deleteSync();
+    try {
+      tmpFile.renameSync(outputPath);
+    } on FileSystemException {
+      tmpFile.copySync(outputPath);
+      try {
+        if (tmpFile.existsSync()) tmpFile.deleteSync();
       } catch (_) {}
     }
-    return fallback;
-  }
 
-  String _extractProfileIdFromArchiveMeta(
-    ArchiveFile? metaEntry, {
-    required String fallback,
-  }) {
-    if (metaEntry == null) return fallback;
+    emitProgress(
+      completedFiles: completedFiles,
+      completedBytes: completedBytes,
+      label: '',
+      force: true,
+    );
+    replyPort.send(<String, Object?>{
+      'type': 'done',
+      'manifestJson': manifest.toJson(),
+      'fileSizeBytes': _safeLengthSync(outFile),
+    });
+  } catch (error) {
+    if (encoderOpen) {
+      try {
+        await encoder.close();
+      } catch (_) {}
+    }
     try {
-      final bytes = metaEntry.readBytes();
-      if (bytes == null || bytes.isEmpty) return fallback;
-      final raw = jsonDecode(utf8.decode(bytes));
+      if (tmpFile.existsSync()) tmpFile.deleteSync();
+    } catch (_) {}
+    _sendWorkerError(replyPort, error);
+  }
+}
+
+void _importPackWorkerEntry(Map<String, Object?> args) {
+  final replyPort = args['replyPort'] as SendPort;
+  final packPath = args['packPath'] as String;
+  final overwrite = args['overwrite'] as bool;
+  final importOriginals = args['importOriginals'] as bool;
+  final importSrCache = args['importSrCache'] as bool;
+  final downloadsRootPath = args['downloadsRootPath'] as String;
+  final srRoot = args['srRoot'] as String?;
+  final existingDownloadedScopes = (args['existingDownloadedScopes'] as List)
+      .cast<String>()
+      .toSet();
+
+  final input = InputFileStream(packPath);
+  Archive? archive;
+  var lastProgressMs = 0;
+
+  try {
+    archive = ZipDecoder().decodeStream(input);
+    final manifestEntry = archive.find(OfflinePackManifest.manifestEntryName);
+    if (manifestEntry == null) {
+      throw const FormatException('无效的 .kirapack 资源包：缺少 pack_manifest.json');
+    }
+    final manifestBytes = manifestEntry.readBytes();
+    if (manifestBytes == null || manifestBytes.isEmpty) {
+      throw const FormatException('资源包清单为空');
+    }
+    final manifestRaw = jsonDecode(utf8.decode(manifestBytes));
+    if (manifestRaw is! Map) {
+      throw const FormatException('资源包清单格式异常');
+    }
+    final manifest = OfflinePackManifest.fromJson(
+      Map<String, dynamic>.from(
+        manifestRaw.map((k, v) => MapEntry(k.toString(), v)),
+      ),
+    );
+
+    // 单遍 O(N) 预分组：彻底消灭按章节重复扫描整包 entryByPath 的 O(C * N) 开销。
+    final entryByPath = <String, ArchiveFile>{};
+    final origEntriesByPrefix =
+        <String, List<({String rel, ArchiveFile af})>>{};
+    final srEntriesByPrefix = <String, Map<String, Map<String, ArchiveFile>>>{};
+
+    for (final entry in archive.files) {
+      if (!entry.isFile) continue;
+      final normalized = _normalizeArchivePath(entry.name);
+      if (normalized == null) continue;
+      entryByPath[normalized] = entry;
+
+      final parts = normalized.split('/');
+      if (parts.length == 4 && parts[0] == 'downloads') {
+        final fileName = parts[3];
+        if (_isSafeFileName(fileName)) {
+          final prefix = '${parts[0]}/${parts[1]}/${parts[2]}';
+          origEntriesByPrefix.putIfAbsent(prefix, () => []).add((
+            rel: fileName,
+            af: entry,
+          ));
+        }
+      } else if (parts.length == 5 && parts[0] == 'sr_cache') {
+        final profileSeg = parts[3];
+        final fileName = parts[4];
+        if (_isSafeFileName(profileSeg) && _isSafeFileName(fileName)) {
+          final prefix = '${parts[0]}/${parts[1]}/${parts[2]}';
+          srEntriesByPrefix
+                  .putIfAbsent(prefix, () => {})
+                  .putIfAbsent(profileSeg, () => {})[fileName] =
+              entry;
+        }
+      }
+    }
+
+    final totalBytesEst =
+        (importOriginals ? manifest.totalOriginalBytes : 0) +
+        (importSrCache ? manifest.totalSrBytes : 0);
+    final totalFilesEst = entryByPath.length;
+    var completedFiles = 0;
+    var completedBytes = 0;
+
+    void emitProgress(String label, {bool force = false}) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (!force && nowMs - lastProgressMs < 80) return;
+      lastProgressMs = nowMs;
+      replyPort.send(<String, Object?>{
+        'type': 'progress',
+        'stage': 'importing',
+        'completedFiles': completedFiles,
+        'totalFiles': totalFilesEst,
+        'completedBytes': completedBytes,
+        'totalBytes': totalBytesEst,
+        'currentLabel': label,
+      });
+    }
+
+    final touchedComics = <String>{};
+    var importedOrigChapters = 0;
+    var skippedOrigChapters = 0;
+    var importedSrChapters = 0;
+    var skippedSrChapters = 0;
+    var importedSrPages = 0;
+    var importedSrBytes = 0;
+
+    final origRegistrations = <Map<String, Object?>>[];
+    final overwrittenSrPaths = <String>[];
+    final srMarks = <Map<String, Object?>>[];
+
+    for (final comic in manifest.comics) {
+      if (comic.pathWord.isEmpty) continue;
+
+      if (importOriginals) {
+        final targetComicDir = Directory(
+          p.join(
+            downloadsRootPath,
+            DownloadManager.safePathSegment(comic.pathWord),
+          ),
+        );
+        String? targetCoverPath;
+
+        final coverEntryName = comic.coverEntry == null
+            ? null
+            : _normalizeArchivePath(comic.coverEntry!);
+        final coverFileName = comic.coverFileName;
+        if (coverEntryName != null &&
+            coverFileName != null &&
+            _isSafeFileName(coverFileName)) {
+          final coverEntry = entryByPath[coverEntryName];
+          if (coverEntry != null) {
+            targetComicDir.createSync(recursive: true);
+            final destCover = _safeChildPath(targetComicDir, coverFileName);
+            final coverFile = File(destCover);
+            if (overwrite || !coverFile.existsSync()) {
+              _extractArchiveFileSync(coverEntry, destCover);
+            }
+            if (coverFile.existsSync()) {
+              targetCoverPath = destCover;
+            }
+          }
+        }
+
+        Map<String, dynamic>? comicInfoJson;
+        final comicMetaName = comic.comicMetaEntry == null
+            ? null
+            : _normalizeArchivePath(comic.comicMetaEntry!);
+        if (comicMetaName != null) {
+          final metaEntry = entryByPath[comicMetaName];
+          if (metaEntry != null) {
+            comicInfoJson = _parseImportedComicInfoJsonSync(
+              metaEntry,
+              targetCoverPath: targetCoverPath,
+            );
+          }
+        }
+
+        final chaptersToRegister = <Map<String, dynamic>>[];
+        for (final ch in comic.chapters) {
+          final origPrefixRaw = ch.originalDirPrefix;
+          if (origPrefixRaw == null) continue;
+          final origPrefix = _normalizeArchivePath(origPrefixRaw);
+          if (origPrefix == null) continue;
+
+          final scopeKey = '${comic.pathWord}|${ch.chapterUuid}';
+          if (!overwrite && existingDownloadedScopes.contains(scopeKey)) {
+            skippedOrigChapters++;
+            continue;
+          }
+
+          final targetChapterDir = Directory(
+            p.join(
+              targetComicDir.path,
+              DownloadManager.safePathSegment(ch.chapterUuid),
+            ),
+          );
+          targetChapterDir.createSync(recursive: true);
+
+          final chapterFiles = origEntriesByPrefix[origPrefix] ?? const [];
+          ArchiveFile? chapterMetaEntry;
+          var extractedPages = 0;
+
+          for (final item in chapterFiles) {
+            if (item.rel == 'chapter.json') {
+              chapterMetaEntry = item.af;
+              continue;
+            }
+            final destPath = _safeChildPath(targetChapterDir, item.rel);
+            _extractArchiveFileSync(item.af, destPath);
+            extractedPages++;
+            completedFiles++;
+            completedBytes += item.af.size;
+            emitProgress('${comic.comicName} · ${ch.chapterName}');
+          }
+
+          if (chapterMetaEntry != null) {
+            final rewritten = _rewriteImportedChapterJsonSync(
+              chapterMetaEntry,
+              targetChapterDir: targetChapterDir,
+            );
+            final destMeta = _safeChildPath(targetChapterDir, 'chapter.json');
+            File(destMeta).writeAsStringSync(jsonEncode(rewritten));
+          }
+
+          if (extractedPages > 0 || chapterMetaEntry != null) {
+            final summary =
+                ch.summary ??
+                DownloadedChapterSummary(
+                  chapterUuid: ch.chapterUuid,
+                  chapterName: ch.chapterName,
+                  pageCount: extractedPages,
+                  savedAt: DateTime.now(),
+                );
+            chaptersToRegister.add(summary.toJson());
+            importedOrigChapters++;
+            touchedComics.add(comic.pathWord);
+          }
+        }
+
+        if (chaptersToRegister.isNotEmpty) {
+          origRegistrations.add(<String, Object?>{
+            'pathWord': comic.pathWord,
+            'comicInfoJson': comicInfoJson,
+            'chapters': chaptersToRegister,
+          });
+        }
+      }
+
+      if (importSrCache && srRoot != null) {
+        final comicSrDir = Directory(
+          p.join(srRoot, SrDiskCache.safeSegment(comic.pathWord)),
+        );
+        if (comic.chapters.any((ch) => ch.srDirPrefix != null)) {
+          comicSrDir.createSync(recursive: true);
+          final comicSrMeta = File(p.join(comicSrDir.path, '_meta.json'));
+          if (overwrite || !comicSrMeta.existsSync()) {
+            comicSrMeta.writeAsStringSync(
+              jsonEncode({
+                'comicPathWord': comic.pathWord,
+                'comicName': comic.comicName,
+              }),
+            );
+          }
+        }
+
+        final srRootAbs = p.normalize(p.absolute(srRoot));
+        for (final ch in comic.chapters) {
+          final srPrefixRaw = ch.srDirPrefix;
+          if (srPrefixRaw == null) continue;
+          final srPrefix = _normalizeArchivePath(srPrefixRaw);
+          if (srPrefix == null) continue;
+
+          final chapterSrDir = Directory(
+            p.join(comicSrDir.path, SrDiskCache.safeSegment(ch.chapterUuid)),
+          );
+          chapterSrDir.createSync(recursive: true);
+
+          final byProfileSeg = srEntriesByPrefix[srPrefix];
+          if (byProfileSeg == null || byProfileSeg.isEmpty) continue;
+
+          var chapterWroteAny = false;
+          var chapterSkippedAny = false;
+
+          for (final profileEntry in byProfileSeg.entries) {
+            final profileSeg = profileEntry.key;
+            final filesMap = profileEntry.value;
+            final metaArchiveFile = filesMap['_meta.json'];
+            final resolvedProfileId = _extractProfileIdFromArchiveMetaSync(
+              metaArchiveFile,
+              fallback: profileSeg,
+            );
+            final targetProfileDir = Directory(
+              p.join(
+                chapterSrDir.path,
+                SrDiskCache.safeSegment(resolvedProfileId),
+              ),
+            );
+            if (!p.isWithin(
+              srRootAbs,
+              p.normalize(p.absolute(targetProfileDir.path)),
+            )) {
+              continue;
+            }
+            targetProfileDir.createSync(recursive: true);
+
+            for (final fileKv in filesMap.entries) {
+              final fileName = fileKv.key;
+              final af = fileKv.value;
+              if (fileName == '_meta.json') continue;
+              final pageIdx = SrDiskCache.parseCachedPageIndex(fileName);
+              if (pageIdx == null) continue;
+
+              final existingForPage = _findExistingSrPageFilesSync(
+                targetProfileDir,
+                pageIdx,
+              );
+              if (!overwrite && existingForPage.isNotEmpty) {
+                chapterSkippedAny = true;
+                continue;
+              }
+              if (overwrite) {
+                for (final oldFile in existingForPage) {
+                  overwrittenSrPaths.add(oldFile.path);
+                  try {
+                    if (oldFile.existsSync()) oldFile.deleteSync();
+                  } catch (_) {}
+                }
+              }
+
+              final destPath = _safeChildPath(targetProfileDir, fileName);
+              _extractArchiveFileSync(af, destPath);
+              if (overwrite) {
+                overwrittenSrPaths.add(destPath);
+              }
+              chapterWroteAny = true;
+              importedSrPages++;
+              importedSrBytes += af.size;
+              completedFiles++;
+              completedBytes += af.size;
+              emitProgress('${comic.comicName} · ${ch.chapterName}（超分）');
+            }
+
+            if (metaArchiveFile != null) {
+              final metaDest = _safeChildPath(targetProfileDir, '_meta.json');
+              if (overwrite || !File(metaDest).existsSync()) {
+                _extractArchiveFileSync(metaArchiveFile, metaDest);
+              }
+            }
+          }
+
+          if (chapterWroteAny || chapterSkippedAny) {
+            srMarks.add(<String, Object?>{
+              'comicPathWord': comic.pathWord,
+              'comicName': comic.comicName,
+              'chapterUuid': ch.chapterUuid,
+              'chapterName': ch.chapterName,
+              'totalPages': ch.summary?.pageCount,
+            });
+          }
+
+          if (chapterWroteAny) {
+            importedSrChapters++;
+            touchedComics.add(comic.pathWord);
+          } else if (chapterSkippedAny) {
+            skippedSrChapters++;
+          }
+        }
+      }
+    }
+
+    emitProgress('', force: true);
+    replyPort.send(<String, Object?>{
+      'type': 'done',
+      'importedComics': touchedComics.length,
+      'importedOriginalChapters': importedOrigChapters,
+      'skippedOriginalChapters': skippedOrigChapters,
+      'importedSrChapters': importedSrChapters,
+      'skippedSrChapters': skippedSrChapters,
+      'importedSrPages': importedSrPages,
+      'importedSrBytes': importedSrBytes,
+      'origRegistrations': origRegistrations,
+      'overwrittenSrPaths': overwrittenSrPaths,
+      'srMarks': srMarks,
+    });
+  } catch (error) {
+    _sendWorkerError(replyPort, error);
+  } finally {
+    archive?.clearSync();
+    input.closeSync();
+  }
+}
+
+int _safeLengthSync(File file) {
+  try {
+    return file.lengthSync();
+  } catch (_) {
+    return 0;
+  }
+}
+
+void _addStringNoCompress(
+  ZipFileEncoder encoder,
+  String archivePath,
+  String content,
+) {
+  final bytes = utf8.encode(content);
+  final af = ArchiveFile.noCompress(archivePath, bytes.length, bytes);
+  encoder.addArchiveFile(af);
+}
+
+Map<String, dynamic> _buildPortableComicJsonSync(
+  File comicMetaFile, {
+  required String? coverFileName,
+}) {
+  final raw = jsonDecode(comicMetaFile.readAsStringSync());
+  if (raw is! Map) return <String, dynamic>{};
+  final map = Map<String, dynamic>.from(
+    raw.map((k, v) => MapEntry(k.toString(), v)),
+  );
+  if (coverFileName != null && coverFileName.isNotEmpty) {
+    map['cover_path'] = coverFileName;
+    final comicRaw = jsonMap(map, 'comic');
+    if (comicRaw != null) {
+      comicRaw['cover'] = coverFileName;
+      map['comic'] = comicRaw;
+    }
+  } else {
+    map['cover_path'] = null;
+  }
+  return map;
+}
+
+Map<String, dynamic> _buildPortableChapterJsonSync(File chapterMetaFile) {
+  final raw = jsonDecode(chapterMetaFile.readAsStringSync());
+  if (raw is! Map) return <String, dynamic>{};
+  final map = Map<String, dynamic>.from(
+    raw.map((k, v) => MapEntry(k.toString(), v)),
+  );
+  final contents = jsonList(map, 'contents').map((item) {
+    final s = item?.toString() ?? '';
+    if (s.isEmpty) return '';
+    return p.basename(s.replaceAll('\\', '/'));
+  }).toList();
+  map['contents'] = contents;
+  return map;
+}
+
+String _readSrProfileIdSync(Directory profileDir, {required String fallback}) {
+  final metaFile = File(p.join(profileDir.path, '_meta.json'));
+  if (metaFile.existsSync()) {
+    try {
+      final raw = jsonDecode(metaFile.readAsStringSync());
       if (raw is Map) {
         final id = raw['profileId']?.toString().trim();
         if (id != null && id.isNotEmpty) return id;
       }
     } catch (_) {}
-    return fallback;
   }
+  return fallback;
+}
 
-  LocalComicInfo? _parseImportedComicInfo(
-    ArchiveFile metaEntry, {
-    required String pathWord,
-    required String comicName,
-    required String? targetCoverPath,
-  }) {
-    try {
-      final bytes = metaEntry.readBytes();
-      if (bytes == null || bytes.isEmpty) return null;
-      final raw = jsonDecode(utf8.decode(bytes));
-      if (raw is! Map) return null;
-      final map = Map<String, dynamic>.from(
-        raw.map((k, v) => MapEntry(k.toString(), v)),
-      );
-      map['cover_path'] = targetCoverPath;
-      final comicRaw = jsonMap(map, 'comic');
-      if (comicRaw != null) {
-        comicRaw['cover'] = targetCoverPath ?? '';
-        map['comic'] = comicRaw;
-      }
-      return LocalComicInfo.fromJson(map);
-    } catch (_) {
-      return LocalComicInfo.fallback(pathWord, updatedAt: DateTime.now());
-    }
-  }
-
-  Map<String, dynamic> _rewriteImportedChapterJson(
-    ArchiveFile metaEntry, {
-    required Directory targetChapterDir,
-  }) {
+String _extractProfileIdFromArchiveMetaSync(
+  ArchiveFile? metaEntry, {
+  required String fallback,
+}) {
+  if (metaEntry == null) return fallback;
+  try {
     final bytes = metaEntry.readBytes();
-    if (bytes == null || bytes.isEmpty) return <String, dynamic>{};
+    if (bytes == null || bytes.isEmpty) return fallback;
     final raw = jsonDecode(utf8.decode(bytes));
-    if (raw is! Map) return <String, dynamic>{};
+    if (raw is Map) {
+      final id = raw['profileId']?.toString().trim();
+      if (id != null && id.isNotEmpty) return id;
+    }
+  } catch (_) {}
+  return fallback;
+}
+
+Map<String, dynamic>? _parseImportedComicInfoJsonSync(
+  ArchiveFile metaEntry, {
+  required String? targetCoverPath,
+}) {
+  try {
+    final bytes = metaEntry.readBytes();
+    if (bytes == null || bytes.isEmpty) return null;
+    final raw = jsonDecode(utf8.decode(bytes));
+    if (raw is! Map) return null;
     final map = Map<String, dynamic>.from(
       raw.map((k, v) => MapEntry(k.toString(), v)),
     );
-    final contents = jsonList(map, 'contents').map((item) {
-      final s = item?.toString() ?? '';
-      if (s.isEmpty) return '';
-      final fileName = p.basename(s.replaceAll('\\', '/'));
-      if (!_isSafeFileName(fileName)) return '';
-      return _safeChildPath(targetChapterDir, fileName);
-    }).toList();
-    map['contents'] = contents;
+    map['cover_path'] = targetCoverPath;
+    final comicRaw = jsonMap(map, 'comic');
+    if (comicRaw != null) {
+      comicRaw['cover'] = targetCoverPath ?? '';
+      map['comic'] = comicRaw;
+    }
     return map;
+  } catch (_) {
+    return null;
   }
+}
 
-  List<File> _findExistingSrPageFiles(Directory profileDir, int pageIndex) {
-    final matches = <File>[];
-    for (final ext in const ['jpg', 'webp', 'jpeg']) {
-      final f = File(p.join(profileDir.path, '$pageIndex.$ext'));
-      if (f.existsSync()) {
-        matches.add(f);
-      }
+Map<String, dynamic> _rewriteImportedChapterJsonSync(
+  ArchiveFile metaEntry, {
+  required Directory targetChapterDir,
+}) {
+  final bytes = metaEntry.readBytes();
+  if (bytes == null || bytes.isEmpty) return <String, dynamic>{};
+  final raw = jsonDecode(utf8.decode(bytes));
+  if (raw is! Map) return <String, dynamic>{};
+  final map = Map<String, dynamic>.from(
+    raw.map((k, v) => MapEntry(k.toString(), v)),
+  );
+  final contents = jsonList(map, 'contents').map((item) {
+    final s = item?.toString() ?? '';
+    if (s.isEmpty) return '';
+    final fileName = p.basename(s.replaceAll('\\', '/'));
+    if (!_isSafeFileName(fileName)) return '';
+    return _safeChildPath(targetChapterDir, fileName);
+  }).toList();
+  map['contents'] = contents;
+  return map;
+}
+
+List<File> _findExistingSrPageFilesSync(Directory profileDir, int pageIndex) {
+  final matches = <File>[];
+  for (final ext in const ['jpg', 'webp', 'jpeg']) {
+    final f = File(p.join(profileDir.path, '$pageIndex.$ext'));
+    if (f.existsSync()) {
+      matches.add(f);
     }
-    return matches;
   }
+  return matches;
+}
 
-  Future<void> _extractArchiveFile(ArchiveFile entry, String destPath) async {
-    final out = OutputFileStream(destPath);
-    try {
-      entry.writeContent(out);
-    } finally {
-      await out.close();
-    }
+void _extractArchiveFileSync(ArchiveFile entry, String destPath) {
+  final out = OutputFileStream(destPath);
+  try {
+    entry.writeContent(out);
+  } finally {
+    out.closeSync();
   }
+}
 
-  static String? _normalizeArchivePath(String raw) {
-    if (raw.isEmpty || raw.contains('\u0000') || raw.contains('\\')) {
-      return null;
-    }
-    var trimmed = raw;
-    while (trimmed.startsWith('/')) {
-      return null;
-    }
-    while (trimmed.endsWith('/')) {
-      trimmed = trimmed.substring(0, trimmed.length - 1);
-    }
-    if (trimmed.isEmpty) return null;
-    final parts = trimmed.split('/');
-    for (final seg in parts) {
-      if (seg.isEmpty || seg == '.' || seg == '..') return null;
-    }
-    return parts.join('/');
+String? _normalizeArchivePath(String raw) {
+  if (raw.isEmpty || raw.contains('\u0000') || raw.contains('\\')) {
+    return null;
   }
-
-  static bool _isSafeFileName(String name) =>
-      name.isNotEmpty &&
-      name != '.' &&
-      name != '..' &&
-      !name.contains('/') &&
-      !name.contains('\\') &&
-      !name.contains('\u0000');
-
-  static String _safeChildPath(Directory parent, String fileName) {
-    if (!_isSafeFileName(fileName)) {
-      throw FormatException('非法文件名：$fileName');
-    }
-    final parentAbs = p.normalize(p.absolute(parent.path));
-    final childAbs = p.normalize(p.join(parentAbs, fileName));
-    if (!p.isWithin(parentAbs, childAbs)) {
-      throw FormatException('非法路径穿越：$fileName');
-    }
-    return childAbs;
+  var trimmed = raw;
+  while (trimmed.startsWith('/')) {
+    return null;
   }
+  while (trimmed.endsWith('/')) {
+    trimmed = trimmed.substring(0, trimmed.length - 1);
+  }
+  if (trimmed.isEmpty) return null;
+  final parts = trimmed.split('/');
+  for (final seg in parts) {
+    if (seg.isEmpty || seg == '.' || seg == '..') return null;
+  }
+  return parts.join('/');
+}
+
+bool _isSafeFileName(String name) =>
+    name.isNotEmpty &&
+    name != '.' &&
+    name != '..' &&
+    !name.contains('/') &&
+    !name.contains('\\') &&
+    !name.contains('\u0000');
+
+String _safeChildPath(Directory parent, String fileName) {
+  if (!_isSafeFileName(fileName)) {
+    throw FormatException('非法文件名：$fileName');
+  }
+  final parentAbs = p.normalize(p.absolute(parent.path));
+  final childAbs = p.normalize(p.join(parentAbs, fileName));
+  if (!p.isWithin(parentAbs, childAbs)) {
+    throw FormatException('非法路径穿越：$fileName');
+  }
+  return childAbs;
 }

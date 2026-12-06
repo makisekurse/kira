@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../models/sr_profile.dart';
 import '../../models/sr_queue_models.dart';
 import '../../utils/app_logger.dart';
+import '../../utils/sr_disk_cache.dart';
 import '../../utils/sr_queue_manager.dart';
 import 'reader_restore_engine.dart';
 
@@ -106,12 +107,14 @@ ImageProvider buildCappedSrImageProvider(
     isHorizontalScrollMode: isHorizontalScrollMode,
     horizontalImageScale: horizontalImageScale,
   );
-  return ResizeImage(
+  final provider = ResizeImage(
     FileImage(file),
     width: bounds.width,
     height: bounds.height,
     policy: bounds.policy,
   );
+  SrDiskCache.registerRenderedImageProvider(file.path, provider);
+  return provider;
 }
 
 /// 承载漫画阅读器的三层画质增强（L3 AI 精修 2× / L2 离线快速 1×·2× / L1 GPU 锐化）。

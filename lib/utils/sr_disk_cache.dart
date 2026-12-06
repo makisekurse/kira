@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/sr_profile.dart';
 import '../pages/reader/reader_sr_disk_cache.dart';
+import 'app_logger.dart';
 
 part 'sr_disk_cache_inventory.dart';
 
@@ -279,8 +281,7 @@ class SrDiskCache extends ChangeNotifier {
           if (entity is! Directory) continue;
           final meta = await _readMeta(entity.path);
           final profileId =
-              (meta?['profileId'] as String?)?.trim() ??
-              p.basename(entity.path);
+              _readMetaString(meta, 'profileId') ?? p.basename(entity.path);
           final pages = <int, String>{};
           await for (final pageEntity in entity.list(followLinks: false)) {
             if (pageEntity is! File) continue;
@@ -297,7 +298,15 @@ class SrDiskCache extends ChangeNotifier {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_disk_cache.load_chapter_all_profiles',
+        ),
+      );
+    }
 
     foundProfiles.sort(
       (a, b) => profilePriorityScore(b).compareTo(profilePriorityScore(a)),
@@ -386,6 +395,25 @@ class SrDiskCache extends ChangeNotifier {
     return null;
   }
 
+  bool hasChapterIndexLoaded(
+    String comicPathWord,
+    String chapterUuid,
+    String profileId,
+  ) => _chapterIndex.containsKey(
+    _indexKey(comicPathWord, chapterUuid, profileId),
+  );
+
+  Set<int> cachedPageIndicesSync(
+    String comicPathWord,
+    String chapterUuid,
+    String profileId,
+  ) {
+    final key = _indexKey(comicPathWord, chapterUuid, profileId);
+    final pages = _chapterIndex[key];
+    if (pages == null || pages.isEmpty) return const <int>{};
+    return Set<int>.unmodifiable(pages.keys);
+  }
+
   bool hasCachedPageSync(
     String comicPathWord,
     String chapterUuid,
@@ -420,7 +448,7 @@ class SrDiskCache extends ChangeNotifier {
         if (chapterEntity is! Directory) continue;
         final chapterMeta = await _readMeta(chapterEntity.path);
         final chapterUuid =
-            (chapterMeta?['chapterUuid'] as String?)?.trim() ??
+            _readMetaString(chapterMeta, 'chapterUuid') ??
             p.basename(chapterEntity.path);
         final batchCompleted = chapterMeta?['batchCompleted'] == true;
         var maxPages = 0;
@@ -446,7 +474,15 @@ class SrDiskCache extends ChangeNotifier {
           );
         }
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_disk_cache.scan_comic_chapters',
+        ),
+      );
+    }
     return result;
   }
 
@@ -533,6 +569,7 @@ class SrDiskCache extends ChangeNotifier {
     String? actualFilePath,
     int limitMb = 512,
     Set<String> protectedChapterKeys = const {},
+    Set<String> Function()? protectedChapterKeysProvider,
   }) async {
     final root = await ensureInitialized();
     if (root == null) return;
@@ -552,10 +589,10 @@ class SrDiskCache extends ChangeNotifier {
     );
     if (profileDir != null) {
       final newFile = File(p.join(profileDir, fileName));
-      _evictFileFromImageCache(newFile);
+      evictFileFromImageCache(newFile);
       if (prevFileName != null && prevFileName != fileName) {
         final stale = File(p.join(profileDir, prevFileName));
-        _evictFileFromImageCache(stale);
+        evictFileFromImageCache(stale);
         try {
           if (await stale.exists()) await stale.delete();
         } catch (_) {}
@@ -574,13 +611,12 @@ class SrDiskCache extends ChangeNotifier {
 
     if (limitMb > 0) {
       final now = DateTime.now();
-      if (now.difference(_lastPruneAt) > const Duration(seconds: 15)) {
+      if (now.difference(_lastPruneAt) > const Duration(seconds: 30)) {
         _lastPruneAt = now;
+        final protected =
+            protectedChapterKeysProvider?.call() ?? protectedChapterKeys;
         unawaited(
-          pruneIfNeeded(
-            limitMb: limitMb,
-            protectedChapterKeys: protectedChapterKeys,
-          ),
+          pruneIfNeeded(limitMb: limitMb, protectedChapterKeys: protected),
         );
       }
     }
@@ -632,49 +668,16 @@ class SrDiskCache extends ChangeNotifier {
 
       final limitBytes = limitMb * 1024 * 1024;
       final targetBytes = (limitBytes * 0.85).round();
-      final candidates = <_ChapterLruCandidate>[];
-      var totalBytes = 0;
-
-      await for (final comicEntity in rootDir.list(followLinks: false)) {
-        if (comicEntity is! Directory) continue;
-        final comicMeta = await _readMeta(comicEntity.path);
-        final comicKey =
-            (comicMeta?['comicPathWord'] as String?)?.trim() ??
-            p.basename(comicEntity.path);
-
-        await for (final chapterEntity in comicEntity.list(
-          followLinks: false,
-        )) {
-          if (chapterEntity is! Directory) continue;
-          final chapterMeta = await _readMeta(chapterEntity.path);
-          final chapterKey =
-              (chapterMeta?['chapterUuid'] as String?)?.trim() ??
-              p.basename(chapterEntity.path);
-          final imported = chapterMeta?['imported'] == true;
-          final measure = await _measureDir(chapterEntity);
-          totalBytes += measure.bytes;
-          final metaUpdated = (chapterMeta?['updatedAt'] as num?)?.toInt();
-          final updatedAt = metaUpdated != null
-              ? DateTime.fromMillisecondsSinceEpoch(metaUpdated)
-              : measure.latestModified;
-          candidates.add(
-            _ChapterLruCandidate(
-              dir: chapterEntity,
-              comicPathWord: comicKey,
-              chapterUuid: chapterKey,
-              bytes: measure.bytes,
-              updatedAt: updatedAt,
-              imported: imported,
-            ),
-          );
-        }
-      }
+      // 递归 stat 与 _meta.json 扫描移至后台 Isolate，避免阅读或批量超分期间阻塞主线程。
+      final scan = await Isolate.run(() => _scanLruCandidatesSync(root));
+      var totalBytes = scan.totalBytes;
 
       if (totalBytes <= limitBytes) {
         return const SrPruneResult(deletedChapters: 0, freedBytes: 0);
       }
 
-      candidates.sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+      final candidates = scan.candidates
+        ..sort((a, b) => a.updatedAtMs.compareTo(b.updatedAtMs));
       var deletedChapters = 0;
       var freedBytes = 0;
 
@@ -682,12 +685,21 @@ class SrDiskCache extends ChangeNotifier {
         if (totalBytes <= targetBytes) break;
         final scope = chapterScopeKey(item.comicPathWord, item.chapterUuid);
         if (item.imported || protectedChapterKeys.contains(scope)) continue;
-        await _evictDirectoryImages(item.dir);
+        final dir = Directory(item.dirPath);
+        await _evictDirectoryImages(dir);
         try {
-          await item.dir.delete(recursive: true);
-        } catch (_) {}
+          if (await dir.exists()) await dir.delete(recursive: true);
+        } catch (e, stack) {
+          unawaited(
+            AppLogger.instance.recordWarning(
+              e,
+              stackTrace: stack,
+              source: 'sr_disk_cache.prune_delete',
+            ),
+          );
+        }
         _invalidateChapterIndex(item.comicPathWord, item.chapterUuid);
-        await _pruneEmptyParentDir(item.dir.parent);
+        await _pruneEmptyParentDir(dir.parent);
         totalBytes -= item.bytes;
         freedBytes += item.bytes;
         deletedChapters++;
@@ -700,7 +712,14 @@ class SrDiskCache extends ChangeNotifier {
         deletedChapters: deletedChapters,
         freedBytes: freedBytes,
       );
-    } catch (_) {
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_disk_cache.prune',
+        ),
+      );
       return const SrPruneResult(deletedChapters: 0, freedBytes: 0);
     } finally {
       _pruning = false;
@@ -777,9 +796,34 @@ class SrDiskCache extends ChangeNotifier {
     _writtenMetaKeys.removeWhere((k) => k.contains('|$comicPathWord|'));
   }
 
-  static void _evictFileFromImageCache(File file) {
+  static final Map<String, Set<ImageProvider>> _renderedProvidersByPath = {};
+  static const int _maxTrackedRenderedPaths = 256;
+
+  /// 登记为落盘超分图创建的 `ResizeImage` 等封装 Provider，确保驱逐/覆写文件时同步清理
+  /// `ImageCache` 中的封顶纹理键，杜绝僵尸纹理滞留。
+  static void registerRenderedImageProvider(
+    String path,
+    ImageProvider provider,
+  ) {
+    final providers =
+        _renderedProvidersByPath.remove(path) ?? <ImageProvider>{};
+    providers.add(provider);
+    _renderedProvidersByPath[path] = providers;
+    while (_renderedProvidersByPath.length > _maxTrackedRenderedPaths) {
+      _renderedProvidersByPath.remove(_renderedProvidersByPath.keys.first);
+    }
+  }
+
+  static void evictFileFromImageCache(File file) {
     try {
-      PaintingBinding.instance.imageCache.evict(FileImage(file));
+      final cache = PaintingBinding.instance.imageCache;
+      cache.evict(FileImage(file));
+      final tracked = _renderedProvidersByPath.remove(file.path);
+      if (tracked != null) {
+        for (final provider in tracked) {
+          cache.evict(provider);
+        }
+      }
     } catch (_) {
       // 尚未初始化 WidgetsBinding（纯 Dart 单测）时忽略。
     }
@@ -793,7 +837,7 @@ class SrDiskCache extends ChangeNotifier {
         followLinks: false,
       )) {
         if (entity is File && isCachedPageFileName(p.basename(entity.path))) {
-          _evictFileFromImageCache(entity);
+          evictFileFromImageCache(entity);
         }
       }
     } catch (_) {}
@@ -817,6 +861,13 @@ class SrDiskCache extends ChangeNotifier {
         await dir.delete(recursive: true);
       }
     } catch (_) {}
+  }
+
+  static String? _readMetaString(Map<String, dynamic>? meta, String key) {
+    final value = meta?[key];
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
   }
 
   static Future<Map<String, dynamic>?> _readMeta(String dirPath) async {
@@ -849,24 +900,98 @@ class SrDiskCache extends ChangeNotifier {
         await tmp.copy(target.path);
         await tmp.delete();
       }
-    } catch (_) {}
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'sr_disk_cache.write_meta',
+        ),
+      );
+    }
   }
 }
 
 class _ChapterLruCandidate {
-  final Directory dir;
+  final String dirPath;
   final String comicPathWord;
   final String chapterUuid;
   final int bytes;
-  final DateTime updatedAt;
+  final int updatedAtMs;
   final bool imported;
 
   const _ChapterLruCandidate({
-    required this.dir,
+    required this.dirPath,
     required this.comicPathWord,
     required this.chapterUuid,
     required this.bytes,
-    required this.updatedAt,
+    required this.updatedAtMs,
     this.imported = false,
   });
+}
+
+Map<String, dynamic>? _readMetaSync(String dirPath) {
+  try {
+    final file = File(p.join(dirPath, SrDiskCache._metaFileName));
+    if (!file.existsSync()) return null;
+    final decoded = jsonDecode(file.readAsStringSync());
+    if (decoded is Map<String, dynamic>) return decoded;
+  } catch (_) {}
+  return null;
+}
+
+({int totalBytes, List<_ChapterLruCandidate> candidates})
+_scanLruCandidatesSync(String rootPath) {
+  final rootDir = Directory(rootPath);
+  if (!rootDir.existsSync()) {
+    return (totalBytes: 0, candidates: <_ChapterLruCandidate>[]);
+  }
+  final candidates = <_ChapterLruCandidate>[];
+  var totalBytes = 0;
+
+  for (final comicEntity in rootDir.listSync(followLinks: false)) {
+    if (comicEntity is! Directory) continue;
+    final comicMeta = _readMetaSync(comicEntity.path);
+    final comicKey =
+        SrDiskCache._readMetaString(comicMeta, 'comicPathWord') ??
+        p.basename(comicEntity.path);
+
+    for (final chapterEntity in comicEntity.listSync(followLinks: false)) {
+      if (chapterEntity is! Directory) continue;
+      final chapterMeta = _readMetaSync(chapterEntity.path);
+      final chapterKey =
+          SrDiskCache._readMetaString(chapterMeta, 'chapterUuid') ??
+          p.basename(chapterEntity.path);
+      final imported = chapterMeta?['imported'] == true;
+
+      var bytes = 0;
+      var latestMs = 0;
+      try {
+        for (final entry in chapterEntity.listSync(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entry is! File) continue;
+          final stat = entry.statSync();
+          bytes += stat.size;
+          final modMs = stat.modified.millisecondsSinceEpoch;
+          if (modMs > latestMs) latestMs = modMs;
+        }
+      } catch (_) {}
+
+      totalBytes += bytes;
+      final metaUpdated = (chapterMeta?['updatedAt'] as num?)?.toInt();
+      candidates.add(
+        _ChapterLruCandidate(
+          dirPath: chapterEntity.path,
+          comicPathWord: comicKey,
+          chapterUuid: chapterKey,
+          bytes: bytes,
+          updatedAtMs: metaUpdated ?? latestMs,
+          imported: imported,
+        ),
+      );
+    }
+  }
+  return (totalBytes: totalBytes, candidates: candidates);
 }

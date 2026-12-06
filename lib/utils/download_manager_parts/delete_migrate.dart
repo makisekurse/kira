@@ -100,6 +100,7 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
     }
     await _persistSaveDirectory(newCustom);
     _rootDirectory = newRoot;
+    _comicInfoCache.clear();
     _notifyListeners();
     // 最后清理旧根的 manifest（尽力而为）：此时新设置已生效，中途崩溃
     // 最坏情况是旧根残留一个不再被读取的 manifest.json。

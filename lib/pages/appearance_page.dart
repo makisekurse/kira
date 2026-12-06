@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -175,15 +174,6 @@ class _AppearancePageState extends State<AppearancePage>
 
   void _onChanged() {
     if (mounted) setState(() {});
-  }
-
-  Future<void> _switchLogo(int index) async {
-    if (_user.logoIndex == index) return;
-    await _user.setLogoIndex(index);
-    if (!mounted) return;
-    if (Platform.isAndroid || Platform.isIOS) {
-      showToast(context, AppLocalizations.of(context)!.appearanceLogoChanged);
-    }
   }
 
   String _bottomNavLabelModeLabel(
@@ -454,23 +444,6 @@ class _AppearancePageState extends State<AppearancePage>
       ),
     );
 
-    final iconSection = SettingsSection(
-      icon: Icons.switch_account_outlined,
-      title: l10n.appearanceAppIcon,
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 12,
-        children: [
-          for (var i = 0; i < UserManager.appLogoPaths.length; i++)
-            _LogoOptionTile(
-              assetPath: UserManager.appLogoPaths[i],
-              selected: _user.logoIndex == i,
-              onTap: () => _switchLogo(i),
-            ),
-        ],
-      ),
-    );
-
     final refreshRateCard = DisplayModePreference.isSupportedPlatform
         ? SettingTileGroup(
             children: [
@@ -691,12 +664,7 @@ class _AppearancePageState extends State<AppearancePage>
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: spaced([
-                    navCard,
-                    shadowSection,
-                    iconSection,
-                    ?refreshRateCard,
-                  ]),
+                  children: spaced([navCard, shadowSection, ?refreshRateCard]),
                 ),
               ),
             ],
@@ -715,7 +683,6 @@ class _AppearancePageState extends State<AppearancePage>
           motionSection,
           navCard,
           shadowSection,
-          iconSection,
           ?refreshRateCard,
         ]),
       );

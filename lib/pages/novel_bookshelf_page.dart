@@ -24,7 +24,6 @@ import '../utils/bookshelf_update_store.dart';
 import '../utils/network_error.dart';
 import '../utils/novel_reading_store.dart';
 import '../utils/screen_layout.dart';
-import '../utils/time_format.dart';
 import '../utils/toast.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/back_to_top_button.dart';
@@ -36,6 +35,7 @@ import '../widgets/login_expired_dialog.dart';
 import '../widgets/novel_hero_tags.dart';
 import '../widgets/novel_widgets.dart';
 import '../widgets/ordering_tile.dart';
+import '../widgets/relative_cache_time_text.dart';
 import '../widgets/shimmer_skeleton.dart';
 import '../widgets/update_badge.dart';
 
@@ -62,7 +62,6 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
   late final NovelBookshelfRepository _repo = ref.read(novelShelfRepoProvider);
   NovelApi get _api => ref.read(novelApiProvider);
   final _scrollController = ScrollController();
-  Timer? _cacheTimeTimer;
   List<NovelShelfEntry> _items = [];
   Set<String> _updatedPathWords = const <String>{};
   int _historyGeneration = 0;
@@ -97,9 +96,6 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
     _repo.addListener(_onShelfInvalidated);
     NovelReadingStore.changes.addListener(_onReadingHistoryChanged);
     BookshelfUpdateStore.novels.changes.addListener(_onReadingHistoryChanged);
-    _cacheTimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
-    });
     deferInitialLoadToBranchActivation();
   }
 
@@ -116,7 +112,6 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _cacheTimeTimer?.cancel();
     _scrollController.dispose();
     _user.removeListener(_onAccountChanged);
     _repo.removeListener(_onShelfInvalidated);
@@ -641,16 +636,10 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
     );
   }
 
-  String get _cacheTimeLabel {
-    final cacheTime = _cacheTime;
-    if (cacheTime == null) return '';
-    final l10n = AppLocalizations.of(context)!;
-    return l10n.refreshedAt(TimeFormat.relative(cacheTime, l10n));
-  }
-
   Widget _buildToolbar(BuildContext context, double hp) {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
+    final cacheTime = _cacheTime;
     return Padding(
       padding: EdgeInsets.fromLTRB(hp, AppSpacing.xs, hp, AppSpacing.sm),
       child: LayoutBuilder(
@@ -678,12 +667,12 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
                         onPressed: _markAllUpdatesSeen,
                       ),
                     ],
-                    if (_cacheTimeLabel.isNotEmpty) ...[
+                    if (cacheTime != null) ...[
                       const SizedBox(width: AppSpacing.sm),
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 140),
-                        child: Text(
-                          _cacheTimeLabel,
+                        child: RelativeCacheTimeText(
+                          cacheTime: cacheTime,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall

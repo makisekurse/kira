@@ -232,6 +232,8 @@ typedef _SetCacheDirDart =
     int Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>);
 typedef _GenOpNative = ffi.Int32 Function();
 typedef _GenOpDart = int Function();
+typedef _UiBusyOpNative = ffi.Void Function(ffi.Int32);
+typedef _UiBusyOpDart = void Function(int);
 typedef _LoadModelNative =
     ffi.Int32 Function(
       ffi.Pointer<ffi.Void>,
@@ -345,10 +347,16 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
   bool _nativeGenResolved = false;
   _GenOpDart? _nativeBumpGen;
   _GenOpDart? _nativeCurrentGen;
+  _UiBusyOpDart? _nativeSetUiBusy;
+
+  // 记录后台 worker 已上传的最近 2 个模型（与原生 C++ kMaxCachedModels = 2 严格对齐），
+  // 同一模型后续页跳过 packBytes IPC 拷贝。
+  final List<int> _uploadedModelLru = [];
 
   int _nextJobId = 1;
   final Map<int, Completer<Uint8List>> _pending = {};
   final Map<int, Completer<ReaderRestoreFileOutput>> _pendingFile = {};
+  final Map<int, int> _jobModelIds = {};
 
   @override
   String? get unavailableReason {
@@ -373,9 +381,32 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       _nativeCurrentGen = lib.lookupFunction<_GenOpNative, _GenOpDart>(
         'kira_restore_current_generation',
       );
+      try {
+        _nativeSetUiBusy = lib.lookupFunction<_UiBusyOpNative, _UiBusyOpDart>(
+          'kira_restore_set_ui_busy',
+        );
+      } catch (_) {
+        _nativeSetUiBusy = null;
+      }
     } catch (_) {
       _nativeBumpGen = null;
       _nativeCurrentGen = null;
+      _nativeSetUiBusy = null;
+    }
+  }
+
+  void setUiBusy(bool busy) {
+    _ensureNativeGenHooks();
+    try {
+      _nativeSetUiBusy?.call(busy ? 1 : 0);
+    } catch (_) {}
+  }
+
+  void _recordUploadedModel(int modelId) {
+    _uploadedModelLru.remove(modelId);
+    _uploadedModelLru.add(modelId);
+    while (_uploadedModelLru.length > 2) {
+      _uploadedModelLru.removeAt(0);
     }
   }
 
@@ -451,10 +482,12 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
         }
         if (type == 'result') {
           final jobId = message['jobId'] as int;
+          final jobModelId = _jobModelIds.remove(jobId);
           final job = _pending.remove(jobId);
           if (job == null || job.isCompleted) return;
           final status = message['status'] as String;
           if (status == 'ok') {
+            if (jobModelId != null) _recordUploadedModel(jobModelId);
             final ttd = message['rgba'] as TransferableTypedData;
             job.complete(ttd.materialize().asUint8List());
           } else if (status == 'cancelled') {
@@ -464,6 +497,7 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
             _unavailableReason = reason;
             job.completeError(ReaderRestoreUnavailableException(reason));
           } else {
+            if (jobModelId != null) _uploadedModelLru.remove(jobModelId);
             job.completeError(
               StateError(message['error'] as String? ?? 'Vulkan 计算失败'),
             );
@@ -472,10 +506,12 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
         }
         if (type == 'fileResult') {
           final jobId = message['jobId'] as int;
+          final jobModelId = _jobModelIds.remove(jobId);
           final job = _pendingFile.remove(jobId);
           if (job == null || job.isCompleted) return;
           final status = message['status'] as String;
           if (status == 'ok') {
+            if (jobModelId != null) _recordUploadedModel(jobModelId);
             final dev = message['device'] as String? ?? _activeDeviceName ?? '';
             if (dev.isNotEmpty) _activeDeviceName = dev;
             job.complete(
@@ -492,6 +528,7 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
             _unavailableReason = reason;
             job.completeError(ReaderRestoreUnavailableException(reason));
           } else {
+            if (jobModelId != null) _uploadedModelLru.remove(jobModelId);
             job.completeError(
               StateError(message['error'] as String? ?? 'Vulkan 计算失败'),
             );
@@ -546,12 +583,14 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
     final jobId = _nextJobId++;
     final completer = Completer<Uint8List>();
     _pending[jobId] = completer;
+    _jobModelIds[jobId] = modelId;
+    final needPack = !_uploadedModelLru.contains(modelId);
 
     port.send(<String, Object?>{
       'type': 'run',
       'jobId': jobId,
       'modelId': modelId,
-      'pack': TransferableTypedData.fromList([packBytes]),
+      if (needPack) 'pack': TransferableTypedData.fromList([packBytes]),
       'rgba': TransferableTypedData.fromList([srcRgba]),
       'width': width,
       'height': height,
@@ -576,12 +615,12 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
   }) async {
     await _ensureWorker();
     if (_currentGeneration != requestGeneration) {
-      if (deleteRawInAfter) _tryDeleteRestoreFileSync(rawInPath);
+      if (deleteRawInAfter) unawaited(_tryDeleteRestoreFileAsync(rawInPath));
       throw const ReaderRestoreCancelledException();
     }
     final port = _workerPort;
     if (port == null) {
-      if (deleteRawInAfter) _tryDeleteRestoreFileSync(rawInPath);
+      if (deleteRawInAfter) unawaited(_tryDeleteRestoreFileAsync(rawInPath));
       throw ReaderRestoreUnavailableException(
         _unavailableReason ?? 'Vulkan 修复不可用',
       );
@@ -591,12 +630,14 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
     final jobId = _nextJobId++;
     final completer = Completer<ReaderRestoreFileOutput>();
     _pendingFile[jobId] = completer;
+    _jobModelIds[jobId] = modelId;
+    final needPack = !_uploadedModelLru.contains(modelId);
 
     port.send(<String, Object?>{
       'type': 'runFile',
       'jobId': jobId,
       'modelId': modelId,
-      'pack': TransferableTypedData.fromList([packBytes]),
+      if (needPack) 'pack': TransferableTypedData.fromList([packBytes]),
       'rawInPath': rawInPath,
       'rawOutPath': rawOutPath,
       'deleteRawInAfter': deleteRawInAfter,
@@ -610,6 +651,7 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
   }
 
   Future<void> _shutdownWorkerLocked() async {
+    setUiBusy(false);
     try {
       _nativeBumpGen?.call();
     } catch (_) {}
@@ -624,6 +666,8 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
       ack.close();
     }
     _workerPort = null;
+    _uploadedModelLru.clear();
+    _jobModelIds.clear();
     await _portSub?.cancel();
     _portSub = null;
     _mainPort?.close();
@@ -662,12 +706,30 @@ void _tryDeleteRestoreFileSync(String path) {
   } catch (_) {}
 }
 
+Future<void> _tryDeleteRestoreFileAsync(String path) async {
+  try {
+    final file = File(path);
+    if (await file.exists()) await file.delete();
+  } catch (_) {}
+}
+
 void _writeRestoreBytesAtomicallySync(String path, Uint8List bytes) {
+  const chunkSize = 1 << 20;
   final target = File(path);
   target.parent.createSync(recursive: true);
   final tmp = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp');
   try {
-    tmp.writeAsBytesSync(bytes);
+    final raf = tmp.openSync(mode: FileMode.writeOnly);
+    try {
+      for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+        final end = offset + chunkSize < bytes.length
+            ? offset + chunkSize
+            : bytes.length;
+        raf.writeFromSync(bytes, offset, end);
+      }
+    } finally {
+      raf.closeSync();
+    }
     try {
       tmp.renameSync(target.path);
     } catch (_) {
@@ -769,7 +831,8 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
   final deviceName = deviceNameFn != null
       ? _readCString(deviceNameFn(engine), 128)
       : '';
-  final loadedModels = <int>{};
+  // 与原生层 kMaxCachedModels = 2 保持一致的 LRU 列表。
+  final loadedModelsLru = <int>[];
   final cmdPort = ReceivePort();
 
   replyPort.send(<String, Object?>{
@@ -800,7 +863,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
     final height = raw['height'] as int;
     final tileSize = (raw['tileSize'] as num?)?.toInt() ?? 384;
     final expectedNativeGen = (raw['nativeGen'] as num?)?.toInt() ?? 0;
-    final packTtd = raw['pack'] as TransferableTypedData;
+    final packTtd = raw['pack'] as TransferableTypedData?;
     final rawInPath = raw['rawInPath'] as String?;
     final rawOutPath = raw['rawOutPath'] as String?;
     final deleteRawInAfter = raw['deleteRawInAfter'] as bool? ?? true;
@@ -826,7 +889,17 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
       return;
     }
 
-    if (!loadedModels.contains(modelId)) {
+    if (!loadedModelsLru.contains(modelId)) {
+      if (packTtd == null) {
+        cleanupRawIn();
+        replyPort.send(<String, Object?>{
+          'type': resultType,
+          'jobId': jobId,
+          'status': 'error',
+          'error': '缺少修复模型权重包，请重试',
+        });
+        return;
+      }
       final packBytes = packTtd.materialize().asUint8List();
       final packPtr = alloc(packBytes.length).cast<ffi.Uint8>();
       packPtr.asTypedList(packBytes.length).setAll(0, packBytes);
@@ -849,8 +922,13 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
         });
         return;
       }
-      if (loadedModels.length >= 2) loadedModels.clear();
-      loadedModels.add(modelId);
+      loadedModelsLru.add(modelId);
+      while (loadedModelsLru.length > 2) {
+        loadedModelsLru.removeAt(0);
+      }
+    } else {
+      loadedModelsLru.remove(modelId);
+      loadedModelsLru.add(modelId);
     }
 
     final modelScale = getModelScale?.call(engine, modelId) ?? 1;
@@ -873,6 +951,14 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
       });
       return;
     }
+    var srcFreed = false;
+    void releaseSrcEarly() {
+      if (!srcFreed) {
+        free(srcPtr.cast());
+        srcFreed = true;
+      }
+    }
+
     try {
       if (isFileMode) {
         final inFile = File(rawInPath!);
@@ -927,6 +1013,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
           errPtr,
           errCap,
         );
+        releaseSrcEarly();
         if (rc == 1) {
           replyPort.send(<String, Object?>{
             'type': resultType,
@@ -979,6 +1066,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
             }
           }
         }
+        releaseSrcEarly();
       }
 
       if (isSuperseded()) {
@@ -1020,7 +1108,7 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
         'error': '$e',
       });
     } finally {
-      free(srcPtr.cast());
+      releaseSrcEarly();
       free(dstPtr.cast());
     }
   });

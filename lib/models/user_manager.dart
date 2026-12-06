@@ -98,8 +98,6 @@ class UserManager extends ChangeNotifier {
     return chain;
   }
 
-  static const appLogoPaths = ThemeSettings.appLogoPaths;
-
   static const _keyToken = 'user_token';
   static const _keyUsername = 'user_username';
   static const _keyNickname = 'user_nickname';
@@ -383,8 +381,7 @@ class UserManager extends ChangeNotifier {
     _notifyListeners();
   }
 
-  int get logoIndex => theme.logoIndex;
-  String get appLogoPath => appLogoPaths[theme.logoIndex];
+  String get appLogoPath => ThemeSettings.appLogoPath;
   bool get isLoggedIn => _token != null && _token!.isNotEmpty;
 
   static String normalizeUpdateMirrorPrefix(String? value) {

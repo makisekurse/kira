@@ -178,6 +178,8 @@ abstract class DualCachedRepository<A, B> {
   final Map<String, dynamic> Function(B) serializeB;
 
   final _cache = AppStorage.cache;
+  Future<A>? _inFlightA;
+  Future<B>? _inFlightB;
 
   DualCachedRepository({
     required this.cacheKeyA,
@@ -205,16 +207,32 @@ abstract class DualCachedRepository<A, B> {
     return null;
   }
 
-  Future<A> loadA() async {
-    final data = await fetchAFromApi();
-    await _cache.put(cacheKeyA, serializeA(data), ttl: ttlA);
-    return data;
+  Future<A> loadA() {
+    final pending = _inFlightA;
+    if (pending != null) return pending;
+    final future = () async {
+      final data = await fetchAFromApi();
+      await _cache.put(cacheKeyA, serializeA(data), ttl: ttlA);
+      return data;
+    }();
+    _inFlightA = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightA, future)) _inFlightA = null;
+    });
   }
 
-  Future<B> loadB() async {
-    final data = await fetchBFromApi();
-    await _cache.put(cacheKeyB, serializeB(data), ttl: ttlB);
-    return data;
+  Future<B> loadB() {
+    final pending = _inFlightB;
+    if (pending != null) return pending;
+    final future = () async {
+      final data = await fetchBFromApi();
+      await _cache.put(cacheKeyB, serializeB(data), ttl: ttlB);
+      return data;
+    }();
+    _inFlightB = future;
+    return future.whenComplete(() {
+      if (identical(_inFlightB, future)) _inFlightB = null;
+    });
   }
 
   Future<void> saveAToCache(A data) async {
