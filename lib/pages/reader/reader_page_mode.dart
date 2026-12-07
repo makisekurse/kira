@@ -1,6 +1,18 @@
 part of '../reader_page.dart';
 
 extension _ReaderPageMode on _ReaderPageState {
+  /// 翻页条目对应的稳定 Widget key（基于章节 UUID 与页号，与链索引解耦），
+  /// 供 `PageView.builder` 的 `findChildIndexCallback` 在链首裁剪后原位复用元素。
+  String _pageItemKeyString(ReaderPageItem item) => switch (item) {
+    ReaderSpreadPageItem(:final spread) =>
+      'reader-page-spread-${spread.stableKey(_spreadPages)}',
+    ReaderChapterEndPageItem(:final chapterUuid) =>
+      _user.reader.chapterEndAction == ReaderChapterEndAction.inlineComments
+          ? 'reader-page-comments-$chapterUuid'
+          : 'reader-page-end-$chapterUuid',
+    ReaderCatalogExitPageItem() => 'reader-page-catalog-exit',
+  };
+
   /// 重建翻页模式的展示页组与翻页条目列表（含独立章末过渡页与末话退出页）。
   void _rebuildSpreads({bool? spreadActive}) {
     final active = spreadActive ?? _lastSpreadActive;
@@ -19,6 +31,10 @@ extension _ReaderPageMode on _ReaderPageState {
       includeChapterEndPages:
           _user.reader.chapterEndAction != ReaderChapterEndAction.nextChapter,
     );
+    _pageItemIndexByKey.clear();
+    for (var i = 0; i < _pageItems.length; i++) {
+      _pageItemIndexByKey[_pageItemKeyString(_pageItems[i])] = i;
+    }
   }
 
   /// 当前阅读进度对应的全局原始页索引（0-based）。
@@ -235,6 +251,9 @@ extension _ReaderPageMode on _ReaderPageState {
       _programmaticTargetPageItem = null;
       _programmaticTurnSerial++;
       _pageController.jumpToPage(pageItemIndex);
+      if (mounted && _canRebuildScrollList) {
+        _flushPendingChainPrune();
+      }
     } else {
       _programmaticTargetPageItem = pageItemIndex;
       final serial = ++_programmaticTurnSerial;
@@ -248,10 +267,121 @@ extension _ReaderPageMode on _ReaderPageState {
             .whenComplete(() {
               if (_programmaticTurnSerial == serial) {
                 _programmaticTargetPageItem = null;
+                if (mounted && _canRebuildScrollList) {
+                  _flushPendingChainPrune();
+                }
               }
             }),
       );
     }
+  }
+
+  /// 翻页模式：直接跳到已拼接在 [_chain] 中指定章节的第一页（零重装、零闪屏）。
+  void _jumpToChainedChapterStart(int chapterIdx) {
+    if (chapterIdx < 0 || chapterIdx >= _chain.length) return;
+    final newStart = _chainChapterStart(chapterIdx);
+    final targetItem = pageItemIndexForGlobalPage(_pageItems, newStart);
+    final chapterChanged = _syncActiveChapterFromGlobal(chapterIdx);
+    _activeChapterEndUuid = null;
+    _currentPage = 1;
+    if (_showToolbar) {
+      _showToolbar = false;
+      _systemUi.setToolbarVisible(false);
+    }
+    final beforeSeq = _onPageChangedSeq;
+    _jumpPageControllerTo(targetItem, forceInstant: true);
+    if (_onPageChangedSeq == beforeSeq) {
+      _setState(() {});
+      _saveReadingHistory();
+    }
+    if (chapterChanged) {
+      unawaited(_preloadComments());
+    }
+  }
+
+  /// 翻页模式：用户主动翻页/越界滑动/点击下一话且下一话尚未入链时，
+  /// 立即拉取下一话并在成功入链后顺滑翻入其第一页；拉取失败时保持当前页不动，
+  /// 不回跳到本章第 1 页，等待限流结束后再次点击即可继续。
+  void _advanceToNextChapterInPageMode({
+    bool forceInstant = false,
+    bool suppressBoundaryToast = false,
+  }) {
+    if (!_continuousReading || _chain.isEmpty) return;
+    final nextUuid = _chain.last.next;
+    if (nextUuid == null) return;
+
+    if (_loadingNextChainChapter && _nextChainAppendFuture == null) {
+      // 刚完成追加等待下一帧解锁：若新章已在条目中则直接翻入。
+      final cur = _currentPageItemIndex;
+      if (cur + 1 < _pageItems.length) {
+        _nextPage(
+          forceInstant: forceInstant,
+          suppressBoundaryToast: suppressBoundaryToast,
+        );
+      }
+      return;
+    }
+
+    final alreadyInFlight =
+        _nextChainAppendFuture != null &&
+        _nextChainAppendTargetUuid == nextUuid;
+    if (alreadyInFlight) {
+      _nextChainAppendNotifyOnError = true;
+      if (!suppressBoundaryToast) {
+        showToast(
+          context,
+          AppLocalizations.of(context)!.readerLoadingNextChapter,
+        );
+      }
+    }
+
+    if (_advancingToNextChainChapter) return;
+    _advancingToNextChainChapter = true;
+    unawaited(
+      _appendNextChapterToChain(userInitiated: true)
+          .then((appended) {
+            if (!mounted || !appended) return;
+            final targetChapterIdx = _chain.indexWhere(
+              (c) => c.uuid == nextUuid,
+            );
+            if (targetChapterIdx < 0) return;
+            // 等追加后的那一帧布局完，让 PageView 的 itemCount 与 maxScrollExtent
+            // 包含新章后再翻页，且在回调内按最新链结构重算目标索引，避免索引漂移。
+            WidgetsBinding.instance.scheduleFrame();
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || !_isPageMode) return;
+              final idx = _chain.indexWhere((c) => c.uuid == nextUuid);
+              if (idx < 0) return;
+              final newStart = _chainChapterStart(idx);
+              final targetItem = pageItemIndexForGlobalPage(
+                _pageItems,
+                newStart,
+              );
+              final chapterChanged = _syncActiveChapterFromGlobal(idx);
+              _activeChapterEndUuid = null;
+              _currentPage = 1;
+              if (_showToolbar) {
+                _showToolbar = false;
+                _systemUi.setToolbarVisible(false);
+              }
+              final beforeSeq = _onPageChangedSeq;
+              _jumpPageControllerTo(
+                targetItem,
+                forceInstant: forceInstant || _volumeKeyRapidTurning,
+              );
+              if (_onPageChangedSeq == beforeSeq) {
+                _setState(() {});
+                _saveReadingHistory();
+              }
+              if (chapterChanged) {
+                unawaited(_preloadComments());
+              }
+            });
+          })
+          .whenComplete(() {
+            _advancingToNextChainChapter = false;
+          }),
+    );
   }
 
   void _nextPage({
@@ -274,7 +404,7 @@ extension _ReaderPageMode on _ReaderPageState {
       switch (target) {
         case ReaderSpreadPageItem(:final spread):
           final (ci, li) = _resolveChainImage(spread.firstGlobalIndex);
-          _syncActiveChapterFromGlobal(ci);
+          final chapterChanged = _syncActiveChapterFromGlobal(ci);
           _activeChapterEndUuid = null;
           _currentPage = li + 1;
           final beforeSeq = _onPageChangedSeq;
@@ -282,6 +412,9 @@ extension _ReaderPageMode on _ReaderPageState {
           if (_onPageChangedSeq == beforeSeq) {
             _setState(() {});
             _saveReadingHistory();
+          }
+          if (chapterChanged) {
+            unawaited(_preloadComments());
           }
         case ReaderChapterEndPageItem(:final chapterIndex, :final chapterUuid):
           _syncActiveChapterFromGlobal(chapterIndex);
@@ -295,7 +428,7 @@ extension _ReaderPageMode on _ReaderPageState {
           if (chapterIndex == _chain.length - 1 &&
               _chain.last.next != null &&
               !_loadingNextChainChapter) {
-            _appendNextChapterToChain();
+            unawaited(_appendNextChapterToChain());
           }
         case ReaderCatalogExitPageItem():
           _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
@@ -304,62 +437,28 @@ extension _ReaderPageMode on _ReaderPageState {
     }
 
     // 已到链尾最后一项（末话仍有下一话且尚未追加进链）
-    if (_continuousReading) {
-      final nextUuid = _chain.last.next;
-      if (nextUuid != null && !_loadingNextChainChapter) {
-        _appendNextChapterToChain().then((_) {
-          if (!mounted) return;
-          final newChapterIdx = _chain.length - 1;
-          final newStart = _chainChapterStart(newChapterIdx);
-          final targetItem = pageItemIndexForGlobalPage(_pageItems, newStart);
-          _syncActiveChapterFromGlobal(newChapterIdx);
-          _activeChapterEndUuid = null;
-          _currentPage = 1;
-          if (_isPageMode) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              _jumpPageControllerTo(
-                targetItem,
-                forceInstant: _volumeKeyRapidTurning,
-              );
-            });
-          }
-          _setState(() {});
-          _saveReadingHistory();
-        });
-        return;
-      }
-      if (_loadingNextChainChapter) {
-        if (!suppressBoundaryToast) {
-          showToast(
-            context,
-            AppLocalizations.of(context)!.readerLoadingNextChapter,
-          );
-        }
-        return;
-      }
-    }
+    _advanceToNextChapterInPageMode(
+      forceInstant: forceInstant,
+      suppressBoundaryToast: suppressBoundaryToast,
+    );
   }
 
   // ── 翻页模式 ──
 
   void _handlePageModeTapAt(Offset globalPosition) {
+    if (!mounted) return;
     if (_qualityPanelOpen) return;
     if (_flingBrakeGuard.consumeTap()) return;
-    // 在章末内嵌评论页上不响应边缘点击翻页，避免阅读/操作评论时误翻走；
-    // 用户可通过横向滑动翻进下一话或点击页内按钮，点中间仍可呼出工具栏。
-    if (_activeChapterEndUuid != null &&
-        _user.reader.chapterEndAction ==
-            ReaderChapterEndAction.inlineComments) {
-      return;
-    }
+    final onInlineComments =
+        _activeChapterEndUuid != null &&
+        _user.reader.chapterEndAction == ReaderChapterEndAction.inlineComments;
     if (_isVerticalPageMode) {
       final screenHeight = MediaQuery.of(context).size.height;
       final y = globalPosition.dy;
       if (y < screenHeight / 3) {
-        _prevPage();
+        if (!onInlineComments) _prevPage();
       } else if (y > screenHeight * 2 / 3) {
-        _nextPage();
+        if (!onInlineComments) _nextPage();
       } else {
         _toggleToolbar();
       }
@@ -369,9 +468,13 @@ extension _ReaderPageMode on _ReaderPageState {
     final screenWidth = MediaQuery.of(context).size.width;
     final x = globalPosition.dx;
     if (x < screenWidth / 3) {
-      _user.readerScrollDirection == 1 ? _nextPage() : _prevPage();
+      if (!onInlineComments) {
+        _user.readerScrollDirection == 1 ? _nextPage() : _prevPage();
+      }
     } else if (x > screenWidth * 2 / 3) {
-      _user.readerScrollDirection == 1 ? _prevPage() : _nextPage();
+      if (!onInlineComments) {
+        _user.readerScrollDirection == 1 ? _prevPage() : _nextPage();
+      }
     } else {
       _toggleToolbar();
     }
@@ -421,6 +524,7 @@ extension _ReaderPageMode on _ReaderPageState {
 
   Widget _buildSpreadLeafRow(
     ReaderSpread spread, {
+    Key? key,
     required bool isActiveSpread,
     required bool enhanceActive,
     required bool isRtl,
@@ -448,7 +552,6 @@ extension _ReaderPageMode on _ReaderPageState {
                   return _buildImage(
                     _chain[ci],
                     li,
-                    retryKey: g,
                     alignment: readerSpreadImageAlignment(
                       leafCount: visualGlobals.length,
                       visualIndex: vi,
@@ -516,7 +619,7 @@ extension _ReaderPageMode on _ReaderPageState {
             gesture,
             active: isActiveSpread && !_pageImageZoomed && !_qualityPanelOpen,
           );
-    return RepaintBoundary(child: leaf);
+    return RepaintBoundary(key: key, child: leaf);
   }
 
   /// 进入长按音量键极速翻页期：全程维持 GPU 交互让路与预加载推迟，
@@ -572,6 +675,9 @@ extension _ReaderPageMode on _ReaderPageState {
     if (pending != null && mounted) {
       pending();
     }
+    if (mounted && _canRebuildScrollList) {
+      _flushPendingChainPrune();
+    }
   }
 
   /// 登记翻页后的非关键重活（预解码相邻页、唤醒 P1 预热、预拉下一话）：
@@ -612,16 +718,29 @@ extension _ReaderPageMode on _ReaderPageState {
 
     final pageView = NotificationListener<ScrollNotification>(
       onNotification: (n) {
+        if (_suppressingPageShiftNotification) return false;
         _recordFlingBrakeScroll(n);
         if (n is ScrollStartNotification && n.depth == 0) {
           _beginPageTurnInteraction();
         } else if (n is ScrollEndNotification && n.depth == 0) {
+          _overscrollNextTriggeredForGesture = false;
           if (!_volumeKeyRapidTurning) {
             _endPageTurnInteraction();
           }
         }
-        if (n is OverscrollNotification && n.overscroll < 0) {
-          _maybePrependPrevForPageMode();
+        if (n is OverscrollNotification && n.depth == 0) {
+          if (n.overscroll < 0) {
+            _maybePrependPrevForPageMode();
+          } else if (n.overscroll > 0 &&
+              n.dragDetails != null &&
+              !_overscrollNextTriggeredForGesture &&
+              _continuousReading &&
+              _chain.isNotEmpty &&
+              _chain.last.next != null &&
+              n.metrics.pixels >= n.metrics.maxScrollExtent - 1.0) {
+            _overscrollNextTriggeredForGesture = true;
+            _advanceToNextChapterInPageMode();
+          }
         }
         return false;
       },
@@ -652,7 +771,14 @@ extension _ReaderPageMode on _ReaderPageState {
               ? const NeverScrollableScrollPhysics()
               : null,
           itemCount: itemCount,
+          findChildIndexCallback: (key) {
+            if (key is ValueKey<String>) {
+              return _pageItemIndexByKey[key.value];
+            }
+            return null;
+          },
           onPageChanged: (itemIndex) {
+            if (_suppressingPageShiftNotification) return;
             if (itemIndex < 0 || itemIndex >= _pageItems.length) return;
             // 程序化翻页动画途经中间页时，不回写 _currentPage，防止与连续按键目标互相拉扯。
             final pendingTarget = _programmaticTargetPageItem;
@@ -690,14 +816,15 @@ extension _ReaderPageMode on _ReaderPageState {
                 if (chapterIndex == _chain.length - 1 &&
                     _chain.last.next != null &&
                     !_loadingNextChainChapter) {
-                  _appendNextChapterToChain();
+                  unawaited(_appendNextChapterToChain());
                 }
                 if (chapterChanged) {
-                  _preloadComments();
+                  unawaited(_preloadComments());
                 }
                 return;
               case ReaderSpreadPageItem(:final spread):
                 final (ci, li) = _resolveChainImage(spread.firstGlobalIndex);
+                final settledChapterUuid = _chain[ci].uuid;
                 final chapterChanged = _syncActiveChapterFromGlobal(ci);
                 _activePageZoomController.reset();
                 _setState(() {
@@ -713,22 +840,30 @@ extension _ReaderPageMode on _ReaderPageState {
                 final (lastCi, lastLi) = _resolveChainImage(
                   spread.lastGlobalIndex,
                 );
+                final settledLastUuid = _chain[lastCi].uuid;
                 final preloadRange = _lastSpreadActive ? 4 : 2;
                 _runOrDeferPageSettleWork(() {
                   if (!mounted || _chain.isEmpty) return;
-                  if (ci < _chain.length && li < _chain[ci].contents.length) {
-                    _preloadChainImages(ci, li, range: preloadRange);
+                  final resolvedCi = _chain.indexWhere(
+                    (c) => c.uuid == settledChapterUuid,
+                  );
+                  if (resolvedCi >= 0 &&
+                      li < _chain[resolvedCi].contents.length) {
+                    _preloadChainImages(resolvedCi, li, range: preloadRange);
                   }
+                  final resolvedLastCi = _chain.indexWhere(
+                    (c) => c.uuid == settledLastUuid,
+                  );
                   // 接近链尾且有下一话：预加载下一话到链中，翻过章末页即可无缝衔接
-                  if (lastCi == _chain.length - 1 &&
-                      lastCi < _chain.length &&
+                  if (resolvedLastCi == _chain.length - 1 &&
+                      resolvedLastCi >= 0 &&
                       lastLi >= _chain.last.contents.length - 2 &&
                       _chain.last.next != null &&
                       !_loadingNextChainChapter) {
-                    _appendNextChapterToChain();
+                    unawaited(_appendNextChapterToChain());
                   }
                   if (chapterChanged) {
-                    _preloadComments();
+                    unawaited(_preloadComments());
                   }
                   _maybePrependPrevForPageMode();
                 });
@@ -736,19 +871,17 @@ extension _ReaderPageMode on _ReaderPageState {
           },
           itemBuilder: (_, itemIdx) {
             final item = _pageItems[itemIdx];
+            final itemKey = ValueKey<String>(_pageItemKeyString(item));
             switch (item) {
               case ReaderCatalogExitPageItem():
-                return const SizedBox.expand();
-              case ReaderChapterEndPageItem(
-                :final chapterIndex,
-                :final chapterUuid,
-              ):
+                return SizedBox.expand(key: itemKey);
+              case ReaderChapterEndPageItem(:final chapterIndex):
                 final chapter = _chain[chapterIndex];
                 if (_user.reader.chapterEndAction ==
                     ReaderChapterEndAction.inlineComments) {
                   final useCached = _hasCommentCacheFor(chapter.uuid);
                   return ReaderInlineCommentsView(
-                    key: ValueKey('reader-page-comments-$chapterUuid'),
+                    key: itemKey,
                     chapterUuid: chapter.uuid,
                     chapterName: chapter.name,
                     hasNext: chapter.next != null,
@@ -777,7 +910,7 @@ extension _ReaderPageMode on _ReaderPageState {
                   );
                 }
                 return _PageModeChapterEndPage(
-                  key: ValueKey('reader-page-end-$chapterUuid'),
+                  key: itemKey,
                   chapterName: chapter.name,
                   hasNext: chapter.next != null,
                   commentCount: _commentCountFor(chapter),
@@ -793,6 +926,7 @@ extension _ReaderPageMode on _ReaderPageState {
                 if (spread.isPaired) {
                   return _buildSpreadLeafRow(
                     spread,
+                    key: itemKey,
                     isActiveSpread: isActiveSpread,
                     enhanceActive: allowEnhance,
                     isRtl: isRtl,
@@ -801,11 +935,11 @@ extension _ReaderPageMode on _ReaderPageState {
                 final g = spread.firstGlobalIndex;
                 final (ci, li) = _resolveChainImage(g);
                 return RepaintBoundary(
+                  key: itemKey,
                   child: Center(
                     child: _buildReaderImageGesture(
                       _chain[ci],
                       li,
-                      retryKey: g,
                       zoomActive: isActiveSpread,
                       enhanceActive: allowEnhance,
                       zoomController: isActiveSpread
@@ -822,6 +956,7 @@ extension _ReaderPageMode on _ReaderPageState {
     return Listener(
       onPointerDown: (_) {
         _flingBrakeGuard.onPointerDown(DateTime.now());
+        _overscrollNextTriggeredForGesture = false;
         _programmaticTargetPageItem = null;
         _programmaticTurnSerial++;
         // 手指触屏即刻拉起 GPU 交互让路，让唯一在途 Tile 在滑过 18px touch-slop 前完成。

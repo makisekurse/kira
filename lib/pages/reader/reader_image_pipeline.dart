@@ -131,10 +131,13 @@ extension _ReaderImagePipeline on _ReaderPageState {
   // ── 公共图片组件 ──
   //
   // 为支持连续阅读拼接多章图片，图片构建方法以 (chapter, localIndex) 定位图片，
-  // 以 retryKey（非连续时等于 localIndex，连续时为全局索引）作为重试/版本状态键，
-  // 避免不同章节的同名索引互相覆盖重试状态。
+  // 以稳定的 `${chapter.uuid}:$localIndex` 作为重试/版本状态键，
+  // 链首裁剪时不会因全局索引重编号而破坏既有图片组件的 ValueKey。
 
-  void _retryImage(ChapterDetail chapter, int localIndex, int retryKey) {
+  String _imageRetryKey(ChapterDetail chapter, int localIndex) =>
+      '${chapter.uuid}:$localIndex';
+
+  void _retryImage(ChapterDetail chapter, int localIndex, String retryKey) {
     _setState(() {
       _imageRetryCounts.remove(retryKey);
       _imageRetryTokens.remove(retryKey);
@@ -143,7 +146,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     });
   }
 
-  void _clearImageRetryState(int retryKey) {
+  void _clearImageRetryState(String retryKey) {
     if (!_imageRetryCounts.containsKey(retryKey) &&
         !_imageRetryTokens.containsKey(retryKey)) {
       return;
@@ -288,7 +291,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     return renderedHeight / 1.35;
   }
 
-  void _scheduleImageRetry(int retryKey) {
+  void _scheduleImageRetry(String retryKey) {
     final attempts = _imageRetryCounts[retryKey] ?? 0;
     final retryLimit = _user.imageRetryCount;
     if (attempts >= retryLimit) return;
@@ -425,17 +428,14 @@ extension _ReaderImagePipeline on _ReaderPageState {
   Widget _buildReaderImageGesture(
     ChapterDetail chapter,
     int localIndex, {
-    int? retryKey,
     bool zoomActive = true,
     bool enhanceActive = true,
     Alignment alignment = Alignment.center,
     PinchZoomController? zoomController,
   }) {
-    final key = retryKey ?? localIndex;
     Widget image = _buildImage(
       chapter,
       localIndex,
-      retryKey: key,
       alignment: alignment,
       enhanceActive: enhanceActive,
     );
@@ -786,7 +786,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     required SrProfile? activeProfile,
     required ChapterDetail chapter,
     required int localIndex,
-    required int retryKey,
+    required String retryKey,
     required String imageSource,
     required BoxFit imageFit,
     required Alignment alignment,
@@ -857,12 +857,11 @@ extension _ReaderImagePipeline on _ReaderPageState {
   Widget _buildImage(
     ChapterDetail chapter,
     int localIndex, {
-    int? retryKey,
     Alignment alignment = Alignment.center,
     bool enhanceActive = true,
   }) {
     final cs = Theme.of(context).colorScheme;
-    final key = retryKey ?? localIndex;
+    final key = _imageRetryKey(chapter, localIndex);
     final imageSource = chapter.contents[localIndex];
     final useFullViewport = _isPageMode || _isHorizontalScrollMode;
     final imageFit = _isHorizontalScrollMode

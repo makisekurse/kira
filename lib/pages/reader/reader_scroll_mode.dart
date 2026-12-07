@@ -293,6 +293,7 @@ extension _ReaderScrollMode on _ReaderPageState {
     final scrollViewport = Listener(
       onPointerDown: (event) {
         _scrollTouchFingers++;
+        _overscrollNextTriggeredForGesture = false;
         _panVelocityTracker = VelocityTracker.withKind(PointerDeviceKind.touch);
         _scrollPanGestureActive = false;
         _scrollZoomController.stopFling();
@@ -341,6 +342,7 @@ extension _ReaderScrollMode on _ReaderPageState {
               }
             } else if (n is ScrollEndNotification) {
               _scrollingPosition = null;
+              _overscrollNextTriggeredForGesture = false;
               if (_scrollTouchFingers <= 0) {
                 _srQueue.setUiInteractionActive(false);
               }
@@ -357,7 +359,14 @@ extension _ReaderScrollMode on _ReaderPageState {
               _setState(() => _showToolbar = false);
             }
             if (_continuousReading) {
-              _maybeAppendNextChainOnScroll();
+              if (n is OverscrollNotification &&
+                  n.overscroll > 0 &&
+                  n.dragDetails != null &&
+                  !_overscrollNextTriggeredForGesture) {
+                _maybeRetryNextChainOnScrollOverscroll();
+              } else {
+                _maybeAppendNextChainOnScroll();
+              }
               _maybePrependPrevChainOnScroll();
               if (_shouldScrollToCatalog()) {
                 _autoAdvancingChapter = true;
@@ -440,7 +449,6 @@ extension _ReaderScrollMode on _ReaderPageState {
                     final image = _buildReaderImageGesture(
                       item.chapter!,
                       item.localIndex!,
-                      retryKey: item.globalIndex,
                       enhanceActive:
                           item.chapter!.uuid == _currentUuid &&
                           item.localIndex == _currentPage - 1,
@@ -577,10 +585,10 @@ extension _ReaderScrollMode on _ReaderPageState {
     );
   }
 
-  /// 连续阅读滚动模式：当链尾章节最后两张图片之一进入视口且有下一话时，
+  /// 连续阅读滚动模式：当链尾章节最后两张图片或末尾加载区进入视口且有下一话时，
   /// 提前异步追加下一话，使用户滑到底部时下一话图片已就绪，无需等待。
   void _maybeAppendNextChainOnScroll() {
-    if (_loadingNextChainChapter) return;
+    if (_loadingNextChainChapter || _chain.isEmpty) return;
     final lastChapter = _chain.last;
     if (lastChapter.next == null) return;
     if (lastChapter.contents.length < 2) {
@@ -590,24 +598,39 @@ extension _ReaderScrollMode on _ReaderPageState {
         if (p.index >= _scrollItemCount - 1 &&
             p.itemLeadingEdge < 1.0 &&
             p.itemTrailingEdge > 0) {
-          _appendNextChapterToChain();
+          unawaited(_appendNextChapterToChain());
           return;
         }
       }
       return;
     }
-    // 链尾章节最后两张图片的 item 索引
+    // 链尾章节最后两张图片或紧随其后的 loadMore 项进入视口即触发预取
     final lastImageIndex = _scrollItemIndexFor(
       chainIndex: _chain.length - 1,
       page: lastChapter.contents.length,
     );
-    final triggerIndex = lastImageIndex - 1; // Second-to-last image
+    final triggerIndex = lastImageIndex - 1;
     final positions = _itemPositionsListener.itemPositions.value;
     for (final p in positions) {
-      if ((p.index == triggerIndex || p.index == lastImageIndex) &&
+      if (p.index >= triggerIndex &&
           p.itemLeadingEdge < 1.0 &&
           p.itemTrailingEdge > 0) {
-        _appendNextChapterToChain();
+        unawaited(_appendNextChapterToChain());
+        return;
+      }
+    }
+  }
+
+  /// 连续阅读滚动模式：底部继续上拉/越界拖动时视为主动重试下一话（跳过后台限流退避）。
+  void _maybeRetryNextChainOnScrollOverscroll() {
+    if (_chain.isEmpty || _chain.last.next == null) return;
+    final positions = _itemPositionsListener.itemPositions.value;
+    for (final p in positions) {
+      if (p.index >= _scrollItemCount - 1 &&
+          p.itemLeadingEdge < 1.0 &&
+          p.itemTrailingEdge > 0) {
+        _overscrollNextTriggeredForGesture = true;
+        unawaited(_appendNextChapterToChain(userInitiated: true));
         return;
       }
     }

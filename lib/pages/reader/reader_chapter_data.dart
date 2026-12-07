@@ -85,13 +85,22 @@ extension _ReaderChapterData on _ReaderPageState {
     }
   }
 
-  Future<void> _loadChapter({bool forceRefresh = false}) async {
+  Future<void> _loadChapter({
+    bool forceRefresh = false,
+    String? targetUuid,
+  }) async {
     if (forceRefresh && _refreshingChapter) return;
+    final uuid = targetUuid ?? _currentUuid;
     final previousPage = _currentPage;
+    final isChapterSwitch = !forceRefresh && _detail != null;
+    final serial = ++_loadChapterSerial;
     _setState(() {
       if (forceRefresh) {
         _refreshingChapter = true;
+      } else if (isChapterSwitch) {
+        _switchingChapter = true;
       } else {
+        _currentUuid = uuid;
         _loading = true;
         _loadError = null;
       }
@@ -107,25 +116,25 @@ extension _ReaderChapterData on _ReaderPageState {
               ? null
               : await _downloads.getDownloadedChapterDetail(
                   widget.pathWord,
-                  _currentUuid,
+                  uuid,
                 )) ??
           await _api.manga.getChapterDetail(
             widget.pathWord,
-            _currentUuid,
+            uuid,
             forceRefresh: forceRefresh,
           );
       await aiModelFuture;
       if (detail.contents.isEmpty) {
         throw StateError('Chapter has no readable pages');
       }
-      if (!mounted) return;
+      if (!mounted || serial != _loadChapterSerial) return;
       // 首帧前同步扫描本地磁盘超分索引（纯目录列举 <3ms），避免首帧先挂原图再立刻闪切重挂。
       if (_activeSrProfile != null || _user.reader.srReuseAnyProfile) {
         await _srQueue.diskCache.loadChapterAllProfiles(
           widget.pathWord,
           detail.uuid,
         );
-        if (!mounted) return;
+        if (!mounted || serial != _loadChapterSerial) return;
       }
       // 首次加载且有 initialPage 参数时跳到指定页
       final startPage = forceRefresh
@@ -134,9 +143,14 @@ extension _ReaderChapterData on _ReaderPageState {
                 ? widget.initialPage.clamp(1, detail.contents.length)
                 : 1);
       _isFirstLoad = false;
+      if (_currentUuid != detail.uuid) {
+        _clearCommentCache();
+      }
       _setState(() {
+        _currentUuid = detail.uuid;
         _detail = detail;
         _loading = false;
+        _switchingChapter = false;
         _loadError = null;
         _refreshingChapter = false;
         _currentPage = startPage;
@@ -157,6 +171,12 @@ extension _ReaderChapterData on _ReaderPageState {
         _chainIndex = 0;
         _loadingNextChainChapter = false;
         _loadingPrevChainChapter = false;
+        _nextChainAppendFuture = null;
+        _nextChainAppendTargetUuid = null;
+        _nextChainAppendNotifyOnError = false;
+        _nextChainPrefetchCooldownUuid = null;
+        _nextChainPrefetchCooldownUntil = null;
+        _advancingToNextChainChapter = false;
         // 整章重置：丢弃上一章遗留的滚动状态与待裁剪登记。
         _chainPrunePending = false;
         _rebuildChainStructure();
@@ -213,28 +233,37 @@ extension _ReaderChapterData on _ReaderPageState {
           AppLocalizations.of(context)!.readerImageLinksRefreshed,
         );
       }
-    } catch (e) {
-      _autoAdvancingChapter = false;
-      if (mounted) {
-        final message = NetworkError.message(
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
           e,
-          l10n: AppLocalizations.of(context)!,
-        );
-        _setState(() {
-          if (!forceRefresh || _detail == null) {
-            _loading = false;
-            _loadError = message;
-          }
-          if (forceRefresh) _refreshingChapter = false;
-        });
-        _syncReadingDurationTracker();
+          stackTrace: stack,
+          source: 'reader.load_chapter',
+        ),
+      );
+      if (!mounted || serial != _loadChapterSerial) return;
+      _autoAdvancingChapter = false;
+      final l10n = AppLocalizations.of(context)!;
+      final message = NetworkError.message(e, l10n: l10n);
+      _setState(() {
         if (forceRefresh) {
-          showToast(
-            context,
-            AppLocalizations.of(context)!.refreshFailedWithError(message),
-            isError: true,
-          );
+          _refreshingChapter = false;
+        } else if (isChapterSwitch) {
+          _switchingChapter = false;
+        } else {
+          _loading = false;
+          _loadError = message;
         }
+      });
+      _syncReadingDurationTracker();
+      if (forceRefresh) {
+        showToast(context, l10n.refreshFailedWithError(message), isError: true);
+      } else if (isChapterSwitch) {
+        showToast(
+          context,
+          l10n.readerChainChapterFailedDetail(message),
+          isError: true,
+        );
       }
     }
   }

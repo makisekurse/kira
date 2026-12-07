@@ -74,6 +74,10 @@ extension _ReaderChain on _ReaderPageState {
       _commentCache.remove(chapter.uuid);
       _commentTotalCache.remove(chapter.uuid);
       _pairingRestarts.remove(chapter.uuid);
+      final retryPrefix = '${chapter.uuid}:';
+      _imageReloadVersions.removeWhere((k, _) => k.startsWith(retryPrefix));
+      _imageRetryCounts.removeWhere((k, _) => k.startsWith(retryPrefix));
+      _imageRetryTokens.removeWhere((k, _) => k.startsWith(retryPrefix));
       for (final source in chapter.contents) {
         _imageNaturalSizes.remove(source);
         _failedImageSources.remove(source);
@@ -81,18 +85,56 @@ extension _ReaderChain on _ReaderPageState {
     }
   }
 
-  /// 滚动列表此刻能否安全重建：没有拖动、惯性，也没有在拖进度条。
-  bool get _canRebuildScrollList =>
-      _scrollingPosition == null && !_isDraggingSlider;
+  /// 滚动/翻页列表此刻能否安全执行链首裁剪：没有拖动、惯性、翻页动画，也没有在拖进度条。
+  bool get _canRebuildScrollList {
+    if (_isDraggingSlider) return false;
+    if (_isPageMode) {
+      final pageScrolling =
+          _pageController.hasClients &&
+          _pageController.position.isScrollingNotifier.value;
+      return !_pageTurnInteracting &&
+          !_volumeKeyRapidTurning &&
+          _programmaticTargetPageItem == null &&
+          !pageScrolling;
+    }
+    return _scrollingPosition == null;
+  }
+
+  /// 翻页模式链首裁剪后原位修正 [PageController] 偏移，避免销毁并重建 [PageView]
+  /// 引发跨章首屏跳动与图片重新淡入闪烁。
+  ///
+  /// 仅当目标像素落在当前可滚动范围内（链首裁剪时新索引恒小于旧索引，天然满足）时生效；
+  /// 配合 `PageView.builder` 的稳定项 key 与 `findChildIndexCallback`，当前页及相邻页的
+  /// Element 与图片纹理将被原位复用。
+  bool _shiftPageControllerInPlace(int targetItem) {
+    if (!_pageController.hasClients) return false;
+    final position = _pageController.position;
+    if (!position.hasViewportDimension || !position.hasContentDimensions) {
+      return false;
+    }
+    final viewport = position.viewportDimension;
+    if (viewport <= 0) return false;
+    final targetPixels =
+        targetItem * viewport * _pageController.viewportFraction;
+    if (targetPixels < position.minScrollExtent ||
+        targetPixels > position.maxScrollExtent) {
+      return false;
+    }
+    _suppressingPageShiftNotification = true;
+    try {
+      _pageController.jumpToPage(targetItem);
+    } finally {
+      _suppressingPageShiftNotification = false;
+    }
+    return true;
+  }
 
   /// 按「前1后1」窗口裁剪连续阅读链，限制长会话内存与列表规模。
   /// 返回是否实际裁剪。调用方负责随后 setState。
   ///
   /// 链尾裁剪不改变任何现存 item 的索引，随时可做。链首裁剪会让索引整体前移，
-  /// 只能靠「重建列表 + 视口锚点还原」补偿，因此仅在 [_canRebuildScrollList]
-  /// 时执行；滚动途中改为登记 [_chainPrunePending]，等列表静止后由
-  /// [_flushPendingChainPrune] 补做——惯性/拖动途中重建会打断手势，而且锚点
-  /// 取自上一帧的位置快照，这一帧的位移会变成肉眼可见的跳变。
+  /// 仅在 [_canRebuildScrollList] 时执行；滚动或翻页动画途中改为登记
+  /// [_chainPrunePending]，等列表停稳后由 [_flushPendingChainPrune] 补做。
   bool _pruneChainWindow() {
     if (!_continuousReading || _chain.isEmpty) return false;
 
@@ -122,16 +164,12 @@ extension _ReaderChain on _ReaderPageState {
       prunedChapters.addAll(_chain.sublist(0, behindRemoveCount));
       _chain.removeRange(0, behindRemoveCount);
       _chainIndex -= behindRemoveCount;
-      // 全局图片索引会因头部裁剪而重编号，清空以全局索引为键的重试状态。
-      _imageReloadVersions.clear();
-      _imageRetryCounts.clear();
-      _imageRetryTokens.clear();
     }
 
     _discardPrunedChapters(prunedChapters);
     _rebuildChainStructure();
 
-    // 仅头部裁剪会移动当前项索引，需要重建阅读控件对齐位置。
+    // 仅头部裁剪会移动当前项索引，需要对齐阅读控件位置。
     // 只裁链尾时保持现有滚动/翻页位置。
     if (!pruneBehind) return true;
 
@@ -141,12 +179,14 @@ extension _ReaderChain on _ReaderPageState {
     );
     if (_isPageMode) {
       final initialItem = _currentPageItemIndex;
-      final oldController = _pageController;
-      _pageController = PageController(initialPage: initialItem);
-      _bumpScrollWidgetVersion();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        oldController.dispose();
-      });
+      if (!_shiftPageControllerInPlace(initialItem)) {
+        final oldController = _pageController;
+        _pageController = PageController(initialPage: initialItem);
+        _bumpScrollWidgetVersion();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          oldController.dispose();
+        });
+      }
     } else if (_chain.isNotEmpty) {
       if (viewportAnchor != null) {
         final shift = _currentChapterScrollStart() - anchorBase;
@@ -231,21 +271,79 @@ extension _ReaderChain on _ReaderPageState {
 
   void _goChapter(String? uuid) {
     if (uuid == null) return;
-    if (_currentUuid != uuid) {
-      _clearCommentCache();
+    if (_continuousReading && _isPageMode && _chain.isNotEmpty) {
+      final existingIdx = _chain.indexWhere((c) => c.uuid == uuid);
+      if (existingIdx >= 0) {
+        _jumpToChainedChapterStart(existingIdx);
+        return;
+      }
+      if (_chain.last.next == uuid) {
+        _advanceToNextChapterInPageMode();
+        return;
+      }
     }
-    _currentUuid = uuid;
-    _loadChapter();
+    unawaited(_loadChapter(targetUuid: uuid));
   }
 
-  /// 连续阅读：在链尾追加下一话。仅滚动/翻页构建逻辑需要在末尾追加更多内容时调用。
-  /// 加载完成后触发 setState，由 PageView/ScrollablePositionedList 增量渲染新页。
-  Future<void> _appendNextChapterToChain() async {
-    if (_loadingNextChainChapter) return;
+  /// 从上游限流报错（如 `Expected available in 8 seconds.`）推导后台预取退避时长。
+  Duration _nextChainPrefetchBackoff(Object error) {
+    final text = NetworkError.message(error);
+    final match = RegExp(
+      r'Expected available in\s+(\d+)\s+seconds?',
+      caseSensitive: false,
+    ).firstMatch(text);
+    if (match != null) {
+      final seconds = int.tryParse(match.group(1) ?? '');
+      if (seconds != null && seconds > 0) {
+        return Duration(seconds: seconds.clamp(1, 30));
+      }
+    }
+    return const Duration(seconds: 5);
+  }
+
+  /// 连续阅读：在链尾追加下一话。返回是否成功追加目标章节。
+  ///
+  /// - [userInitiated] 为 false（默认，后台预加载）时：遵守限流/失败退避窗口，
+  ///   失败仅记录日志、不打扰正在看当前章的用户弹出红框报错；
+  /// - [userInitiated] 为 true（用户主动翻页/滑到底/点下一话）时：忽略后台退避
+  ///   立即请求（若同目标请求已在途则复用并升级错误提示），失败向用户展示原因，
+  ///   同时保持当前位置不变，等限流结束后再次点击即可正常进入。
+  Future<bool> _appendNextChapterToChain({bool userInitiated = false}) async {
+    if (_chain.isEmpty) return false;
     final lastChapter = _chain.last;
     final nextUuid = lastChapter.next;
-    if (nextUuid == null) return;
+    if (nextUuid == null) return false;
+
+    final inFlight = _nextChainAppendFuture;
+    if (inFlight != null && _nextChainAppendTargetUuid == nextUuid) {
+      if (userInitiated) _nextChainAppendNotifyOnError = true;
+      return inFlight;
+    }
+    if (_loadingNextChainChapter) return false;
+
+    if (!userInitiated &&
+        _nextChainPrefetchCooldownUuid == nextUuid &&
+        _nextChainPrefetchCooldownUntil != null &&
+        DateTime.now().isBefore(_nextChainPrefetchCooldownUntil!)) {
+      return false;
+    }
+
     _loadingNextChainChapter = true;
+    _nextChainAppendTargetUuid = nextUuid;
+    _nextChainAppendNotifyOnError = userInitiated;
+    final future = _runAppendNextChapter(
+      lastChapterUuid: lastChapter.uuid,
+      nextUuid: nextUuid,
+    );
+    _nextChainAppendFuture = future;
+    return future;
+  }
+
+  Future<bool> _runAppendNextChapter({
+    required String lastChapterUuid,
+    required String nextUuid,
+  }) async {
+    var scheduledReset = false;
     try {
       final next =
           (await _downloads.getDownloadedChapterDetail(
@@ -256,7 +354,13 @@ extension _ReaderChain on _ReaderPageState {
       if (next.contents.isEmpty) {
         throw StateError('Chapter has no readable pages');
       }
-      if (!mounted) return;
+      if (!mounted) return false;
+      // 等待期间章节链可能已被整章切换或变更，链尾对不上时放弃本次追加。
+      if (_chain.isEmpty || _chain.last.uuid != lastChapterUuid) {
+        return false;
+      }
+      _nextChainPrefetchCooldownUuid = null;
+      _nextChainPrefetchCooldownUntil = null;
       _setState(() {
         _chain.add(next);
         // 不在这里解除加载锁：见 _scheduleChainLoadingReset。
@@ -269,10 +373,25 @@ extension _ReaderChain on _ReaderPageState {
       // 追加后立即预加载该话评论，使分隔区评论按钮能显示数量
       if (_user.commentPreload) unawaited(_preloadComments(chapter: next));
       unawaited(_syncSrChapterIndices());
+      // 若当前未处于翻页交互，顺手把新拼入章节的首图预热进图片缓存，减少跨章首帧等待。
+      if (!_pageTurnInteracting && _chain.isNotEmpty) {
+        final preloadRange = _isPageMode && _lastSpreadActive ? 4 : 2;
+        _preloadChainImages(
+          _chainIndex.clamp(0, _chain.length - 1),
+          (_currentPage - 1).clamp(0, _chain[_chainIndex].contents.length - 1),
+          range: preloadRange,
+        );
+      }
+      scheduledReset = true;
       _scheduleChainLoadingReset(isPrev: false);
+      return true;
     } catch (e, stack) {
-      _loadingNextChainChapter = false;
-      // 追加失败保持链不变，用户可手动重试（继续翻页会再次触发）。
+      final notifyOnError = _nextChainAppendNotifyOnError;
+      _nextChainPrefetchCooldownUuid = nextUuid;
+      _nextChainPrefetchCooldownUntil = DateTime.now().add(
+        _nextChainPrefetchBackoff(e),
+      );
+      // 追加失败保持链不变，用户可手动重试（再次翻页/点下一话会立即触发）。
       unawaited(
         AppLogger.instance.recordWarning(
           e,
@@ -280,14 +399,25 @@ extension _ReaderChain on _ReaderPageState {
           source: 'reader.chain.append',
         ),
       );
-      if (mounted) {
+      if (mounted && notifyOnError) {
+        final l10n = AppLocalizations.of(context)!;
         showToast(
           context,
-          AppLocalizations.of(
-            context,
-          )!.readerChainChapterFailedDetail(NetworkError.message(e)),
+          l10n.readerChainChapterFailedDetail(
+            NetworkError.message(e, l10n: l10n),
+          ),
           isError: true,
         );
+      }
+      return false;
+    } finally {
+      if (_nextChainAppendTargetUuid == nextUuid) {
+        _nextChainAppendFuture = null;
+        _nextChainAppendTargetUuid = null;
+        _nextChainAppendNotifyOnError = false;
+      }
+      if (!scheduledReset) {
+        _loadingNextChainChapter = false;
       }
     }
   }
@@ -430,8 +560,8 @@ extension _ReaderChain on _ReaderPageState {
   /// 返回章节是否发生变化（需要刷新评论缓存等）。
   ///
   /// 窗口裁剪的时机由阅读模式决定，不在此处统一处理：
-  /// - 翻页模式仍延后一帧——各调用点紧接着要用「裁剪前」算出的全局页索引跳
-  ///   PageController，同步裁剪会让它失效；调用点的 setState 保证有帧可等。
+  /// - 翻页模式登记待裁剪并在停稳后原位修正 PageController，不在翻页动画途中
+  ///   强拆重建 PageView；
   /// - 滚动模式由 `_onItemPositionsChangedContinuous` 在同一帧内裁剪——延后
   ///   一帧会让视口锚点落后一帧的位移，还原时反而跳一下。
   bool _syncActiveChapterFromGlobal(int chapterIndex) {
@@ -451,12 +581,10 @@ extension _ReaderChain on _ReaderPageState {
     );
     unawaited(_enqueueAutoChainChapters());
     if (_isPageMode) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        if (_pruneChainWindow()) {
-          _setState(() {});
-        }
-      });
+      _chainPrunePending = true;
+      if (_canRebuildScrollList) {
+        _flushPendingChainPrune();
+      }
     }
     return true;
   }

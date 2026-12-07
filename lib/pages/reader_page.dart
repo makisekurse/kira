@@ -296,16 +296,26 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   int _chainIndex = 0;
   bool _loadingNextChainChapter = false;
   bool _loadingPrevChainChapter = false;
+  Future<bool>? _nextChainAppendFuture;
+  String? _nextChainAppendTargetUuid;
+  bool _nextChainAppendNotifyOnError = false;
+  String? _nextChainPrefetchCooldownUuid;
+  DateTime? _nextChainPrefetchCooldownUntil;
+  bool _advancingToNextChainChapter = false;
+  bool _overscrollNextTriggeredForGesture = false;
+  bool _suppressingPageShiftNotification = false;
+  int _loadChapterSerial = 0;
+  bool _switchingChapter = false;
 
   /// 仅在正文滚动期间持有，用于原位停止自动滚动，并推迟链首裁剪。
   ScrollPosition? _scrollingPosition;
 
-  /// 有待补做的链首裁剪（滚动途中被推迟）。
+  /// 有待补做的链首裁剪（滚动/翻页动画途中被推迟）。
   bool _chainPrunePending = false;
 
-  final Map<int, int> _imageReloadVersions = {};
-  final Map<int, int> _imageRetryCounts = {};
-  final Map<int, String> _imageRetryTokens = {};
+  final Map<String, int> _imageReloadVersions = {};
+  final Map<String, int> _imageRetryCounts = {};
+  final Map<String, String> _imageRetryTokens = {};
 
   // 图片原始尺寸缓存：key 为图片 URL / 本地路径。
   // 用于在竖向滚动模式下为占位符和错误 Widget 提供与真实图片一致的预估高度，
@@ -343,6 +353,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   List<ReaderSpreadPageEntry> _spreadPages = const [];
   List<ReaderSpread> _spreads = const [];
   List<ReaderPageItem> _pageItems = const [];
+  final Map<String, int> _pageItemIndexByKey = {};
 
   /// 翻页模式当前是否停留在某话的独立章末过渡页（null 表示停在正常图片页）。
   String? _activeChapterEndUuid;
@@ -1009,6 +1020,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         child: Text(AppLocalizations.of(context)!.retryButton),
                       ),
                     ],
+                  ),
+                ),
+              ),
+            if (_switchingChapter)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ColoredBox(
+                    color: ReaderChrome.surface.withValues(alpha: 0.45),
+                    child: const Center(child: ExpressiveLoadingIndicator()),
                   ),
                 ),
               ),
