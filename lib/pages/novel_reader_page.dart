@@ -968,12 +968,23 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
         .where((entry) => entry.isImage)
         .toList(growable: false);
     if (illustrations.isEmpty) return;
+    final book = _accessDetail?.book;
+    final novelName = (book != null && book.name.isNotEmpty)
+        ? book.name
+        : _fallbackName;
+    final novelCover = (book != null && book.cover.isNotEmpty)
+        ? book.cover
+        : _fallbackCover;
     await showDialog<void>(
       context: context,
       useSafeArea: false,
       builder: (_) => NovelReaderIllustrations(
         volumeName: detail.volume.name,
         illustrations: illustrations,
+        pathWord: _pathWord,
+        novelName: novelName,
+        novelCover: novelCover,
+        volumeId: detail.volume.id,
         loadBytes: (url) =>
             _source.loadImageBytes(_pathWord, detail.volume.id, url),
         onClosed: _syncSystemUi,

@@ -329,6 +329,38 @@ extension _ReaderImagePipeline on _ReaderPageState {
     );
   }
 
+  Future<FavoriteImageContext> _buildFavoriteContextForPage(
+    ChapterDetail chapter,
+    int localIndex, {
+    int? spreadEndPageNumber,
+    bool isEnhanced = false,
+    String? enhancedLabel,
+  }) async {
+    final meta = await _comicMetaFromCache();
+    final comicName = widget.comicName?.trim().isNotEmpty == true
+        ? widget.comicName!.trim()
+        : (meta.comicName.isNotEmpty ? meta.comicName : widget.pathWord);
+    final chapterName = chapter.name.isNotEmpty
+        ? chapter.name
+        : widget.chapterName;
+    return FavoriteImageContext(
+      sourceKind: FavoriteImageSourceKind.comic,
+      workPathWord: widget.pathWord,
+      workName: comicName,
+      workCover: meta.cover,
+      group: meta.group,
+      chapterOrVolumeId: chapter.uuid,
+      chapterOrVolumeName: chapterName,
+      pageNumber: localIndex + 1,
+      spreadEndPageNumber: spreadEndPageNumber,
+      sourceIdentity: localIndex < chapter.contents.length
+          ? chapter.contents[localIndex]
+          : '',
+      isEnhanced: isEnhanced,
+      enhancedLabel: enhancedLabel,
+    );
+  }
+
   Future<void> _openImageViewer(ChapterDetail chapter, int localIndex) async {
     if (localIndex < 0 || localIndex >= chapter.contents.length) return;
 
@@ -343,6 +375,12 @@ extension _ReaderImagePipeline on _ReaderPageState {
           : (_activeSrProfile?.shortLabel ??
                 SrProfile.labelForProfileId(directHit.profileId));
     }
+    final favoriteContext = await _buildFavoriteContextForPage(
+      chapter,
+      localIndex,
+      isEnhanced: enhancedFile != null,
+      enhancedLabel: enhancedLabel,
+    );
     if (!mounted) return;
 
     // 打开图片查看器期间暂停自动滚动，与设置面板/评论面板保持一致
@@ -357,12 +395,386 @@ extension _ReaderImagePipeline on _ReaderPageState {
           pageCount: chapter.contents.length,
           enhancedFile: enhancedFile,
           enhancedLabel: enhancedLabel,
+          favoriteContext: favoriteContext,
         ),
       ),
     );
     if (!mounted) return;
     _resumeAutoScrollAfterOverlay();
     _systemUi.setToolbarVisible(_showToolbar, force: true);
+  }
+
+  /// 获取指定漫画页的最佳画质字节（用于收藏或跨页拼接）：
+  /// 1. 优先命中已完成的 L3 AI 磁盘缓存或 L2 会话超分文件；
+  /// 2. 开启超分且未对比原图时，复用在途推理队列等待本页超分完成后直接取高清图；
+  /// 3. 其余情况（未开超分/高分辨率跳过/失败）回退到本地下载文件、阅读器图片缓存或网络原图。
+  Future<({Uint8List bytes, bool isEnhanced, String? enhancedLabel})>
+  _resolvePageBytesForFavorite(ChapterDetail chapter, int localIndex) async {
+    if (localIndex < 0 || localIndex >= chapter.contents.length) {
+      throw RangeError.index(localIndex, chapter.contents, 'localIndex');
+    }
+
+    final directHit = _peekDirectSrHit(chapter.uuid, localIndex);
+    if (directHit != null && await directHit.file.exists()) {
+      final label = directHit.reusedOtherProfile
+          ? SrProfile.labelForProfileId(directHit.profileId)
+          : (_activeSrProfile?.shortLabel ??
+                SrProfile.labelForProfileId(directHit.profileId));
+      return (
+        bytes: await directHit.file.readAsBytes(),
+        isEnhanced: true,
+        enhancedLabel: label,
+      );
+    }
+
+    final profile = _qualityCompareOriginal ? null : _activeSrProfile;
+    if (profile != null) {
+      try {
+        final srResult = await _srQueue.requestForegroundPage(
+          _pageSpecFor(chapter, localIndex, profile),
+        );
+        final srFile = srResult.file;
+        if (srFile != null && await srFile.exists()) {
+          return (
+            bytes: await srFile.readAsBytes(),
+            isEnhanced: true,
+            enhancedLabel: profile.shortLabel,
+          );
+        }
+      } catch (error, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            error,
+            stackTrace: stack,
+            source: 'reader.favorite_image.sr_wait',
+          ),
+        );
+      }
+    }
+
+    final imageSource = chapter.contents[localIndex];
+    if (chapter.isDownloaded) {
+      return (
+        bytes: await File(imageSource).readAsBytes(),
+        isEnhanced: false,
+        enhancedLabel: null,
+      );
+    }
+    final cached = await _readerImageCacheManager.getFileFromCache(imageSource);
+    if (cached != null && await cached.file.exists()) {
+      return (
+        bytes: await cached.file.readAsBytes(),
+        isEnhanced: false,
+        enhancedLabel: null,
+      );
+    }
+    final fetched = await _readerImageCacheManager.getSingleFile(imageSource);
+    return (
+      bytes: await fetched.readAsBytes(),
+      isEnhanced: false,
+      enhancedLabel: null,
+    );
+  }
+
+  /// 当前视图是否包含已收藏的图片（双页配对时任一单页或跨页拼图已收即高亮）。
+  bool get _isCurrentPageImageFavorited {
+    final detail = _detail;
+    if (detail == null || detail.contents.isEmpty) return false;
+    if (_isPageMode && _activeChapterEndUuid != null) return false;
+    if (_isPageMode && _lastSpreadActive && _spreads.isNotEmpty) {
+      final spreadIdx = _currentSpreadIndex;
+      if (spreadIdx >= 0 && spreadIdx < _spreads.length) {
+        final spread = _spreads[spreadIdx];
+        if (spread.isPaired) {
+          final isRtl = _user.readerScrollDirection == 1;
+          final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
+          final (leftCi, leftLi) = _resolveChainImage(visualGlobals[0]);
+          final (rightCi, rightLi) = _resolveChainImage(visualGlobals[1]);
+          final leftChap = _chain[leftCi];
+          final rightChap = _chain[rightCi];
+          if (_favoriteImages.isComicPageCollected(leftChap.uuid, leftLi + 1) ||
+              _favoriteImages.isComicPageCollected(
+                rightChap.uuid,
+                rightLi + 1,
+              )) {
+            return true;
+          }
+          if (leftChap.uuid == rightChap.uuid &&
+              _favoriteImages.findComicSpread(
+                    leftChap.uuid,
+                    leftLi + 1,
+                    rightLi + 1,
+                  ) !=
+                  null) {
+            return true;
+          }
+          return false;
+        }
+      }
+    }
+    return _favoriteImages.isComicPageCollected(_currentUuid, _currentPage);
+  }
+
+  Future<void> _toggleFavoriteSinglePage(
+    ChapterDetail chapter,
+    int localIndex,
+  ) async {
+    if (_favoritingImage) return;
+    _setState(() => _favoritingImage = true);
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      await _favoriteImages.ensureLoaded();
+      final existing = _favoriteImages.findComicPage(
+        chapter.uuid,
+        localIndex + 1,
+      );
+      if (existing != null) {
+        await _favoriteImages.removeById(existing.id);
+        if (mounted) showToast(context, l10n.readerFavoriteImageRemoved);
+        return;
+      }
+      final resolved = await _resolvePageBytesForFavorite(chapter, localIndex);
+      if (!mounted) return;
+      final favoriteCtx = await _buildFavoriteContextForPage(
+        chapter,
+        localIndex,
+        isEnhanced: resolved.isEnhanced,
+        enhancedLabel: resolved.enhancedLabel,
+      );
+      await _favoriteImages.addImage(
+        bytes: resolved.bytes,
+        context: favoriteCtx,
+      );
+      if (mounted) {
+        showToast(
+          context,
+          resolved.isEnhanced
+              ? l10n.readerFavoriteImageAddedEnhanced
+              : l10n.readerFavoriteImageAdded,
+        );
+      }
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'reader.favorite_image.single',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          l10n.readerFavoriteImageFailed(
+            NetworkError.message(error, l10n: l10n),
+          ),
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) _setState(() => _favoritingImage = false);
+    }
+  }
+
+  Future<void> _toggleFavoriteStitchedSpread({
+    required ChapterDetail leftChapter,
+    required int leftLocalIndex,
+    required ChapterDetail rightChapter,
+    required int rightLocalIndex,
+  }) async {
+    if (_favoritingImage) return;
+    _setState(() => _favoritingImage = true);
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      await _favoriteImages.ensureLoaded();
+      final primaryChapter = leftChapter;
+      final pageA = leftLocalIndex + 1;
+      final pageB = rightLocalIndex + 1;
+      final existing = _favoriteImages.findComicSpread(
+        primaryChapter.uuid,
+        pageA,
+        pageB,
+      );
+      if (existing != null) {
+        await _favoriteImages.removeById(existing.id);
+        if (mounted) showToast(context, l10n.readerFavoriteImageRemoved);
+        return;
+      }
+      final leftResolved = await _resolvePageBytesForFavorite(
+        leftChapter,
+        leftLocalIndex,
+      );
+      if (!mounted) return;
+      final rightResolved = await _resolvePageBytesForFavorite(
+        rightChapter,
+        rightLocalIndex,
+      );
+      if (!mounted) return;
+      final stitchedBytes = await FavoriteImageStitcher.stitchSpreadImages(
+        leftBytes: leftResolved.bytes,
+        rightBytes: rightResolved.bytes,
+      );
+      if (!mounted) return;
+      final enhanced = leftResolved.isEnhanced || rightResolved.isEnhanced;
+      final label = leftResolved.enhancedLabel ?? rightResolved.enhancedLabel;
+      final startPage = pageA <= pageB ? pageA : pageB;
+      final endPage = pageA <= pageB ? pageB : pageA;
+      final favoriteCtx = await _buildFavoriteContextForPage(
+        primaryChapter,
+        startPage - 1,
+        spreadEndPageNumber: endPage,
+        isEnhanced: enhanced,
+        enhancedLabel: label,
+      );
+      await _favoriteImages.addImage(
+        bytes: stitchedBytes,
+        context: favoriteCtx,
+      );
+      if (mounted) {
+        showToast(
+          context,
+          enhanced
+              ? l10n.readerFavoriteImageAddedSpreadEnhanced
+              : l10n.readerFavoriteImageAddedSpread,
+        );
+      }
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'reader.favorite_image.spread_stitch',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          l10n.readerFavoriteImageFailed(
+            NetworkError.message(error, l10n: l10n),
+          ),
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) _setState(() => _favoritingImage = false);
+    }
+  }
+
+  Future<void> _toggleFavoriteCurrentPage() async {
+    if (_detail == null || _activeChapterEndUuid != null || _favoritingImage) {
+      return;
+    }
+    if (_isPageMode && _lastSpreadActive && _spreads.isNotEmpty) {
+      final spreadIdx = _currentSpreadIndex;
+      if (spreadIdx >= 0 && spreadIdx < _spreads.length) {
+        final spread = _spreads[spreadIdx];
+        if (spread.isPaired) {
+          final isRtl = _user.readerScrollDirection == 1;
+          final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
+          final (leftCi, leftLi) = _resolveChainImage(visualGlobals[0]);
+          final (rightCi, rightLi) = _resolveChainImage(visualGlobals[1]);
+          final leftChap = _chain[leftCi];
+          final rightChap = _chain[rightCi];
+          await _favoriteImages.ensureLoaded();
+          if (!mounted) return;
+          final spreadCollected =
+              _favoriteImages.findComicSpread(
+                leftChap.uuid,
+                leftLi + 1,
+                rightLi + 1,
+              ) !=
+              null;
+          final leftCollected = _favoriteImages.isComicPageCollected(
+            leftChap.uuid,
+            leftLi + 1,
+          );
+          final rightCollected = _favoriteImages.isComicPageCollected(
+            rightChap.uuid,
+            rightLi + 1,
+          );
+          final l10n = AppLocalizations.of(context)!;
+          final picked = await showModalBottomSheet<int>(
+            context: context,
+            backgroundColor: Colors.transparent,
+            builder: (sheetContext) => AppSheet(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.readerFavoritePickSpreadTitle,
+                    style: Theme.of(sheetContext).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  ListTile(
+                    key: const ValueKey('reader-favorite-pick-stitch'),
+                    leading: Icon(
+                      spreadCollected
+                          ? Icons.favorite
+                          : Icons.panorama_horizontal_outlined,
+                      color: spreadCollected ? const Color(0xFFFF6B8B) : null,
+                    ),
+                    title: Text(l10n.readerFavoriteSpreadStitch),
+                    subtitle: Text(
+                      spreadCollected
+                          ? l10n.readerFavoriteSpreadStitchedAlready
+                          : l10n.readerFavoriteSpreadStitchSubtitle,
+                    ),
+                    onTap: () => Navigator.of(sheetContext).pop(2),
+                  ),
+                  ListTile(
+                    key: const ValueKey('reader-favorite-pick-left'),
+                    leading: Icon(
+                      leftCollected ? Icons.favorite : Icons.west,
+                      color: leftCollected ? const Color(0xFFFF6B8B) : null,
+                    ),
+                    title: Text(l10n.readerFavoriteSpreadLeftPage(leftLi + 1)),
+                    subtitle: leftCollected
+                        ? Text(l10n.readerFavoriteSpreadPageCollected)
+                        : null,
+                    onTap: () => Navigator.of(sheetContext).pop(0),
+                  ),
+                  ListTile(
+                    key: const ValueKey('reader-favorite-pick-right'),
+                    leading: Icon(
+                      rightCollected ? Icons.favorite : Icons.east,
+                      color: rightCollected ? const Color(0xFFFF6B8B) : null,
+                    ),
+                    title: Text(
+                      l10n.readerFavoriteSpreadRightPage(rightLi + 1),
+                    ),
+                    subtitle: rightCollected
+                        ? Text(l10n.readerFavoriteSpreadPageCollected)
+                        : null,
+                    onTap: () => Navigator.of(sheetContext).pop(1),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (!mounted || picked == null) return;
+          if (picked == 2) {
+            await _toggleFavoriteStitchedSpread(
+              leftChapter: leftChap,
+              leftLocalIndex: leftLi,
+              rightChapter: rightChap,
+              rightLocalIndex: rightLi,
+            );
+          } else if (picked == 0) {
+            await _toggleFavoriteSinglePage(leftChap, leftLi);
+          } else {
+            await _toggleFavoriteSinglePage(rightChap, rightLi);
+          }
+          return;
+        }
+      }
+    }
+    final localIndex = (_currentPage - 1).clamp(
+      0,
+      _detail!.contents.length - 1,
+    );
+    await _toggleFavoriteSinglePage(_detail!, localIndex);
   }
 
   Future<void> _openCurrentImageViewer() async {

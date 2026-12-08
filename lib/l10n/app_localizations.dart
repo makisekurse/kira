@@ -8668,6 +8668,646 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前离线，仅显示已下载章节'**
   String get readerContentsOfflineHint;
+
+  /// No description provided for @favoriteImagesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片收藏'**
+  String get favoriteImagesTitle;
+
+  /// No description provided for @favoriteImagesSubtitleCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 张 · {size}'**
+  String favoriteImagesSubtitleCount(int count, String size);
+
+  /// No description provided for @favoriteImagesEmptyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有收藏的图片'**
+  String get favoriteImagesEmptyTitle;
+
+  /// No description provided for @favoriteImagesEmptySubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'看漫画或轻小说插图时，点击顶栏或大图查看器中的爱心即可永久保存到这里'**
+  String get favoriteImagesEmptySubtitle;
+
+  /// No description provided for @favoriteImagesSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索作品、章节或备注'**
+  String get favoriteImagesSearchHint;
+
+  /// No description provided for @favoriteImagesSearchEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有找到匹配的图片'**
+  String get favoriteImagesSearchEmpty;
+
+  /// No description provided for @favoriteImagesFilterAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get favoriteImagesFilterAll;
+
+  /// No description provided for @favoriteImagesFilterByWork.
+  ///
+  /// In zh, this message translates to:
+  /// **'按作品'**
+  String get favoriteImagesFilterByWork;
+
+  /// No description provided for @favoriteImagesSourceAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部来源'**
+  String get favoriteImagesSourceAll;
+
+  /// No description provided for @favoriteImagesSourceComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画'**
+  String get favoriteImagesSourceComic;
+
+  /// No description provided for @favoriteImagesSourceNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'轻小说'**
+  String get favoriteImagesSourceNovel;
+
+  /// No description provided for @favoriteImagesViewMasonry.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换为瀑布流'**
+  String get favoriteImagesViewMasonry;
+
+  /// No description provided for @favoriteImagesViewGrid.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换为网格'**
+  String get favoriteImagesViewGrid;
+
+  /// No description provided for @favoriteImagesSortTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'排序方式'**
+  String get favoriteImagesSortTooltip;
+
+  /// No description provided for @favoriteImagesSortNewest.
+  ///
+  /// In zh, this message translates to:
+  /// **'最新收藏优先'**
+  String get favoriteImagesSortNewest;
+
+  /// No description provided for @favoriteImagesSortOldest.
+  ///
+  /// In zh, this message translates to:
+  /// **'最早收藏优先'**
+  String get favoriteImagesSortOldest;
+
+  /// No description provided for @favoriteImagesSortWork.
+  ///
+  /// In zh, this message translates to:
+  /// **'按作品名称'**
+  String get favoriteImagesSortWork;
+
+  /// No description provided for @favoriteImagesMultiSelect.
+  ///
+  /// In zh, this message translates to:
+  /// **'批量管理'**
+  String get favoriteImagesMultiSelect;
+
+  /// No description provided for @favoriteImagesSelectedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已选 {count} 张'**
+  String favoriteImagesSelectedCount(int count);
+
+  /// No description provided for @favoriteImagesSelectAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全选'**
+  String get favoriteImagesSelectAll;
+
+  /// No description provided for @favoriteImagesDeselectAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消全选'**
+  String get favoriteImagesDeselectAll;
+
+  /// No description provided for @favoriteImagesNewAlbum.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建画册'**
+  String get favoriteImagesNewAlbum;
+
+  /// No description provided for @favoriteImagesRenameAlbum.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名画册'**
+  String get favoriteImagesRenameAlbum;
+
+  /// No description provided for @favoriteImagesDeleteAlbum.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除画册'**
+  String get favoriteImagesDeleteAlbum;
+
+  /// No description provided for @favoriteImagesAlbumNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入画册名称（如神分镜、壁纸）'**
+  String get favoriteImagesAlbumNameHint;
+
+  /// No description provided for @favoriteImagesAlbumNameEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'画册名称不能为空'**
+  String get favoriteImagesAlbumNameEmpty;
+
+  /// No description provided for @favoriteImagesAlbumDuplicate.
+  ///
+  /// In zh, this message translates to:
+  /// **'已存在同名画册'**
+  String get favoriteImagesAlbumDuplicate;
+
+  /// No description provided for @favoriteImagesAlbumCreated.
+  ///
+  /// In zh, this message translates to:
+  /// **'已创建画册「{name}」'**
+  String favoriteImagesAlbumCreated(String name);
+
+  /// No description provided for @favoriteImagesAlbumRenamed.
+  ///
+  /// In zh, this message translates to:
+  /// **'画册已重命名'**
+  String get favoriteImagesAlbumRenamed;
+
+  /// No description provided for @favoriteImagesAlbumDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'画册已删除'**
+  String get favoriteImagesAlbumDeleted;
+
+  /// No description provided for @favoriteImagesDeleteAlbumConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定删除画册「{name}」吗？只会解除画册分类，不会删除里面的图片。'**
+  String favoriteImagesDeleteAlbumConfirm(String name);
+
+  /// No description provided for @favoriteImagesManageAlbums.
+  ///
+  /// In zh, this message translates to:
+  /// **'加入画册'**
+  String get favoriteImagesManageAlbums;
+
+  /// No description provided for @favoriteImagesAlbumsUpdated.
+  ///
+  /// In zh, this message translates to:
+  /// **'已更新所属画册'**
+  String get favoriteImagesAlbumsUpdated;
+
+  /// No description provided for @favoriteImagesAlbumsAddedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已将 {count} 张图片加入所选画册'**
+  String favoriteImagesAlbumsAddedCount(int count);
+
+  /// No description provided for @favoriteImagesNoAlbumsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有自定义画册，点击下方新建一个吧'**
+  String get favoriteImagesNoAlbumsHint;
+
+  /// No description provided for @favoriteImagesAlbumEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个画册还没有图片'**
+  String get favoriteImagesAlbumEmpty;
+
+  /// No description provided for @favoriteImagesWorkCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 张'**
+  String favoriteImagesWorkCount(int count);
+
+  /// No description provided for @favoriteImagesBackToAllWorks.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部作品'**
+  String get favoriteImagesBackToAllWorks;
+
+  /// No description provided for @favoriteImagesEditNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'编辑备注'**
+  String get favoriteImagesEditNote;
+
+  /// No description provided for @favoriteImagesNoteHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'写下你喜欢这张画面的理由或灵感…'**
+  String get favoriteImagesNoteHint;
+
+  /// No description provided for @favoriteImagesNoteSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'备注已保存'**
+  String get favoriteImagesNoteSaved;
+
+  /// No description provided for @favoriteImagesNoteCleared.
+  ///
+  /// In zh, this message translates to:
+  /// **'备注已清空'**
+  String get favoriteImagesNoteCleared;
+
+  /// No description provided for @favoriteImagesJumpToReader.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳回原话'**
+  String get favoriteImagesJumpToReader;
+
+  /// No description provided for @favoriteImagesJumpToNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳回原卷'**
+  String get favoriteImagesJumpToNovel;
+
+  /// No description provided for @favoriteImagesExportGallery.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出相册'**
+  String get favoriteImagesExportGallery;
+
+  /// No description provided for @favoriteImagesExportBatchDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出 {success} 张到相册'**
+  String favoriteImagesExportBatchDone(int success);
+
+  /// No description provided for @favoriteImagesExportBatchPartial.
+  ///
+  /// In zh, this message translates to:
+  /// **'已导出 {success} 张，失败 {failed} 张'**
+  String favoriteImagesExportBatchPartial(int success, int failed);
+
+  /// No description provided for @favoriteImagesShare.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享'**
+  String get favoriteImagesShare;
+
+  /// No description provided for @favoriteImagesInfoTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片详情'**
+  String get favoriteImagesInfoTitle;
+
+  /// No description provided for @favoriteImagesInfoWork.
+  ///
+  /// In zh, this message translates to:
+  /// **'来源作品'**
+  String get favoriteImagesInfoWork;
+
+  /// No description provided for @favoriteImagesInfoChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'章节 / 分卷'**
+  String get favoriteImagesInfoChapter;
+
+  /// No description provided for @favoriteImagesInfoPage.
+  ///
+  /// In zh, this message translates to:
+  /// **'页码'**
+  String get favoriteImagesInfoPage;
+
+  /// No description provided for @favoriteImagesInfoResolution.
+  ///
+  /// In zh, this message translates to:
+  /// **'分辨率'**
+  String get favoriteImagesInfoResolution;
+
+  /// No description provided for @favoriteImagesInfoFileSize.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件大小'**
+  String get favoriteImagesInfoFileSize;
+
+  /// No description provided for @favoriteImagesInfoQuality.
+  ///
+  /// In zh, this message translates to:
+  /// **'画质版本'**
+  String get favoriteImagesInfoQuality;
+
+  /// No description provided for @favoriteImagesInfoQualityOriginal.
+  ///
+  /// In zh, this message translates to:
+  /// **'原图'**
+  String get favoriteImagesInfoQualityOriginal;
+
+  /// No description provided for @favoriteImagesInfoQualityEnhanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'超分高清（{label}）'**
+  String favoriteImagesInfoQualityEnhanced(String label);
+
+  /// No description provided for @favoriteImagesInfoQualityEnhancedPlain.
+  ///
+  /// In zh, this message translates to:
+  /// **'超分高清'**
+  String get favoriteImagesInfoQualityEnhancedPlain;
+
+  /// No description provided for @favoriteImagesInfoSavedAt.
+  ///
+  /// In zh, this message translates to:
+  /// **'收藏时间'**
+  String get favoriteImagesInfoSavedAt;
+
+  /// No description provided for @favoriteImagesInfoAlbums.
+  ///
+  /// In zh, this message translates to:
+  /// **'所属画册'**
+  String get favoriteImagesInfoAlbums;
+
+  /// No description provided for @favoriteImagesInfoNoAlbums.
+  ///
+  /// In zh, this message translates to:
+  /// **'未归类'**
+  String get favoriteImagesInfoNoAlbums;
+
+  /// No description provided for @favoriteImagesSpreadBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'跨页'**
+  String get favoriteImagesSpreadBadge;
+
+  /// No description provided for @favoriteImagesSpreadPageLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {start}–{end} 页 · 跨页拼图'**
+  String favoriteImagesSpreadPageLabel(int start, int end);
+
+  /// No description provided for @favoriteImagesPageLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {page} 页'**
+  String favoriteImagesPageLabel(int page);
+
+  /// No description provided for @favoriteImagesIllustrationLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'插图 {page}'**
+  String favoriteImagesIllustrationLabel(int page);
+
+  /// No description provided for @favoriteImagesDeleteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除收藏图片'**
+  String get favoriteImagesDeleteTitle;
+
+  /// No description provided for @favoriteImagesDeleteSingleConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定删除这张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。'**
+  String get favoriteImagesDeleteSingleConfirm;
+
+  /// No description provided for @favoriteImagesDeleteBatchConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定删除选中的 {count} 张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。'**
+  String favoriteImagesDeleteBatchConfirm(int count);
+
+  /// No description provided for @favoriteImagesDeletedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除 {count} 张收藏图片'**
+  String favoriteImagesDeletedToast(int count);
+
+  /// No description provided for @favoriteImagesFileMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片文件已丢失'**
+  String get favoriteImagesFileMissing;
+
+  /// No description provided for @readerFavoriteImageAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'收藏当前页图片'**
+  String get readerFavoriteImageAdd;
+
+  /// No description provided for @readerFavoriteImageRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消收藏当前页图片'**
+  String get readerFavoriteImageRemove;
+
+  /// No description provided for @readerFavoriteImageAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入图片收藏'**
+  String get readerFavoriteImageAdded;
+
+  /// No description provided for @readerFavoriteImageAddedEnhanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加入图片收藏（超分高清）'**
+  String get readerFavoriteImageAddedEnhanced;
+
+  /// No description provided for @readerFavoriteImageAddedSpread.
+  ///
+  /// In zh, this message translates to:
+  /// **'已拼接跨页宽图并加入收藏'**
+  String get readerFavoriteImageAddedSpread;
+
+  /// No description provided for @readerFavoriteImageAddedSpreadEnhanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'已拼接超分跨页宽图并加入收藏'**
+  String get readerFavoriteImageAddedSpreadEnhanced;
+
+  /// No description provided for @readerFavoriteImageRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消图片收藏'**
+  String get readerFavoriteImageRemoved;
+
+  /// No description provided for @readerFavoriteImageFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'收藏图片失败：{reason}'**
+  String readerFavoriteImageFailed(String reason);
+
+  /// No description provided for @readerFavoritePickSpreadTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择要收藏的画面'**
+  String get readerFavoritePickSpreadTitle;
+
+  /// No description provided for @readerFavoriteSpreadStitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'拼接成单张跨页宽图并收藏'**
+  String get readerFavoriteSpreadStitch;
+
+  /// No description provided for @readerFavoriteSpreadStitchSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'按当前阅读顺序无缝合成整幅宽图（优先超分画质）'**
+  String get readerFavoriteSpreadStitchSubtitle;
+
+  /// No description provided for @readerFavoriteSpreadStitchedAlready.
+  ///
+  /// In zh, this message translates to:
+  /// **'已收藏跨页拼图 · 点击取消收藏'**
+  String get readerFavoriteSpreadStitchedAlready;
+
+  /// No description provided for @readerFavoriteSpreadPageCollected.
+  ///
+  /// In zh, this message translates to:
+  /// **'已收藏 · 点击取消收藏'**
+  String get readerFavoriteSpreadPageCollected;
+
+  /// No description provided for @readerFavoriteSpreadLeftPage.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅收藏左页（第 {page} 页）'**
+  String readerFavoriteSpreadLeftPage(int page);
+
+  /// No description provided for @readerFavoriteSpreadRightPage.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅收藏右页（第 {page} 页）'**
+  String readerFavoriteSpreadRightPage(int page);
+
+  /// No description provided for @favoriteImagesSaveButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存'**
+  String get favoriteImagesSaveButton;
+
+  /// No description provided for @favoriteImagesClearButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空'**
+  String get favoriteImagesClearButton;
+
+  /// No description provided for @favoriteImagesImportBookmarksTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'从漫画书签导入'**
+  String get favoriteImagesImportBookmarksTitle;
+
+  /// No description provided for @favoriteImagesImportBookmarksTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'将漫画书签导入图片收藏'**
+  String get favoriteImagesImportBookmarksTooltip;
+
+  /// No description provided for @favoriteImagesImportBookmarksAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'从漫画书签导入（{count} 个）'**
+  String favoriteImagesImportBookmarksAction(int count);
+
+  /// No description provided for @favoriteImagesImportBookmarksSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'共发现 {total} 个漫画书签，其中 {pending} 个尚未收藏（已收藏的将自动跳过）。'**
+  String favoriteImagesImportBookmarksSummary(int total, int pending);
+
+  /// No description provided for @favoriteImagesImportBookmarksAllDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部 {total} 个漫画书签都已在图片收藏中，无需重复导入。'**
+  String favoriteImagesImportBookmarksAllDone(int total);
+
+  /// No description provided for @favoriteImagesImportBookmarksEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前没有可导入的漫画书签'**
+  String get favoriteImagesImportBookmarksEmpty;
+
+  /// No description provided for @favoriteImagesImportRunSrTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'为未超分的书签自动超分'**
+  String get favoriteImagesImportRunSrTitle;
+
+  /// No description provided for @favoriteImagesImportRunSrSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已命中超分缓存的书签默认直接导入高清版；开启后将对其余页面使用当前超分设置（{profile}）现算，耗时会相应增加'**
+  String favoriteImagesImportRunSrSubtitle(String profile);
+
+  /// No description provided for @favoriteImagesImportSrCachedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'提示：已存在超分缓存的书签将自动优先导入高清版本。'**
+  String get favoriteImagesImportSrCachedHint;
+
+  /// No description provided for @favoriteImagesImportRemoveOriginalsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入成功后移除原书签'**
+  String get favoriteImagesImportRemoveOriginalsTitle;
+
+  /// No description provided for @favoriteImagesImportRemoveOriginalsSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启后，每张图片成功落盘收藏时会自动删除对应的旧漫画书签'**
+  String get favoriteImagesImportRemoveOriginalsSubtitle;
+
+  /// No description provided for @favoriteImagesImportTargetAlbumLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入后归入画册（可选）'**
+  String get favoriteImagesImportTargetAlbumLabel;
+
+  /// No description provided for @favoriteImagesImportNoAlbum.
+  ///
+  /// In zh, this message translates to:
+  /// **'不指定画册'**
+  String get favoriteImagesImportNoAlbum;
+
+  /// No description provided for @favoriteImagesImportStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始导入（{count}）'**
+  String favoriteImagesImportStart(int count);
+
+  /// No description provided for @favoriteImagesImportCancel.
+  ///
+  /// In zh, this message translates to:
+  /// **'停止导入'**
+  String get favoriteImagesImportCancel;
+
+  /// No description provided for @favoriteImagesImportProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在导入 {current} / {total}'**
+  String favoriteImagesImportProgress(int current, int total);
+
+  /// No description provided for @favoriteImagesImportResultDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入完成：成功 {imported} 张（超分高清 {enhanced} 张），失败 {failed} 张'**
+  String favoriteImagesImportResultDone(int imported, int enhanced, int failed);
+
+  /// No description provided for @favoriteImagesImportResultCancelled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止导入：已成功导入 {imported} 张（超分高清 {enhanced} 张），失败 {failed} 张；剩余书签可随时继续导入'**
+  String favoriteImagesImportResultCancelled(
+    int imported,
+    int enhanced,
+    int failed,
+  );
+
+  /// No description provided for @favoriteImagesImportOpenGallery.
+  ///
+  /// In zh, this message translates to:
+  /// **'去图片收藏查看'**
+  String get favoriteImagesImportOpenGallery;
 }
 
 class _AppLocalizationsDelegate

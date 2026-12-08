@@ -11,11 +11,13 @@ import 'package:gal/gal.dart';
 import 'package:material3_expressive_loading_indicator/material3_expressive_loading_indicator.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../models/favorite_image.dart';
 import '../../models/user_manager.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/reader_chrome.dart';
 import '../../utils/app_logger.dart';
+import '../../utils/favorite_image_store.dart';
 import '../../utils/network_error.dart';
 import '../../utils/reader_image_saver.dart';
 import '../../utils/toast.dart';
@@ -39,6 +41,7 @@ class ReaderImageViewer extends StatefulWidget {
   final ui.Image? enhancedImage;
   final File? enhancedFile;
   final String? enhancedLabel;
+  final FavoriteImageContext? favoriteContext;
 
   const ReaderImageViewer({
     super.key,
@@ -51,6 +54,7 @@ class ReaderImageViewer extends StatefulWidget {
     this.enhancedImage,
     this.enhancedFile,
     this.enhancedLabel,
+    this.favoriteContext,
   }) : assert(
          imageBytes != null || isDownloaded || cacheManager != null,
          'Network images need a cache manager',
@@ -65,6 +69,7 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   static const _zoomedScaleThreshold = 1.01;
 
   final _user = UserManager();
+  final _favoriteImages = FavoriteImageStore();
   final TransformationController _transformationController =
       TransformationController();
   ImageStream? _imageStream;
@@ -74,15 +79,37 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   int _quarterTurns = 0;
   bool _hasManualRotation = false;
   bool _savingImage = false;
+  bool _favoritingImage = false;
   late bool _showEnhanced;
 
   bool get _hasEnhanced =>
       widget.enhancedFile != null || widget.enhancedImage != null;
 
+  FavoriteImageContext? get _effectiveFavoriteContext {
+    final base = widget.favoriteContext;
+    if (base == null) return null;
+    final enhanced = _showEnhanced && _hasEnhanced;
+    return base.copyWith(
+      isEnhanced: enhanced,
+      enhancedLabel: enhanced ? widget.enhancedLabel : null,
+      clearEnhancedLabel: !enhanced,
+    );
+  }
+
+  bool get _isFavorited {
+    final ctx = _effectiveFavoriteContext;
+    if (ctx == null) return false;
+    return _favoriteImages.isCollected(ctx.sourceKey);
+  }
+
   @override
   void initState() {
     super.initState();
     _showEnhanced = _hasEnhanced;
+    if (widget.favoriteContext != null) {
+      _favoriteImages.addListener(_onFavoriteImagesChanged);
+      unawaited(_favoriteImages.ensureLoaded());
+    }
     if (widget.enhancedImage != null) {
       _imageSize = Size(
         widget.enhancedImage!.width.toDouble(),
@@ -93,6 +120,10 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
+  void _onFavoriteImagesChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -101,6 +132,9 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
 
   @override
   void dispose() {
+    if (widget.favoriteContext != null) {
+      _favoriteImages.removeListener(_onFavoriteImagesChanged);
+    }
     final listener = _imageStreamListener;
     if (listener != null) {
       _imageStream?.removeListener(listener);
@@ -245,6 +279,103 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
     );
   }
 
+  Future<({Uint8List bytes, bool isEnhanced})>
+  _resolveCurrentImageBytes() async {
+    final savedEnhanced = _showEnhanced && _hasEnhanced;
+    if (savedEnhanced && widget.enhancedFile != null) {
+      return (
+        bytes: await widget.enhancedFile!.readAsBytes(),
+        isEnhanced: true,
+      );
+    }
+    if (savedEnhanced && widget.enhancedImage != null) {
+      final pngData = await widget.enhancedImage!.toByteData(
+        format: ui.ImageByteFormat.png,
+      );
+      if (pngData == null) {
+        throw StateError('无法导出增强图像');
+      }
+      return (
+        bytes: pngData.buffer.asUint8List(
+          pngData.offsetInBytes,
+          pngData.lengthInBytes,
+        ),
+        isEnhanced: true,
+      );
+    }
+    if (widget.imageBytes != null) {
+      return (bytes: widget.imageBytes!, isEnhanced: false);
+    }
+    if (widget.isDownloaded) {
+      return (
+        bytes: await File(widget.imageSource).readAsBytes(),
+        isEnhanced: false,
+      );
+    }
+    final fileInfo = await widget.cacheManager!.getFileFromCache(
+      widget.imageSource,
+    );
+    if (fileInfo != null) {
+      return (bytes: await fileInfo.file.readAsBytes(), isEnhanced: false);
+    }
+    return (bytes: await _downloadImageBytes(), isEnhanced: false);
+  }
+
+  Future<void> _toggleFavoriteImage() async {
+    final favoriteCtx = _effectiveFavoriteContext;
+    if (favoriteCtx == null || _favoritingImage) return;
+    setState(() => _favoritingImage = true);
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      await _favoriteImages.ensureLoaded();
+      if (_favoriteImages.isCollected(favoriteCtx.sourceKey)) {
+        await _favoriteImages.removeBySourceKey(favoriteCtx.sourceKey);
+        if (mounted) {
+          showToast(context, l10n.readerFavoriteImageRemoved);
+        }
+        return;
+      }
+      final resolved = await _resolveCurrentImageBytes();
+      if (!mounted) return;
+      final effectiveCtx = favoriteCtx.copyWith(
+        isEnhanced: resolved.isEnhanced,
+        enhancedLabel: resolved.isEnhanced ? widget.enhancedLabel : null,
+        clearEnhancedLabel: !resolved.isEnhanced,
+      );
+      await _favoriteImages.addImage(
+        bytes: resolved.bytes,
+        context: effectiveCtx,
+      );
+      if (mounted) {
+        showToast(
+          context,
+          resolved.isEnhanced
+              ? l10n.readerFavoriteImageAddedEnhanced
+              : l10n.readerFavoriteImageAdded,
+        );
+      }
+    } catch (error, stackTrace) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stackTrace,
+          source: 'reader_image_viewer.favorite',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          l10n.readerFavoriteImageFailed(
+            NetworkError.message(error, l10n: l10n),
+          ),
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _favoritingImage = false);
+    }
+  }
+
   Future<void> _saveImage() async {
     if (_savingImage) return;
     setState(() => _savingImage = true);
@@ -260,41 +391,13 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
         }
         return;
       }
-      final Uint8List bytes;
-      final savedEnhanced = _showEnhanced && _hasEnhanced;
-      if (savedEnhanced && widget.enhancedFile != null) {
-        bytes = await widget.enhancedFile!.readAsBytes();
-      } else if (savedEnhanced && widget.enhancedImage != null) {
-        final pngData = await widget.enhancedImage!.toByteData(
-          format: ui.ImageByteFormat.png,
-        );
-        if (pngData == null) {
-          throw StateError('无法导出增强图像');
-        }
-        bytes = pngData.buffer.asUint8List(
-          pngData.offsetInBytes,
-          pngData.lengthInBytes,
-        );
-      } else if (widget.imageBytes != null) {
-        bytes = widget.imageBytes!;
-      } else if (widget.isDownloaded) {
-        bytes = await File(widget.imageSource).readAsBytes();
-      } else {
-        final fileInfo = await widget.cacheManager!.getFileFromCache(
-          widget.imageSource,
-        );
-        if (fileInfo != null) {
-          bytes = await fileInfo.file.readAsBytes();
-        } else {
-          bytes = await _downloadImageBytes();
-        }
-      }
+      final resolved = await _resolveCurrentImageBytes();
       if (!mounted) return;
-      await ReaderImageSaver.save(bytes);
+      await ReaderImageSaver.save(resolved.bytes);
       if (mounted) {
         showToast(
           context,
-          savedEnhanced
+          resolved.isEnhanced
               ? l10n.readerViewerSavedEnhancedToast
               : l10n.readerImageSaved,
         );
@@ -452,12 +555,15 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   }
 
   Widget _buildIconButton({
+    Key? key,
     required IconData icon,
     required String tooltip,
     required VoidCallback? onPressed,
+    Color? color,
   }) {
     return IconButton(
-      icon: Icon(icon, color: ReaderChrome.onSurface, size: 20),
+      key: key,
+      icon: Icon(icon, color: color ?? ReaderChrome.onSurface, size: 20),
       tooltip: tooltip,
       onPressed: onPressed,
       visualDensity: VisualDensity.compact,
@@ -544,6 +650,20 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
               ),
             ],
             const Spacer(),
+            if (_effectiveFavoriteContext != null) ...[
+              _buildIconButton(
+                key: const ValueKey('reader-viewer-favorite-btn'),
+                icon: _isFavorited ? Icons.favorite : Icons.favorite_border,
+                color: _isFavorited
+                    ? const Color(0xFFFF6B8B)
+                    : ReaderChrome.onSurface,
+                tooltip: _isFavorited
+                    ? l10n.readerFavoriteImageRemove
+                    : l10n.readerFavoriteImageAdd,
+                onPressed: _favoritingImage ? null : _toggleFavoriteImage,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+            ],
             _buildIconButton(
               icon: Icons.save_alt,
               tooltip: l10n.readerSaveImage,

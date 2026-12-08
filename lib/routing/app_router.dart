@@ -18,6 +18,7 @@ import '../pages/copy_topic_detail_page.dart';
 import '../pages/copy_topic_list_page.dart';
 import '../pages/disclaimer_page.dart' show DisclaimerPage;
 import '../pages/download_center_page.dart';
+import '../pages/favorite_images_page.dart';
 import '../pages/general_page.dart';
 import '../pages/home_page.dart';
 import '../pages/license_page.dart';
@@ -86,6 +87,7 @@ final class AppRoutes {
   static const offlineTransfer = 'offline_transfer';
   static const browseHistory = 'browse_history';
   static const bookmarks = 'bookmarks';
+  static const favoriteImages = 'favorite_images';
   static const noticeCenter = 'notice_center';
   static const about = 'about';
   static const disclaimer = 'disclaimer';
@@ -523,6 +525,11 @@ GoRouter createAppRouter() {
         path: '/bookmarks',
         name: AppRoutes.bookmarks,
         builder: (_, _) => const BookmarksPage(),
+      ),
+      GoRoute(
+        path: '/favorite-images',
+        name: AppRoutes.favoriteImages,
+        builder: (_, _) => const FavoriteImagesPage(),
       ),
       GoRoute(
         path: '/stats',

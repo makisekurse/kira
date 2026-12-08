@@ -13,6 +13,9 @@ class _ReaderTopBar extends StatelessWidget {
   final bool quickPairingActive;
   final VoidCallback? onToggleQuickPairing;
   final VoidCallback? onOpenImageViewer;
+  final bool isImageFavorited;
+  final bool isFavoritingImage;
+  final VoidCallback? onToggleFavoriteImage;
 
   const _ReaderTopBar({
     required this.showToolbar,
@@ -26,6 +29,9 @@ class _ReaderTopBar extends StatelessWidget {
     this.quickPairingActive = false,
     this.onToggleQuickPairing,
     this.onOpenImageViewer,
+    this.isImageFavorited = false,
+    this.isFavoritingImage = false,
+    this.onToggleFavoriteImage,
   });
 
   @override
@@ -72,6 +78,37 @@ class _ReaderTopBar extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (onToggleFavoriteImage != null)
+                      IconButton(
+                        key: const ValueKey('reader-favorite-image-btn'),
+                        icon: isFavoritingImage
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: ReaderChrome.onSurface,
+                                ),
+                              )
+                            : Icon(
+                                isImageFavorited
+                                    ? Icons.favorite
+                                    : Icons.favorite_border,
+                                color: isImageFavorited
+                                    ? const Color(0xFFFF6B8B)
+                                    : ReaderChrome.onSurface,
+                              ),
+                        tooltip: isImageFavorited
+                            ? AppLocalizations.of(
+                                context,
+                              )!.readerFavoriteImageRemove
+                            : AppLocalizations.of(
+                                context,
+                              )!.readerFavoriteImageAdd,
+                        onPressed: isFavoritingImage
+                            ? null
+                            : onToggleFavoriteImage,
+                      ),
                     if (onOpenImageViewer != null)
                       IconButton(
                         key: const ValueKey('reader-open-image-viewer-btn'),

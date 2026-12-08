@@ -16,6 +16,7 @@ import '../utils/reading_history.dart';
 import '../utils/screen_layout.dart';
 import '../utils/time_format.dart';
 import '../widgets/cover_image.dart';
+import 'favorite_images/favorite_bookmark_import_sheet.dart';
 import 'novel_bookmarks_page.dart';
 
 /// 本地书签按漫画/轻小说分开管理，清空只影响当前类型。
@@ -73,21 +74,35 @@ class _BookmarksPageState extends State<BookmarksPage>
     final l10n = AppLocalizations.of(context)!;
     // 通用页「轻小说」开关关闭时隐藏 tab 组件，只展示漫画书签。
     final showNovel = UserManager().showNovel;
-    final canClear = _tabIndex == 0 || !showNovel
-        ? _comicKey.currentState?.hasBookmarks == true
+    final isComicTab = _tabIndex == 0 || !showNovel;
+    final hasComicBookmarks = _comicKey.currentState?.hasBookmarks == true;
+    final canClear = isComicTab
+        ? hasComicBookmarks
         : _novelKey.currentState?.hasBookmarks == true;
     final hp = ScreenLayout.horizontalPadding(MediaQuery.sizeOf(context).width);
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.bookmarksTitle),
         actions: [
+          if (isComicTab && hasComicBookmarks)
+            IconButton(
+              key: const ValueKey('bookmarks_import_to_favorites'),
+              icon: const Icon(Icons.photo_library_outlined),
+              tooltip: l10n.favoriteImagesImportBookmarksTooltip,
+              onPressed: () => unawaited(
+                showImportBookmarksToFavoritesSheet(
+                  context,
+                  showOpenGalleryAction: true,
+                ),
+              ),
+            ),
           if (canClear)
             IconButton(
               key: const ValueKey('bookmarks_clear_current_type'),
               icon: const Icon(Icons.delete_outline),
               tooltip: l10n.bookmarksClearTitle,
               onPressed: () {
-                if (_tabIndex == 0 || !showNovel) {
+                if (isComicTab) {
                   unawaited(_comicKey.currentState?._clearAll());
                 } else {
                   unawaited(_novelKey.currentState?.clearAll());

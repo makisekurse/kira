@@ -4756,6 +4756,385 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerContentsOfflineHint => '当前离线，仅显示已下载章节';
+
+  @override
+  String get favoriteImagesTitle => '图片收藏';
+
+  @override
+  String favoriteImagesSubtitleCount(int count, String size) {
+    return '$count 张 · $size';
+  }
+
+  @override
+  String get favoriteImagesEmptyTitle => '还没有收藏的图片';
+
+  @override
+  String get favoriteImagesEmptySubtitle =>
+      '看漫画或轻小说插图时，点击顶栏或大图查看器中的爱心即可永久保存到这里';
+
+  @override
+  String get favoriteImagesSearchHint => '搜索作品、章节或备注';
+
+  @override
+  String get favoriteImagesSearchEmpty => '没有找到匹配的图片';
+
+  @override
+  String get favoriteImagesFilterAll => '全部';
+
+  @override
+  String get favoriteImagesFilterByWork => '按作品';
+
+  @override
+  String get favoriteImagesSourceAll => '全部来源';
+
+  @override
+  String get favoriteImagesSourceComic => '漫画';
+
+  @override
+  String get favoriteImagesSourceNovel => '轻小说';
+
+  @override
+  String get favoriteImagesViewMasonry => '切换为瀑布流';
+
+  @override
+  String get favoriteImagesViewGrid => '切换为网格';
+
+  @override
+  String get favoriteImagesSortTooltip => '排序方式';
+
+  @override
+  String get favoriteImagesSortNewest => '最新收藏优先';
+
+  @override
+  String get favoriteImagesSortOldest => '最早收藏优先';
+
+  @override
+  String get favoriteImagesSortWork => '按作品名称';
+
+  @override
+  String get favoriteImagesMultiSelect => '批量管理';
+
+  @override
+  String favoriteImagesSelectedCount(int count) {
+    return '已选 $count 张';
+  }
+
+  @override
+  String get favoriteImagesSelectAll => '全选';
+
+  @override
+  String get favoriteImagesDeselectAll => '取消全选';
+
+  @override
+  String get favoriteImagesNewAlbum => '新建画册';
+
+  @override
+  String get favoriteImagesRenameAlbum => '重命名画册';
+
+  @override
+  String get favoriteImagesDeleteAlbum => '删除画册';
+
+  @override
+  String get favoriteImagesAlbumNameHint => '输入画册名称（如神分镜、壁纸）';
+
+  @override
+  String get favoriteImagesAlbumNameEmpty => '画册名称不能为空';
+
+  @override
+  String get favoriteImagesAlbumDuplicate => '已存在同名画册';
+
+  @override
+  String favoriteImagesAlbumCreated(String name) {
+    return '已创建画册「$name」';
+  }
+
+  @override
+  String get favoriteImagesAlbumRenamed => '画册已重命名';
+
+  @override
+  String get favoriteImagesAlbumDeleted => '画册已删除';
+
+  @override
+  String favoriteImagesDeleteAlbumConfirm(String name) {
+    return '确定删除画册「$name」吗？只会解除画册分类，不会删除里面的图片。';
+  }
+
+  @override
+  String get favoriteImagesManageAlbums => '加入画册';
+
+  @override
+  String get favoriteImagesAlbumsUpdated => '已更新所属画册';
+
+  @override
+  String favoriteImagesAlbumsAddedCount(int count) {
+    return '已将 $count 张图片加入所选画册';
+  }
+
+  @override
+  String get favoriteImagesNoAlbumsHint => '还没有自定义画册，点击下方新建一个吧';
+
+  @override
+  String get favoriteImagesAlbumEmpty => '这个画册还没有图片';
+
+  @override
+  String favoriteImagesWorkCount(int count) {
+    return '$count 张';
+  }
+
+  @override
+  String get favoriteImagesBackToAllWorks => '全部作品';
+
+  @override
+  String get favoriteImagesEditNote => '编辑备注';
+
+  @override
+  String get favoriteImagesNoteHint => '写下你喜欢这张画面的理由或灵感…';
+
+  @override
+  String get favoriteImagesNoteSaved => '备注已保存';
+
+  @override
+  String get favoriteImagesNoteCleared => '备注已清空';
+
+  @override
+  String get favoriteImagesJumpToReader => '跳回原话';
+
+  @override
+  String get favoriteImagesJumpToNovel => '跳回原卷';
+
+  @override
+  String get favoriteImagesExportGallery => '导出相册';
+
+  @override
+  String favoriteImagesExportBatchDone(int success) {
+    return '已导出 $success 张到相册';
+  }
+
+  @override
+  String favoriteImagesExportBatchPartial(int success, int failed) {
+    return '已导出 $success 张，失败 $failed 张';
+  }
+
+  @override
+  String get favoriteImagesShare => '分享';
+
+  @override
+  String get favoriteImagesInfoTitle => '图片详情';
+
+  @override
+  String get favoriteImagesInfoWork => '来源作品';
+
+  @override
+  String get favoriteImagesInfoChapter => '章节 / 分卷';
+
+  @override
+  String get favoriteImagesInfoPage => '页码';
+
+  @override
+  String get favoriteImagesInfoResolution => '分辨率';
+
+  @override
+  String get favoriteImagesInfoFileSize => '文件大小';
+
+  @override
+  String get favoriteImagesInfoQuality => '画质版本';
+
+  @override
+  String get favoriteImagesInfoQualityOriginal => '原图';
+
+  @override
+  String favoriteImagesInfoQualityEnhanced(String label) {
+    return '超分高清（$label）';
+  }
+
+  @override
+  String get favoriteImagesInfoQualityEnhancedPlain => '超分高清';
+
+  @override
+  String get favoriteImagesInfoSavedAt => '收藏时间';
+
+  @override
+  String get favoriteImagesInfoAlbums => '所属画册';
+
+  @override
+  String get favoriteImagesInfoNoAlbums => '未归类';
+
+  @override
+  String get favoriteImagesSpreadBadge => '跨页';
+
+  @override
+  String favoriteImagesSpreadPageLabel(int start, int end) {
+    return '第 $start–$end 页 · 跨页拼图';
+  }
+
+  @override
+  String favoriteImagesPageLabel(int page) {
+    return '第 $page 页';
+  }
+
+  @override
+  String favoriteImagesIllustrationLabel(int page) {
+    return '插图 $page';
+  }
+
+  @override
+  String get favoriteImagesDeleteTitle => '删除收藏图片';
+
+  @override
+  String get favoriteImagesDeleteSingleConfirm =>
+      '确定删除这张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。';
+
+  @override
+  String favoriteImagesDeleteBatchConfirm(int count) {
+    return '确定删除选中的 $count 张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。';
+  }
+
+  @override
+  String favoriteImagesDeletedToast(int count) {
+    return '已删除 $count 张收藏图片';
+  }
+
+  @override
+  String get favoriteImagesFileMissing => '图片文件已丢失';
+
+  @override
+  String get readerFavoriteImageAdd => '收藏当前页图片';
+
+  @override
+  String get readerFavoriteImageRemove => '取消收藏当前页图片';
+
+  @override
+  String get readerFavoriteImageAdded => '已加入图片收藏';
+
+  @override
+  String get readerFavoriteImageAddedEnhanced => '已加入图片收藏（超分高清）';
+
+  @override
+  String get readerFavoriteImageAddedSpread => '已拼接跨页宽图并加入收藏';
+
+  @override
+  String get readerFavoriteImageAddedSpreadEnhanced => '已拼接超分跨页宽图并加入收藏';
+
+  @override
+  String get readerFavoriteImageRemoved => '已取消图片收藏';
+
+  @override
+  String readerFavoriteImageFailed(String reason) {
+    return '收藏图片失败：$reason';
+  }
+
+  @override
+  String get readerFavoritePickSpreadTitle => '选择要收藏的画面';
+
+  @override
+  String get readerFavoriteSpreadStitch => '拼接成单张跨页宽图并收藏';
+
+  @override
+  String get readerFavoriteSpreadStitchSubtitle => '按当前阅读顺序无缝合成整幅宽图（优先超分画质）';
+
+  @override
+  String get readerFavoriteSpreadStitchedAlready => '已收藏跨页拼图 · 点击取消收藏';
+
+  @override
+  String get readerFavoriteSpreadPageCollected => '已收藏 · 点击取消收藏';
+
+  @override
+  String readerFavoriteSpreadLeftPage(int page) {
+    return '仅收藏左页（第 $page 页）';
+  }
+
+  @override
+  String readerFavoriteSpreadRightPage(int page) {
+    return '仅收藏右页（第 $page 页）';
+  }
+
+  @override
+  String get favoriteImagesSaveButton => '保存';
+
+  @override
+  String get favoriteImagesClearButton => '清空';
+
+  @override
+  String get favoriteImagesImportBookmarksTitle => '从漫画书签导入';
+
+  @override
+  String get favoriteImagesImportBookmarksTooltip => '将漫画书签导入图片收藏';
+
+  @override
+  String favoriteImagesImportBookmarksAction(int count) {
+    return '从漫画书签导入（$count 个）';
+  }
+
+  @override
+  String favoriteImagesImportBookmarksSummary(int total, int pending) {
+    return '共发现 $total 个漫画书签，其中 $pending 个尚未收藏（已收藏的将自动跳过）。';
+  }
+
+  @override
+  String favoriteImagesImportBookmarksAllDone(int total) {
+    return '全部 $total 个漫画书签都已在图片收藏中，无需重复导入。';
+  }
+
+  @override
+  String get favoriteImagesImportBookmarksEmpty => '当前没有可导入的漫画书签';
+
+  @override
+  String get favoriteImagesImportRunSrTitle => '为未超分的书签自动超分';
+
+  @override
+  String favoriteImagesImportRunSrSubtitle(String profile) {
+    return '已命中超分缓存的书签默认直接导入高清版；开启后将对其余页面使用当前超分设置（$profile）现算，耗时会相应增加';
+  }
+
+  @override
+  String get favoriteImagesImportSrCachedHint => '提示：已存在超分缓存的书签将自动优先导入高清版本。';
+
+  @override
+  String get favoriteImagesImportRemoveOriginalsTitle => '导入成功后移除原书签';
+
+  @override
+  String get favoriteImagesImportRemoveOriginalsSubtitle =>
+      '开启后，每张图片成功落盘收藏时会自动删除对应的旧漫画书签';
+
+  @override
+  String get favoriteImagesImportTargetAlbumLabel => '导入后归入画册（可选）';
+
+  @override
+  String get favoriteImagesImportNoAlbum => '不指定画册';
+
+  @override
+  String favoriteImagesImportStart(int count) {
+    return '开始导入（$count）';
+  }
+
+  @override
+  String get favoriteImagesImportCancel => '停止导入';
+
+  @override
+  String favoriteImagesImportProgress(int current, int total) {
+    return '正在导入 $current / $total';
+  }
+
+  @override
+  String favoriteImagesImportResultDone(
+    int imported,
+    int enhanced,
+    int failed,
+  ) {
+    return '导入完成：成功 $imported 张（超分高清 $enhanced 张），失败 $failed 张';
+  }
+
+  @override
+  String favoriteImagesImportResultCancelled(
+    int imported,
+    int enhanced,
+    int failed,
+  ) {
+    return '已停止导入：已成功导入 $imported 张（超分高清 $enhanced 张），失败 $failed 张；剩余书签可随时继续导入';
+  }
+
+  @override
+  String get favoriteImagesImportOpenGallery => '去图片收藏查看';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9510,4 +9889,383 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerContentsOfflineHint => '目前離線，僅顯示已下載章節';
+
+  @override
+  String get favoriteImagesTitle => '圖片收藏';
+
+  @override
+  String favoriteImagesSubtitleCount(int count, String size) {
+    return '$count 張 · $size';
+  }
+
+  @override
+  String get favoriteImagesEmptyTitle => '還沒有收藏的圖片';
+
+  @override
+  String get favoriteImagesEmptySubtitle =>
+      '看漫畫或輕小說插圖時，點擊頂欄或大圖檢視器中的愛心即可永久儲存到這裡';
+
+  @override
+  String get favoriteImagesSearchHint => '搜尋作品、章節或備註';
+
+  @override
+  String get favoriteImagesSearchEmpty => '沒有找到符合的圖片';
+
+  @override
+  String get favoriteImagesFilterAll => '全部';
+
+  @override
+  String get favoriteImagesFilterByWork => '按作品';
+
+  @override
+  String get favoriteImagesSourceAll => '全部來源';
+
+  @override
+  String get favoriteImagesSourceComic => '漫畫';
+
+  @override
+  String get favoriteImagesSourceNovel => '輕小說';
+
+  @override
+  String get favoriteImagesViewMasonry => '切換為瀑布流';
+
+  @override
+  String get favoriteImagesViewGrid => '切換為網格';
+
+  @override
+  String get favoriteImagesSortTooltip => '排序方式';
+
+  @override
+  String get favoriteImagesSortNewest => '最新收藏優先';
+
+  @override
+  String get favoriteImagesSortOldest => '最早收藏優先';
+
+  @override
+  String get favoriteImagesSortWork => '按作品名稱';
+
+  @override
+  String get favoriteImagesMultiSelect => '批次管理';
+
+  @override
+  String favoriteImagesSelectedCount(int count) {
+    return '已選 $count 張';
+  }
+
+  @override
+  String get favoriteImagesSelectAll => '全選';
+
+  @override
+  String get favoriteImagesDeselectAll => '取消全選';
+
+  @override
+  String get favoriteImagesNewAlbum => '新增畫冊';
+
+  @override
+  String get favoriteImagesRenameAlbum => '重新命名畫冊';
+
+  @override
+  String get favoriteImagesDeleteAlbum => '刪除畫冊';
+
+  @override
+  String get favoriteImagesAlbumNameHint => '輸入畫冊名稱（如神分鏡、桌布）';
+
+  @override
+  String get favoriteImagesAlbumNameEmpty => '畫冊名稱不能為空';
+
+  @override
+  String get favoriteImagesAlbumDuplicate => '已存在同名畫冊';
+
+  @override
+  String favoriteImagesAlbumCreated(String name) {
+    return '已建立畫冊「$name」';
+  }
+
+  @override
+  String get favoriteImagesAlbumRenamed => '畫冊已重新命名';
+
+  @override
+  String get favoriteImagesAlbumDeleted => '畫冊已刪除';
+
+  @override
+  String favoriteImagesDeleteAlbumConfirm(String name) {
+    return '確定刪除畫冊「$name」嗎？只會解除畫冊分類，不會刪除裡面的圖片。';
+  }
+
+  @override
+  String get favoriteImagesManageAlbums => '加入畫冊';
+
+  @override
+  String get favoriteImagesAlbumsUpdated => '已更新所屬畫冊';
+
+  @override
+  String favoriteImagesAlbumsAddedCount(int count) {
+    return '已將 $count 張圖片加入所選畫冊';
+  }
+
+  @override
+  String get favoriteImagesNoAlbumsHint => '還沒有自訂畫冊，點擊下方新增一個吧';
+
+  @override
+  String get favoriteImagesAlbumEmpty => '這個畫冊還沒有圖片';
+
+  @override
+  String favoriteImagesWorkCount(int count) {
+    return '$count 張';
+  }
+
+  @override
+  String get favoriteImagesBackToAllWorks => '全部作品';
+
+  @override
+  String get favoriteImagesEditNote => '編輯備註';
+
+  @override
+  String get favoriteImagesNoteHint => '寫下你喜歡這張畫面的理由或靈感…';
+
+  @override
+  String get favoriteImagesNoteSaved => '備註已儲存';
+
+  @override
+  String get favoriteImagesNoteCleared => '備註已清空';
+
+  @override
+  String get favoriteImagesJumpToReader => '跳回原話';
+
+  @override
+  String get favoriteImagesJumpToNovel => '跳回原卷';
+
+  @override
+  String get favoriteImagesExportGallery => '匯出相簿';
+
+  @override
+  String favoriteImagesExportBatchDone(int success) {
+    return '已匯出 $success 張到相簿';
+  }
+
+  @override
+  String favoriteImagesExportBatchPartial(int success, int failed) {
+    return '已匯出 $success 張，失敗 $failed 張';
+  }
+
+  @override
+  String get favoriteImagesShare => '分享';
+
+  @override
+  String get favoriteImagesInfoTitle => '圖片詳情';
+
+  @override
+  String get favoriteImagesInfoWork => '來源作品';
+
+  @override
+  String get favoriteImagesInfoChapter => '章節 / 分卷';
+
+  @override
+  String get favoriteImagesInfoPage => '頁碼';
+
+  @override
+  String get favoriteImagesInfoResolution => '解析度';
+
+  @override
+  String get favoriteImagesInfoFileSize => '檔案大小';
+
+  @override
+  String get favoriteImagesInfoQuality => '畫質版本';
+
+  @override
+  String get favoriteImagesInfoQualityOriginal => '原圖';
+
+  @override
+  String favoriteImagesInfoQualityEnhanced(String label) {
+    return '超分高畫質（$label）';
+  }
+
+  @override
+  String get favoriteImagesInfoQualityEnhancedPlain => '超分高畫質';
+
+  @override
+  String get favoriteImagesInfoSavedAt => '收藏時間';
+
+  @override
+  String get favoriteImagesInfoAlbums => '所屬畫冊';
+
+  @override
+  String get favoriteImagesInfoNoAlbums => '未歸類';
+
+  @override
+  String get favoriteImagesSpreadBadge => '跨頁';
+
+  @override
+  String favoriteImagesSpreadPageLabel(int start, int end) {
+    return '第 $start–$end 頁 · 跨頁拼圖';
+  }
+
+  @override
+  String favoriteImagesPageLabel(int page) {
+    return '第 $page 頁';
+  }
+
+  @override
+  String favoriteImagesIllustrationLabel(int page) {
+    return '插圖 $page';
+  }
+
+  @override
+  String get favoriteImagesDeleteTitle => '刪除收藏圖片';
+
+  @override
+  String get favoriteImagesDeleteSingleConfirm =>
+      '確定刪除這張收藏圖片嗎？僅移除軟體內收藏，不會影響已下載漫畫或系統相簿。';
+
+  @override
+  String favoriteImagesDeleteBatchConfirm(int count) {
+    return '確定刪除選中的 $count 張收藏圖片嗎？僅移除軟體內收藏，不會影響已下載漫畫或系統相簿。';
+  }
+
+  @override
+  String favoriteImagesDeletedToast(int count) {
+    return '已刪除 $count 張收藏圖片';
+  }
+
+  @override
+  String get favoriteImagesFileMissing => '圖片檔案已遺失';
+
+  @override
+  String get readerFavoriteImageAdd => '收藏目前頁圖片';
+
+  @override
+  String get readerFavoriteImageRemove => '取消收藏目前頁圖片';
+
+  @override
+  String get readerFavoriteImageAdded => '已加入圖片收藏';
+
+  @override
+  String get readerFavoriteImageAddedEnhanced => '已加入圖片收藏（超分高畫質）';
+
+  @override
+  String get readerFavoriteImageAddedSpread => '已拼接跨頁寬圖並加入收藏';
+
+  @override
+  String get readerFavoriteImageAddedSpreadEnhanced => '已拼接超分跨頁寬圖並加入收藏';
+
+  @override
+  String get readerFavoriteImageRemoved => '已取消圖片收藏';
+
+  @override
+  String readerFavoriteImageFailed(String reason) {
+    return '收藏圖片失敗：$reason';
+  }
+
+  @override
+  String get readerFavoritePickSpreadTitle => '選擇要收藏的畫面';
+
+  @override
+  String get readerFavoriteSpreadStitch => '拼接成單張跨頁寬圖並收藏';
+
+  @override
+  String get readerFavoriteSpreadStitchSubtitle => '按目前閱讀順序無縫合成整幅寬圖（優先超分畫質）';
+
+  @override
+  String get readerFavoriteSpreadStitchedAlready => '已收藏跨頁拼圖 · 點擊取消收藏';
+
+  @override
+  String get readerFavoriteSpreadPageCollected => '已收藏 · 點擊取消收藏';
+
+  @override
+  String readerFavoriteSpreadLeftPage(int page) {
+    return '僅收藏左頁（第 $page 頁）';
+  }
+
+  @override
+  String readerFavoriteSpreadRightPage(int page) {
+    return '僅收藏右頁（第 $page 頁）';
+  }
+
+  @override
+  String get favoriteImagesSaveButton => '儲存';
+
+  @override
+  String get favoriteImagesClearButton => '清空';
+
+  @override
+  String get favoriteImagesImportBookmarksTitle => '從漫畫書籤匯入';
+
+  @override
+  String get favoriteImagesImportBookmarksTooltip => '將漫畫書籤匯入圖片收藏';
+
+  @override
+  String favoriteImagesImportBookmarksAction(int count) {
+    return '從漫畫書籤匯入（$count 個）';
+  }
+
+  @override
+  String favoriteImagesImportBookmarksSummary(int total, int pending) {
+    return '共發現 $total 個漫畫書籤，其中 $pending 個尚未收藏（已收藏的將自動跳過）。';
+  }
+
+  @override
+  String favoriteImagesImportBookmarksAllDone(int total) {
+    return '全部 $total 個漫畫書籤都已在圖片收藏中，無需重複匯入。';
+  }
+
+  @override
+  String get favoriteImagesImportBookmarksEmpty => '目前沒有可匯入的漫畫書籤';
+
+  @override
+  String get favoriteImagesImportRunSrTitle => '為未超分的書籤自動超分';
+
+  @override
+  String favoriteImagesImportRunSrSubtitle(String profile) {
+    return '已命中超分快取的書籤預設直接匯入高畫質版；開啟後將對其餘頁面使用目前超分設定（$profile）現算，耗時會相應增加';
+  }
+
+  @override
+  String get favoriteImagesImportSrCachedHint => '提示：已存在超分快取的書籤將自動優先匯入高畫質版本。';
+
+  @override
+  String get favoriteImagesImportRemoveOriginalsTitle => '匯入成功後移除原書籤';
+
+  @override
+  String get favoriteImagesImportRemoveOriginalsSubtitle =>
+      '開啟後，每張圖片成功儲存收藏時會自動刪除對應的舊漫畫書籤';
+
+  @override
+  String get favoriteImagesImportTargetAlbumLabel => '匯入後歸入畫冊（可選）';
+
+  @override
+  String get favoriteImagesImportNoAlbum => '不指定畫冊';
+
+  @override
+  String favoriteImagesImportStart(int count) {
+    return '開始匯入（$count）';
+  }
+
+  @override
+  String get favoriteImagesImportCancel => '停止匯入';
+
+  @override
+  String favoriteImagesImportProgress(int current, int total) {
+    return '正在匯入 $current / $total';
+  }
+
+  @override
+  String favoriteImagesImportResultDone(
+    int imported,
+    int enhanced,
+    int failed,
+  ) {
+    return '匯入完成：成功 $imported 張（超分高畫質 $enhanced 張），失敗 $failed 張';
+  }
+
+  @override
+  String favoriteImagesImportResultCancelled(
+    int imported,
+    int enhanced,
+    int failed,
+  ) {
+    return '已停止匯入：已成功匯入 $imported 張（超分高畫質 $enhanced 張），失敗 $failed 張；剩餘書籤可隨時繼續匯入';
+  }
+
+  @override
+  String get favoriteImagesImportOpenGallery => '前往圖片收藏檢視';
 }

@@ -17,6 +17,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/app_logger.dart';
 import '../utils/app_update.dart';
+import '../utils/favorite_image_store.dart';
 import '../utils/novel_illustration_cache.dart';
 import '../utils/novel_reading_store.dart';
 import '../utils/reading_history.dart';
@@ -41,6 +42,7 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final _user = UserManager();
+  final _favoriteImages = FavoriteImageStore();
 
   /// 最近一次阅读记录,供「继续阅读」入口展示。null 表示无本地阅读记录。
   ({String pathWord, ReadingRecord record, String comicName})? _continueRecord;
@@ -55,6 +57,7 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _user.addListener(_onUserChanged);
+    _favoriteImages.addListener(_onFavoriteImagesChanged);
     // 页面常驻于底部导航分支，initState 只在首次进入时跑一次；
     // 阅读别处产生的新记录后回到本页，需要靠变更通知刷新「继续阅读」。
     ReadingHistory.changes.addListener(_onReadingHistoryChanged);
@@ -63,14 +66,20 @@ class _ProfilePageState extends State<ProfilePage> {
     unawaited(_loadContinueRecord());
     unawaited(_loadContinueNovel());
     unawaited(_loadCacheSizeSummary());
+    unawaited(_favoriteImages.ensureLoaded());
   }
 
   @override
   void dispose() {
     NovelReadingStore.changes.removeListener(_onReadingHistoryChanged);
     ReadingHistory.changes.removeListener(_onReadingHistoryChanged);
+    _favoriteImages.removeListener(_onFavoriteImagesChanged);
     _user.removeListener(_onUserChanged);
     super.dispose();
+  }
+
+  void _onFavoriteImagesChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onReadingHistoryChanged() {

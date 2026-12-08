@@ -9,13 +9,16 @@ import 'package:material3_expressive_loading_indicator/material3_expressive_load
 
 import '../../api/novel/novel_api.dart' show novelErrorMessage;
 import '../../l10n/app_localizations.dart';
+import '../../models/favorite_image.dart';
 import '../../models/novel.dart';
 import '../../models/user_manager.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/reader_chrome.dart';
 import '../../utils/adaptive_motion.dart';
 import '../../utils/app_logger.dart';
+import '../../utils/favorite_image_store.dart';
 import '../../utils/reader_system_ui.dart';
+import '../../utils/toast.dart';
 import '../../widgets/app_sheet.dart';
 import '../../widgets/error_retry_view.dart';
 import '../../widgets/pinch_zoomable.dart';
@@ -35,6 +38,10 @@ class NovelReaderIllustrations extends StatefulWidget {
     required this.volumeName,
     required this.illustrations,
     required this.loadBytes,
+    this.pathWord = '',
+    this.novelName = '',
+    this.novelCover = '',
+    this.volumeId = '',
     this.onClosed,
   }) : assert(illustrations.isNotEmpty);
 
@@ -43,6 +50,11 @@ class NovelReaderIllustrations extends StatefulWidget {
 
   /// The novel API's credential-free content client, not the manga image client.
   final Future<List<int>> Function(String url) loadBytes;
+
+  final String pathWord;
+  final String novelName;
+  final String novelCover;
+  final String volumeId;
 
   /// Restores the host reader's existing toolbar/system-bar state on exit.
   /// A contents sheet can omit it to return to its normal visible system bars.
@@ -67,11 +79,13 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
   static const _preloadRadius = 2;
 
   final _user = UserManager();
+  final _favoriteImages = FavoriteImageStore();
   final _systemUi = ReaderSystemUi();
   bool _toolbarVisible = true;
   bool _closed = false;
   bool _userScrolling = false;
   bool _paged = false;
+  bool _favoritingImage = false;
   int _direction = 2;
   bool get _vertical => _direction == 2;
   bool _pageZoomed = false;
@@ -109,13 +123,20 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
   void initState() {
     super.initState();
     _user.reader.addListener(_onSettingsChanged);
+    _favoriteImages.addListener(_onFavoriteImagesChanged);
+    unawaited(_favoriteImages.ensureLoaded());
     _systemUi.setToolbarVisible(_toolbarVisible);
     _preloadAround(0);
+  }
+
+  void _onFavoriteImagesChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _restoreHostUi();
+    _favoriteImages.removeListener(_onFavoriteImagesChanged);
     _user.reader.removeListener(_onSettingsChanged);
     _scrollZoomController.dispose();
     _scrollController.dispose();
@@ -456,6 +477,71 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
     }
   }
 
+  FavoriteImageContext? _favoriteContextFor(int index) {
+    if (index < 0 || index >= widget.illustrations.length) return null;
+    if (widget.pathWord.trim().isEmpty || widget.volumeId.trim().isEmpty) {
+      return null;
+    }
+    final entry = widget.illustrations[index];
+    return FavoriteImageContext(
+      sourceKind: FavoriteImageSourceKind.novel,
+      workPathWord: widget.pathWord,
+      workName: widget.novelName.trim().isNotEmpty
+          ? widget.novelName.trim()
+          : widget.pathWord,
+      workCover: widget.novelCover,
+      chapterOrVolumeId: widget.volumeId,
+      chapterOrVolumeName: widget.volumeName,
+      pageNumber: index + 1,
+      sourceIdentity: entry.content ?? '${index + 1}',
+    );
+  }
+
+  int _activeIllustrationIndex() =>
+      _paged ? _currentIndex : _visibleIllustration();
+
+  Future<void> _toggleFavoriteCurrentIllustration() async {
+    if (_favoritingImage) return;
+    final index = _activeIllustrationIndex();
+    final ctx = _favoriteContextFor(index);
+    if (ctx == null) return;
+    setState(() => _favoritingImage = true);
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      await _favoriteImages.ensureLoaded();
+      if (_favoriteImages.isCollected(ctx.sourceKey)) {
+        await _favoriteImages.removeBySourceKey(ctx.sourceKey);
+        if (mounted) showToast(context, l10n.readerFavoriteImageRemoved);
+        return;
+      }
+      final result = await _imageFor(widget.illustrations[index].content ?? '');
+      final bytes = result.bytes;
+      if (bytes == null) {
+        throw result.error ?? StateError(l10n.novelReaderImageFailed);
+      }
+      if (!mounted) return;
+      await _favoriteImages.addImage(bytes: bytes, context: ctx);
+      if (mounted) showToast(context, l10n.readerFavoriteImageAdded);
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'novel_reader.illustration.favorite',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          l10n.readerFavoriteImageFailed(novelErrorMessage(error)),
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _favoritingImage = false);
+    }
+  }
+
   Future<void> _openViewer(int index) async {
     final result = await _imageFor(widget.illustrations[index].content ?? '');
     final bytes = result.bytes;
@@ -466,6 +552,7 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
           imageBytes: bytes,
           pageNumber: index + 1,
           pageCount: widget.illustrations.length,
+          favoriteContext: _favoriteContextFor(index),
         ),
       ),
     );
@@ -652,6 +739,49 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
                                       ),
                                     ),
                                   ),
+                                  if (_favoriteContextFor(
+                                        _activeIllustrationIndex(),
+                                      ) !=
+                                      null)
+                                    Builder(
+                                      builder: (context) {
+                                        final ctx = _favoriteContextFor(
+                                          _activeIllustrationIndex(),
+                                        )!;
+                                        final collected = _favoriteImages
+                                            .isCollected(ctx.sourceKey);
+                                        return IconButton(
+                                          key: const ValueKey(
+                                            'novel-illustrations-favorite',
+                                          ),
+                                          tooltip: collected
+                                              ? l10n.readerFavoriteImageRemove
+                                              : l10n.readerFavoriteImageAdd,
+                                          color: collected
+                                              ? const Color(0xFFFF6B8B)
+                                              : ReaderChrome.onSurface,
+                                          onPressed: _favoritingImage
+                                              ? null
+                                              : _toggleFavoriteCurrentIllustration,
+                                          icon: _favoritingImage
+                                              ? const SizedBox(
+                                                  width: 18,
+                                                  height: 18,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                        color: ReaderChrome
+                                                            .onSurface,
+                                                      ),
+                                                )
+                                              : Icon(
+                                                  collected
+                                                      ? Icons.favorite
+                                                      : Icons.favorite_border,
+                                                ),
+                                        );
+                                      },
+                                    ),
                                   IconButton(
                                     key: const ValueKey(
                                       'novel-illustrations-settings',

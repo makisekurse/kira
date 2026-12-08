@@ -298,6 +298,10 @@ class _NovelReaderContentsSheetState extends State<NovelReaderContentsSheet> {
                                       builder: (_) => NovelReaderIllustrations(
                                         volumeName: detail!.volume.name,
                                         illustrations: illustrations,
+                                        pathWord: widget.pathWord,
+                                        novelName: detail.book.name,
+                                        novelCover: detail.book.cover,
+                                        volumeId: _selected,
                                         loadBytes: (url) =>
                                             _source.loadImageBytes(
                                               widget.pathWord,

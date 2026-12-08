@@ -15,6 +15,7 @@ import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chapter.dart';
 import '../models/chapter_comment.dart';
+import '../models/favorite_image.dart';
 import '../models/reader_settings.dart';
 import '../models/sr_profile.dart';
 import '../models/sr_queue_models.dart';
@@ -28,6 +29,8 @@ import '../utils/app_logger.dart';
 import '../utils/app_platform.dart';
 import '../utils/bookmark_store.dart';
 import '../utils/download_manager.dart';
+import '../utils/favorite_image_stitcher.dart';
+import '../utils/favorite_image_store.dart';
 import '../utils/fling_brake_tap_guard.dart';
 import '../utils/image_load_stats.dart';
 import '../utils/network_error.dart';
@@ -161,6 +164,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   final _downloads = DownloadManager();
   final _user = UserManager();
   final _bookmarks = BookmarkStore();
+  final _favoriteImages = FavoriteImageStore();
+  bool _favoritingImage = false;
   final _itemScrollController = ItemScrollController();
   final _itemPositionsListener = ItemPositionsListener.create();
   final _scrollOffsetController = ScrollOffsetController();
@@ -542,6 +547,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _lastScrollDirection = _user.readerScrollDirection;
     _bookmarks.addListener(_onBookmarksChanged);
     unawaited(_bookmarks.ensureLoaded());
+    _favoriteImages.addListener(_onFavoriteImagesChanged);
+    unawaited(_favoriteImages.ensureLoaded());
     // 书签入口不传 group：提前读取详情缓存的分组供历史记录回退。
     if (widget.group == null || widget.group!.trim().isEmpty) {
       unawaited(_loadCachedSelectedGroup());
@@ -558,6 +565,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _systemUi.setToolbarVisible(_showToolbar, force: true);
     _volumeChannel.setMethodCallHandler(_handleVolumeMethod);
     _updateVolumeIntercept();
+  }
+
+  void _onFavoriteImagesChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -630,6 +641,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _systemUi.restore();
     _volumeChannel.setMethodCallHandler(null);
     _bookmarks.removeListener(_onBookmarksChanged);
+    _favoriteImages.removeListener(_onFavoriteImagesChanged);
     _user.removeListener(_onUserSettingsChanged);
     _scrollZoomController.removeListener(_onScrollZoomControllerChanged);
     _itemPositionsListener.itemPositions.removeListener(
@@ -1172,6 +1184,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                       _detail!.contents.isNotEmpty &&
                       (!_isPageMode || _activeChapterEndUuid == null)
                   ? _openCurrentImageViewer
+                  : null,
+              isImageFavorited: _isCurrentPageImageFavorited,
+              isFavoritingImage: _favoritingImage,
+              onToggleFavoriteImage:
+                  _detail != null &&
+                      _detail!.contents.isNotEmpty &&
+                      (!_isPageMode || _activeChapterEndUuid == null)
+                  ? _toggleFavoriteCurrentPage
                   : null,
             ),
             if (_detail != null)

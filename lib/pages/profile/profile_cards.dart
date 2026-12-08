@@ -217,6 +217,24 @@ extension _ProfileCards on _ProfilePageState {
           onTap: () => context.pushNamed(AppRoutes.bookmarks),
         ),
         ListTile(
+          key: const ValueKey('profile-favorite-images-entry'),
+          leading: const _SettingIcon(icon: Icons.photo_library_outlined),
+          title: Text(l10n.favoriteImagesTitle),
+          subtitle: _favoriteImages.imageCount > 0
+              ? Text(
+                  l10n.favoriteImagesSubtitleCount(
+                    _favoriteImages.imageCount,
+                    _ProfilePageState._formatBytes(_favoriteImages.totalBytes),
+                  ),
+                  style: AppTypography.meta(
+                    tt,
+                  )?.copyWith(color: cs.onSurfaceVariant),
+                )
+              : null,
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.pushNamed(AppRoutes.favoriteImages),
+        ),
+        ListTile(
           key: const ValueKey('profile-cache-management-entry'),
           leading: const _SettingIcon(icon: Icons.cleaning_services_outlined),
           title: Text(l10n.cacheManagementTitle),

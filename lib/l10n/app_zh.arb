@@ -3045,7 +3045,247 @@
       }
     }
   },
-  "readerContentsOfflineHint": "当前离线，仅显示已下载章节"
+  "readerContentsOfflineHint": "当前离线，仅显示已下载章节",
+  "favoriteImagesTitle": "图片收藏",
+  "favoriteImagesSubtitleCount": "{count} 张 · {size}",
+  "@favoriteImagesSubtitleCount": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "size": {"type": "String"}
+    }
+  },
+  "favoriteImagesEmptyTitle": "还没有收藏的图片",
+  "favoriteImagesEmptySubtitle": "看漫画或轻小说插图时，点击顶栏或大图查看器中的爱心即可永久保存到这里",
+  "favoriteImagesSearchHint": "搜索作品、章节或备注",
+  "favoriteImagesSearchEmpty": "没有找到匹配的图片",
+  "favoriteImagesFilterAll": "全部",
+  "favoriteImagesFilterByWork": "按作品",
+  "favoriteImagesSourceAll": "全部来源",
+  "favoriteImagesSourceComic": "漫画",
+  "favoriteImagesSourceNovel": "轻小说",
+  "favoriteImagesViewMasonry": "切换为瀑布流",
+  "favoriteImagesViewGrid": "切换为网格",
+  "favoriteImagesSortTooltip": "排序方式",
+  "favoriteImagesSortNewest": "最新收藏优先",
+  "favoriteImagesSortOldest": "最早收藏优先",
+  "favoriteImagesSortWork": "按作品名称",
+  "favoriteImagesMultiSelect": "批量管理",
+  "favoriteImagesSelectedCount": "已选 {count} 张",
+  "@favoriteImagesSelectedCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesSelectAll": "全选",
+  "favoriteImagesDeselectAll": "取消全选",
+  "favoriteImagesNewAlbum": "新建画册",
+  "favoriteImagesRenameAlbum": "重命名画册",
+  "favoriteImagesDeleteAlbum": "删除画册",
+  "favoriteImagesAlbumNameHint": "输入画册名称（如神分镜、壁纸）",
+  "favoriteImagesAlbumNameEmpty": "画册名称不能为空",
+  "favoriteImagesAlbumDuplicate": "已存在同名画册",
+  "favoriteImagesAlbumCreated": "已创建画册「{name}」",
+  "@favoriteImagesAlbumCreated": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "favoriteImagesAlbumRenamed": "画册已重命名",
+  "favoriteImagesAlbumDeleted": "画册已删除",
+  "favoriteImagesDeleteAlbumConfirm": "确定删除画册「{name}」吗？只会解除画册分类，不会删除里面的图片。",
+  "@favoriteImagesDeleteAlbumConfirm": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "favoriteImagesManageAlbums": "加入画册",
+  "favoriteImagesAlbumsUpdated": "已更新所属画册",
+  "favoriteImagesAlbumsAddedCount": "已将 {count} 张图片加入所选画册",
+  "@favoriteImagesAlbumsAddedCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesNoAlbumsHint": "还没有自定义画册，点击下方新建一个吧",
+  "favoriteImagesAlbumEmpty": "这个画册还没有图片",
+  "favoriteImagesWorkCount": "{count} 张",
+  "@favoriteImagesWorkCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesBackToAllWorks": "全部作品",
+  "favoriteImagesEditNote": "编辑备注",
+  "favoriteImagesNoteHint": "写下你喜欢这张画面的理由或灵感…",
+  "favoriteImagesNoteSaved": "备注已保存",
+  "favoriteImagesNoteCleared": "备注已清空",
+  "favoriteImagesJumpToReader": "跳回原话",
+  "favoriteImagesJumpToNovel": "跳回原卷",
+  "favoriteImagesExportGallery": "导出相册",
+  "favoriteImagesExportBatchDone": "已导出 {success} 张到相册",
+  "@favoriteImagesExportBatchDone": {
+    "placeholders": {
+      "success": {"type": "int"}
+    }
+  },
+  "favoriteImagesExportBatchPartial": "已导出 {success} 张，失败 {failed} 张",
+  "@favoriteImagesExportBatchPartial": {
+    "placeholders": {
+      "success": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
+  "favoriteImagesShare": "分享",
+  "favoriteImagesInfoTitle": "图片详情",
+  "favoriteImagesInfoWork": "来源作品",
+  "favoriteImagesInfoChapter": "章节 / 分卷",
+  "favoriteImagesInfoPage": "页码",
+  "favoriteImagesInfoResolution": "分辨率",
+  "favoriteImagesInfoFileSize": "文件大小",
+  "favoriteImagesInfoQuality": "画质版本",
+  "favoriteImagesInfoQualityOriginal": "原图",
+  "favoriteImagesInfoQualityEnhanced": "超分高清（{label}）",
+  "@favoriteImagesInfoQualityEnhanced": {
+    "placeholders": {
+      "label": {"type": "String"}
+    }
+  },
+  "favoriteImagesInfoQualityEnhancedPlain": "超分高清",
+  "favoriteImagesInfoSavedAt": "收藏时间",
+  "favoriteImagesInfoAlbums": "所属画册",
+  "favoriteImagesInfoNoAlbums": "未归类",
+  "favoriteImagesSpreadBadge": "跨页",
+  "favoriteImagesSpreadPageLabel": "第 {start}–{end} 页 · 跨页拼图",
+  "@favoriteImagesSpreadPageLabel": {
+    "placeholders": {
+      "start": {"type": "int"},
+      "end": {"type": "int"}
+    }
+  },
+  "favoriteImagesPageLabel": "第 {page} 页",
+  "@favoriteImagesPageLabel": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "favoriteImagesIllustrationLabel": "插图 {page}",
+  "@favoriteImagesIllustrationLabel": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "favoriteImagesDeleteTitle": "删除收藏图片",
+  "favoriteImagesDeleteSingleConfirm": "确定删除这张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。",
+  "favoriteImagesDeleteBatchConfirm": "确定删除选中的 {count} 张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。",
+  "@favoriteImagesDeleteBatchConfirm": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesDeletedToast": "已删除 {count} 张收藏图片",
+  "@favoriteImagesDeletedToast": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesFileMissing": "图片文件已丢失",
+  "readerFavoriteImageAdd": "收藏当前页图片",
+  "readerFavoriteImageRemove": "取消收藏当前页图片",
+  "readerFavoriteImageAdded": "已加入图片收藏",
+  "readerFavoriteImageAddedEnhanced": "已加入图片收藏（超分高清）",
+  "readerFavoriteImageAddedSpread": "已拼接跨页宽图并加入收藏",
+  "readerFavoriteImageAddedSpreadEnhanced": "已拼接超分跨页宽图并加入收藏",
+  "readerFavoriteImageRemoved": "已取消图片收藏",
+  "readerFavoriteImageFailed": "收藏图片失败：{reason}",
+  "@readerFavoriteImageFailed": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
+  "readerFavoritePickSpreadTitle": "选择要收藏的画面",
+  "readerFavoriteSpreadStitch": "拼接成单张跨页宽图并收藏",
+  "readerFavoriteSpreadStitchSubtitle": "按当前阅读顺序无缝合成整幅宽图（优先超分画质）",
+  "readerFavoriteSpreadStitchedAlready": "已收藏跨页拼图 · 点击取消收藏",
+  "readerFavoriteSpreadPageCollected": "已收藏 · 点击取消收藏",
+  "readerFavoriteSpreadLeftPage": "仅收藏左页（第 {page} 页）",
+  "@readerFavoriteSpreadLeftPage": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "readerFavoriteSpreadRightPage": "仅收藏右页（第 {page} 页）",
+  "@readerFavoriteSpreadRightPage": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "favoriteImagesSaveButton": "保存",
+  "favoriteImagesClearButton": "清空",
+  "favoriteImagesImportBookmarksTitle": "从漫画书签导入",
+  "favoriteImagesImportBookmarksTooltip": "将漫画书签导入图片收藏",
+  "favoriteImagesImportBookmarksAction": "从漫画书签导入（{count} 个）",
+  "@favoriteImagesImportBookmarksAction": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportBookmarksSummary": "共发现 {total} 个漫画书签，其中 {pending} 个尚未收藏（已收藏的将自动跳过）。",
+  "@favoriteImagesImportBookmarksSummary": {
+    "placeholders": {
+      "total": {"type": "int"},
+      "pending": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportBookmarksAllDone": "全部 {total} 个漫画书签都已在图片收藏中，无需重复导入。",
+  "@favoriteImagesImportBookmarksAllDone": {
+    "placeholders": {
+      "total": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportBookmarksEmpty": "当前没有可导入的漫画书签",
+  "favoriteImagesImportRunSrTitle": "为未超分的书签自动超分",
+  "favoriteImagesImportRunSrSubtitle": "已命中超分缓存的书签默认直接导入高清版；开启后将对其余页面使用当前超分设置（{profile}）现算，耗时会相应增加",
+  "@favoriteImagesImportRunSrSubtitle": {
+    "placeholders": {
+      "profile": {"type": "String"}
+    }
+  },
+  "favoriteImagesImportSrCachedHint": "提示：已存在超分缓存的书签将自动优先导入高清版本。",
+  "favoriteImagesImportRemoveOriginalsTitle": "导入成功后移除原书签",
+  "favoriteImagesImportRemoveOriginalsSubtitle": "开启后，每张图片成功落盘收藏时会自动删除对应的旧漫画书签",
+  "favoriteImagesImportTargetAlbumLabel": "导入后归入画册（可选）",
+  "favoriteImagesImportNoAlbum": "不指定画册",
+  "favoriteImagesImportStart": "开始导入（{count}）",
+  "@favoriteImagesImportStart": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportCancel": "停止导入",
+  "favoriteImagesImportProgress": "正在导入 {current} / {total}",
+  "@favoriteImagesImportProgress": {
+    "placeholders": {
+      "current": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportResultDone": "导入完成：成功 {imported} 张（超分高清 {enhanced} 张），失败 {failed} 张",
+  "@favoriteImagesImportResultDone": {
+    "placeholders": {
+      "imported": {"type": "int"},
+      "enhanced": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportResultCancelled": "已停止导入：已成功导入 {imported} 张（超分高清 {enhanced} 张），失败 {failed} 张；剩余书签可随时继续导入",
+  "@favoriteImagesImportResultCancelled": {
+    "placeholders": {
+      "imported": {"type": "int"},
+      "enhanced": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportOpenGallery": "去图片收藏查看"
 }
 
 

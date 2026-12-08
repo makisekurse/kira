@@ -3014,7 +3014,247 @@
       }
     }
   },
-  "readerContentsOfflineHint": "目前離線，僅顯示已下載章節"
+  "readerContentsOfflineHint": "目前離線，僅顯示已下載章節",
+  "favoriteImagesTitle": "圖片收藏",
+  "favoriteImagesSubtitleCount": "{count} 張 · {size}",
+  "@favoriteImagesSubtitleCount": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "size": {"type": "String"}
+    }
+  },
+  "favoriteImagesEmptyTitle": "還沒有收藏的圖片",
+  "favoriteImagesEmptySubtitle": "看漫畫或輕小說插圖時，點擊頂欄或大圖檢視器中的愛心即可永久儲存到這裡",
+  "favoriteImagesSearchHint": "搜尋作品、章節或備註",
+  "favoriteImagesSearchEmpty": "沒有找到符合的圖片",
+  "favoriteImagesFilterAll": "全部",
+  "favoriteImagesFilterByWork": "按作品",
+  "favoriteImagesSourceAll": "全部來源",
+  "favoriteImagesSourceComic": "漫畫",
+  "favoriteImagesSourceNovel": "輕小說",
+  "favoriteImagesViewMasonry": "切換為瀑布流",
+  "favoriteImagesViewGrid": "切換為網格",
+  "favoriteImagesSortTooltip": "排序方式",
+  "favoriteImagesSortNewest": "最新收藏優先",
+  "favoriteImagesSortOldest": "最早收藏優先",
+  "favoriteImagesSortWork": "按作品名稱",
+  "favoriteImagesMultiSelect": "批次管理",
+  "favoriteImagesSelectedCount": "已選 {count} 張",
+  "@favoriteImagesSelectedCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesSelectAll": "全選",
+  "favoriteImagesDeselectAll": "取消全選",
+  "favoriteImagesNewAlbum": "新增畫冊",
+  "favoriteImagesRenameAlbum": "重新命名畫冊",
+  "favoriteImagesDeleteAlbum": "刪除畫冊",
+  "favoriteImagesAlbumNameHint": "輸入畫冊名稱（如神分鏡、桌布）",
+  "favoriteImagesAlbumNameEmpty": "畫冊名稱不能為空",
+  "favoriteImagesAlbumDuplicate": "已存在同名畫冊",
+  "favoriteImagesAlbumCreated": "已建立畫冊「{name}」",
+  "@favoriteImagesAlbumCreated": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "favoriteImagesAlbumRenamed": "畫冊已重新命名",
+  "favoriteImagesAlbumDeleted": "畫冊已刪除",
+  "favoriteImagesDeleteAlbumConfirm": "確定刪除畫冊「{name}」嗎？只會解除畫冊分類，不會刪除裡面的圖片。",
+  "@favoriteImagesDeleteAlbumConfirm": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "favoriteImagesManageAlbums": "加入畫冊",
+  "favoriteImagesAlbumsUpdated": "已更新所屬畫冊",
+  "favoriteImagesAlbumsAddedCount": "已將 {count} 張圖片加入所選畫冊",
+  "@favoriteImagesAlbumsAddedCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesNoAlbumsHint": "還沒有自訂畫冊，點擊下方新增一個吧",
+  "favoriteImagesAlbumEmpty": "這個畫冊還沒有圖片",
+  "favoriteImagesWorkCount": "{count} 張",
+  "@favoriteImagesWorkCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesBackToAllWorks": "全部作品",
+  "favoriteImagesEditNote": "編輯備註",
+  "favoriteImagesNoteHint": "寫下你喜歡這張畫面的理由或靈感…",
+  "favoriteImagesNoteSaved": "備註已儲存",
+  "favoriteImagesNoteCleared": "備註已清空",
+  "favoriteImagesJumpToReader": "跳回原話",
+  "favoriteImagesJumpToNovel": "跳回原卷",
+  "favoriteImagesExportGallery": "匯出相簿",
+  "favoriteImagesExportBatchDone": "已匯出 {success} 張到相簿",
+  "@favoriteImagesExportBatchDone": {
+    "placeholders": {
+      "success": {"type": "int"}
+    }
+  },
+  "favoriteImagesExportBatchPartial": "已匯出 {success} 張，失敗 {failed} 張",
+  "@favoriteImagesExportBatchPartial": {
+    "placeholders": {
+      "success": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
+  "favoriteImagesShare": "分享",
+  "favoriteImagesInfoTitle": "圖片詳情",
+  "favoriteImagesInfoWork": "來源作品",
+  "favoriteImagesInfoChapter": "章節 / 分卷",
+  "favoriteImagesInfoPage": "頁碼",
+  "favoriteImagesInfoResolution": "解析度",
+  "favoriteImagesInfoFileSize": "檔案大小",
+  "favoriteImagesInfoQuality": "畫質版本",
+  "favoriteImagesInfoQualityOriginal": "原圖",
+  "favoriteImagesInfoQualityEnhanced": "超分高畫質（{label}）",
+  "@favoriteImagesInfoQualityEnhanced": {
+    "placeholders": {
+      "label": {"type": "String"}
+    }
+  },
+  "favoriteImagesInfoQualityEnhancedPlain": "超分高畫質",
+  "favoriteImagesInfoSavedAt": "收藏時間",
+  "favoriteImagesInfoAlbums": "所屬畫冊",
+  "favoriteImagesInfoNoAlbums": "未歸類",
+  "favoriteImagesSpreadBadge": "跨頁",
+  "favoriteImagesSpreadPageLabel": "第 {start}–{end} 頁 · 跨頁拼圖",
+  "@favoriteImagesSpreadPageLabel": {
+    "placeholders": {
+      "start": {"type": "int"},
+      "end": {"type": "int"}
+    }
+  },
+  "favoriteImagesPageLabel": "第 {page} 頁",
+  "@favoriteImagesPageLabel": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "favoriteImagesIllustrationLabel": "插圖 {page}",
+  "@favoriteImagesIllustrationLabel": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "favoriteImagesDeleteTitle": "刪除收藏圖片",
+  "favoriteImagesDeleteSingleConfirm": "確定刪除這張收藏圖片嗎？僅移除軟體內收藏，不會影響已下載漫畫或系統相簿。",
+  "favoriteImagesDeleteBatchConfirm": "確定刪除選中的 {count} 張收藏圖片嗎？僅移除軟體內收藏，不會影響已下載漫畫或系統相簿。",
+  "@favoriteImagesDeleteBatchConfirm": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesDeletedToast": "已刪除 {count} 張收藏圖片",
+  "@favoriteImagesDeletedToast": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesFileMissing": "圖片檔案已遺失",
+  "readerFavoriteImageAdd": "收藏目前頁圖片",
+  "readerFavoriteImageRemove": "取消收藏目前頁圖片",
+  "readerFavoriteImageAdded": "已加入圖片收藏",
+  "readerFavoriteImageAddedEnhanced": "已加入圖片收藏（超分高畫質）",
+  "readerFavoriteImageAddedSpread": "已拼接跨頁寬圖並加入收藏",
+  "readerFavoriteImageAddedSpreadEnhanced": "已拼接超分跨頁寬圖並加入收藏",
+  "readerFavoriteImageRemoved": "已取消圖片收藏",
+  "readerFavoriteImageFailed": "收藏圖片失敗：{reason}",
+  "@readerFavoriteImageFailed": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
+  "readerFavoritePickSpreadTitle": "選擇要收藏的畫面",
+  "readerFavoriteSpreadStitch": "拼接成單張跨頁寬圖並收藏",
+  "readerFavoriteSpreadStitchSubtitle": "按目前閱讀順序無縫合成整幅寬圖（優先超分畫質）",
+  "readerFavoriteSpreadStitchedAlready": "已收藏跨頁拼圖 · 點擊取消收藏",
+  "readerFavoriteSpreadPageCollected": "已收藏 · 點擊取消收藏",
+  "readerFavoriteSpreadLeftPage": "僅收藏左頁（第 {page} 頁）",
+  "@readerFavoriteSpreadLeftPage": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "readerFavoriteSpreadRightPage": "僅收藏右頁（第 {page} 頁）",
+  "@readerFavoriteSpreadRightPage": {
+    "placeholders": {
+      "page": {"type": "int"}
+    }
+  },
+  "favoriteImagesSaveButton": "儲存",
+  "favoriteImagesClearButton": "清空",
+  "favoriteImagesImportBookmarksTitle": "從漫畫書籤匯入",
+  "favoriteImagesImportBookmarksTooltip": "將漫畫書籤匯入圖片收藏",
+  "favoriteImagesImportBookmarksAction": "從漫畫書籤匯入（{count} 個）",
+  "@favoriteImagesImportBookmarksAction": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportBookmarksSummary": "共發現 {total} 個漫畫書籤，其中 {pending} 個尚未收藏（已收藏的將自動跳過）。",
+  "@favoriteImagesImportBookmarksSummary": {
+    "placeholders": {
+      "total": {"type": "int"},
+      "pending": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportBookmarksAllDone": "全部 {total} 個漫畫書籤都已在圖片收藏中，無需重複匯入。",
+  "@favoriteImagesImportBookmarksAllDone": {
+    "placeholders": {
+      "total": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportBookmarksEmpty": "目前沒有可匯入的漫畫書籤",
+  "favoriteImagesImportRunSrTitle": "為未超分的書籤自動超分",
+  "favoriteImagesImportRunSrSubtitle": "已命中超分快取的書籤預設直接匯入高畫質版；開啟後將對其餘頁面使用目前超分設定（{profile}）現算，耗時會相應增加",
+  "@favoriteImagesImportRunSrSubtitle": {
+    "placeholders": {
+      "profile": {"type": "String"}
+    }
+  },
+  "favoriteImagesImportSrCachedHint": "提示：已存在超分快取的書籤將自動優先匯入高畫質版本。",
+  "favoriteImagesImportRemoveOriginalsTitle": "匯入成功後移除原書籤",
+  "favoriteImagesImportRemoveOriginalsSubtitle": "開啟後，每張圖片成功儲存收藏時會自動刪除對應的舊漫畫書籤",
+  "favoriteImagesImportTargetAlbumLabel": "匯入後歸入畫冊（可選）",
+  "favoriteImagesImportNoAlbum": "不指定畫冊",
+  "favoriteImagesImportStart": "開始匯入（{count}）",
+  "@favoriteImagesImportStart": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportCancel": "停止匯入",
+  "favoriteImagesImportProgress": "正在匯入 {current} / {total}",
+  "@favoriteImagesImportProgress": {
+    "placeholders": {
+      "current": {"type": "int"},
+      "total": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportResultDone": "匯入完成：成功 {imported} 張（超分高畫質 {enhanced} 張），失敗 {failed} 張",
+  "@favoriteImagesImportResultDone": {
+    "placeholders": {
+      "imported": {"type": "int"},
+      "enhanced": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportResultCancelled": "已停止匯入：已成功匯入 {imported} 張（超分高畫質 {enhanced} 張），失敗 {failed} 張；剩餘書籤可隨時繼續匯入",
+  "@favoriteImagesImportResultCancelled": {
+    "placeholders": {
+      "imported": {"type": "int"},
+      "enhanced": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
+  "favoriteImagesImportOpenGallery": "前往圖片收藏檢視"
 }
 
 

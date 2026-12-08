@@ -1,0 +1,794 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:gal/gal.dart';
+import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../../models/favorite_image.dart';
+import '../../models/user_manager.dart';
+import '../../routing/app_router.dart';
+import '../../theme/app_radius.dart';
+import '../../theme/app_spacing.dart';
+import '../../theme/reader_chrome.dart';
+import '../../utils/adaptive_motion.dart';
+import '../../utils/app_logger.dart';
+import '../../utils/favorite_image_store.dart';
+import '../../utils/network_error.dart';
+import '../../utils/reader_image_saver.dart';
+import '../../utils/share_origin.dart';
+import '../../utils/toast.dart';
+import '../../widgets/app_hero.dart';
+import 'favorite_album_sheets.dart';
+
+/// 收藏图片的黑底沉浸式全屏画廊欣赏器。
+///
+/// 支持左右滑动连看、单击隐去 UI 纯享画作、双指缩放与双击 2.5× 放大、
+/// 横图自动旋转与手动旋转、编辑备注、画册归类、导出相册、分享与一键跳回原话。
+class FavoriteImageGalleryViewer extends StatefulWidget {
+  const FavoriteImageGalleryViewer({
+    super.key,
+    required this.store,
+    required this.initialImageIds,
+    required this.initialIndex,
+  });
+
+  final FavoriteImageStore store;
+  final List<String> initialImageIds;
+  final int initialIndex;
+
+  @override
+  State<FavoriteImageGalleryViewer> createState() =>
+      _FavoriteImageGalleryViewerState();
+}
+
+class _FavoriteImageGalleryViewerState
+    extends State<FavoriteImageGalleryViewer> {
+  final _user = UserManager();
+  late final PageController _pageController;
+  late List<String> _imageIds;
+  late int _currentIndex;
+  bool _showChrome = true;
+  bool _currentZoomed = false;
+  bool _exporting = false;
+  final Map<String, int> _manualRotations = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _imageIds = List<String>.of(widget.initialImageIds);
+    _currentIndex = widget.initialIndex.clamp(
+      0,
+      _imageIds.isEmpty ? 0 : _imageIds.length - 1,
+    );
+    _pageController = PageController(initialPage: _currentIndex);
+    widget.store.addListener(_onStoreChanged);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_onStoreChanged);
+    _pageController.dispose();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (!mounted) return;
+    final remaining = _imageIds
+        .where((id) => widget.store.findById(id) != null)
+        .toList();
+    if (remaining.isEmpty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _imageIds = remaining;
+      if (_currentIndex >= _imageIds.length) {
+        _currentIndex = _imageIds.length - 1;
+      }
+    });
+  }
+
+  FavoriteImage? get _currentImage {
+    if (_imageIds.isEmpty ||
+        _currentIndex < 0 ||
+        _currentIndex >= _imageIds.length) {
+      return null;
+    }
+    return widget.store.findById(_imageIds[_currentIndex]);
+  }
+
+  int _quarterTurnsFor(FavoriteImage image) {
+    final manual = _manualRotations[image.id];
+    if (manual != null) return manual;
+    if (_user.imageViewerAutoRotateLandscape &&
+        image.width > 0 &&
+        image.height > 0 &&
+        image.width > image.height) {
+      final raw = _user.imageViewerLandscapeRotation % 4;
+      return raw < 0 ? raw + 4 : raw;
+    }
+    return 0;
+  }
+
+  void _rotateCurrent(int delta) {
+    final img = _currentImage;
+    if (img == null) return;
+    final current = _quarterTurnsFor(img);
+    final next = (current + delta) % 4;
+    setState(() {
+      _manualRotations[img.id] = next < 0 ? next + 4 : next;
+    });
+  }
+
+  Future<void> _exportCurrent() async {
+    final img = _currentImage;
+    if (img == null || _exporting) return;
+    final l10n = AppLocalizations.of(context)!;
+    final file = widget.store.resolveFile(img);
+    if (file == null || !await file.exists()) {
+      if (mounted) {
+        showToast(context, l10n.favoriteImagesFileMissing, isError: true);
+      }
+      return;
+    }
+    setState(() => _exporting = true);
+    try {
+      if (!await ReaderImageSaver.requestAccess()) {
+        if (mounted) {
+          showToast(
+            context,
+            l10n.readerSaveImagePermissionDenied,
+            isError: true,
+          );
+        }
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      await ReaderImageSaver.save(bytes);
+      if (mounted) showToast(context, l10n.readerImageSaved);
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'favorite_gallery.export',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          l10n.readerSaveImageFailedDetail(
+            NetworkError.message(
+              error is GalException ? error.platformException : error,
+              l10n: l10n,
+            ),
+          ),
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _shareCurrent() async {
+    final img = _currentImage;
+    if (img == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final file = widget.store.resolveFile(img);
+    if (file == null || !await file.exists()) {
+      if (mounted) {
+        showToast(context, l10n.favoriteImagesFileMissing, isError: true);
+      }
+      return;
+    }
+    try {
+      if (!mounted) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          sharePositionOrigin: shareOrigin(context),
+        ),
+      );
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'favorite_gallery.share',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          NetworkError.message(error, l10n: l10n),
+          isError: true,
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteCurrent() async {
+    final img = _currentImage;
+    if (img == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.favoriteImagesDeleteTitle),
+        content: Text(l10n.favoriteImagesDeleteSingleConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancelButton),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.deleteButton),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await widget.store.removeById(img.id);
+    if (mounted) showToast(context, l10n.favoriteImagesDeletedToast(1));
+  }
+
+  Future<void> _jumpToSource(FavoriteImage img) async {
+    if (!img.canJumpToReader) return;
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (!mounted) return;
+    if (img.sourceKind == FavoriteImageSourceKind.novel) {
+      await context.pushNamed(
+        AppRoutes.novelReader,
+        pathParameters: {
+          'pathWord': img.workPathWord,
+          'volumeId': img.chapterOrVolumeId,
+        },
+        extra: NovelReaderExtra(
+          name: img.displayWorkName,
+          cover: img.workCover,
+          noDetailBelow: true,
+        ),
+      );
+    } else {
+      await context.pushNamed(
+        AppRoutes.reader,
+        pathParameters: {
+          'pathWord': img.workPathWord,
+          'chapterUuid': img.chapterOrVolumeId,
+        },
+        extra: ReaderExtra(
+          comicName: img.displayWorkName,
+          group: img.group.isEmpty ? null : img.group,
+          chapterName: img.chapterOrVolumeName,
+          initialPage: img.pageNumber,
+          noCatalogBelow: true,
+        ),
+      );
+    }
+    if (mounted) {
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _currentImage;
+    final l10n = AppLocalizations.of(context)!;
+    final animDuration = adaptiveDuration(
+      context,
+      const Duration(milliseconds: 200),
+    );
+
+    return Scaffold(
+      backgroundColor: ReaderChrome.surface,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView.builder(
+            controller: _pageController,
+            physics: _currentZoomed
+                ? const NeverScrollableScrollPhysics()
+                : null,
+            itemCount: _imageIds.length,
+            onPageChanged: (index) {
+              setState(() {
+                _currentIndex = index;
+                _currentZoomed = false;
+              });
+            },
+            itemBuilder: (context, index) {
+              final img = widget.store.findById(_imageIds[index]);
+              if (img == null) return const SizedBox.shrink();
+              return _ZoomableGallerySlide(
+                key: ValueKey('gallery-slide-${img.id}'),
+                image: img,
+                file: widget.store.resolveFile(img),
+                quarterTurns: _quarterTurnsFor(img),
+                onSingleTap: () => setState(() => _showChrome = !_showChrome),
+                onZoomChanged: (zoomed) {
+                  if (index == _currentIndex &&
+                      mounted &&
+                      _currentZoomed != zoomed) {
+                    setState(() => _currentZoomed = zoomed);
+                  }
+                },
+              );
+            },
+          ),
+          // 顶部悬浮栏
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              ignoring: !_showChrome,
+              child: AnimatedOpacity(
+                duration: animDuration,
+                opacity: _showChrome ? 1 : 0,
+                child: _buildTopBar(context, current, l10n),
+              ),
+            ),
+          ),
+          // 底部出处信息与操作条
+          if (current != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                ignoring: !_showChrome,
+                child: AnimatedOpacity(
+                  duration: animDuration,
+                  opacity: _showChrome ? 1 : 0,
+                  child: _buildBottomOverlay(context, current, l10n),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTopBar(
+    BuildContext context,
+    FavoriteImage? current,
+    AppLocalizations l10n,
+  ) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xCC000000), Colors.transparent],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.sm,
+            AppSpacing.xs,
+            AppSpacing.sm,
+            AppSpacing.md,
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                icon: const Icon(
+                  Icons.arrow_back,
+                  color: ReaderChrome.onSurface,
+                ),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              Text(
+                '${_currentIndex + 1} / ${_imageIds.length}',
+                style: const TextStyle(
+                  color: ReaderChrome.onSurface,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (current != null && current.isEnhanced) ...[
+                const SizedBox(width: AppSpacing.sm),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.85),
+                    borderRadius: AppRadius.smR,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      current.enhancedLabel ?? 'HD',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const Spacer(),
+              if (current != null) ...[
+                IconButton(
+                  icon: const Icon(
+                    Icons.rotate_right,
+                    color: ReaderChrome.onSurface,
+                  ),
+                  tooltip: l10n.readerRotateRight,
+                  onPressed: () => _rotateCurrent(1),
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.info_outline,
+                    color: ReaderChrome.onSurface,
+                  ),
+                  tooltip: l10n.favoriteImagesInfoTitle,
+                  onPressed: () => showFavoriteImageInfoSheet(
+                    context,
+                    image: current,
+                    store: widget.store,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomOverlay(
+    BuildContext context,
+    FavoriteImage img,
+    AppLocalizations l10n,
+  ) {
+    final subtitleParts = <String>[
+      if (img.chapterOrVolumeName.isNotEmpty) img.chapterOrVolumeName,
+      formatFavoritePageLabel(img, l10n),
+    ];
+    final albumNames = [
+      for (final aid in img.albumIds)
+        for (final a in widget.store.albums)
+          if (a.id == aid) a.name,
+    ];
+
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [Color(0xE6000000), Color(0x99000000), Colors.transparent],
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.xl,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          img.displayWorkName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: ReaderChrome.onSurface,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitleParts.join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: ReaderChrome.onSurfaceMuted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (img.canJumpToReader) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('gallery-jump-to-source'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.xs,
+                        ),
+                      ),
+                      icon: const Icon(Icons.menu_book_outlined, size: 16),
+                      label: Text(
+                        img.sourceKind == FavoriteImageSourceKind.novel
+                            ? l10n.favoriteImagesJumpToNovel
+                            : l10n.favoriteImagesJumpToReader,
+                      ),
+                      onPressed: () => _jumpToSource(img),
+                    ),
+                  ],
+                ],
+              ),
+              if (albumNames.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs + 2),
+                Wrap(
+                  spacing: AppSpacing.xs + 2,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final name in albumNames)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: AppRadius.smR,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            name,
+                            style: const TextStyle(
+                              color: ReaderChrome.onSurface,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              if (img.note.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs + 2),
+                GestureDetector(
+                  onTap: () => showEditFavoriteNoteSheet(
+                    context,
+                    store: widget.store,
+                    image: img,
+                  ),
+                  child: Text(
+                    img.note,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: ReaderChrome.onSurface,
+                      fontSize: 13,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _GalleryActionButton(
+                    icon: Icons.collections_bookmark_outlined,
+                    label: l10n.favoriteImagesManageAlbums,
+                    onTap: () => showManageFavoriteAlbumsSheet(
+                      context,
+                      store: widget.store,
+                      singleImage: img,
+                    ),
+                  ),
+                  _GalleryActionButton(
+                    icon: Icons.edit_note_outlined,
+                    label: l10n.favoriteImagesEditNote,
+                    onTap: () => showEditFavoriteNoteSheet(
+                      context,
+                      store: widget.store,
+                      image: img,
+                    ),
+                  ),
+                  _GalleryActionButton(
+                    icon: Icons.save_alt,
+                    label: l10n.favoriteImagesExportGallery,
+                    onTap: _exporting ? null : _exportCurrent,
+                  ),
+                  _GalleryActionButton(
+                    icon: Icons.share_outlined,
+                    label: l10n.favoriteImagesShare,
+                    onTap: _shareCurrent,
+                  ),
+                  _GalleryActionButton(
+                    icon: Icons.delete_outline,
+                    label: l10n.deleteButton,
+                    onTap: _deleteCurrent,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GalleryActionButton extends StatelessWidget {
+  const _GalleryActionButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final color = enabled
+        ? ReaderChrome.onSurface
+        : ReaderChrome.onSurfaceSubtle;
+    return InkWell(
+      borderRadius: AppRadius.mdR,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs + 2,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(height: 3),
+            Text(label, style: TextStyle(color: color, fontSize: 11)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ZoomableGallerySlide extends StatefulWidget {
+  const _ZoomableGallerySlide({
+    super.key,
+    required this.image,
+    required this.file,
+    required this.quarterTurns,
+    required this.onSingleTap,
+    required this.onZoomChanged,
+  });
+
+  final FavoriteImage image;
+  final File? file;
+  final int quarterTurns;
+  final VoidCallback onSingleTap;
+  final ValueChanged<bool> onZoomChanged;
+
+  @override
+  State<_ZoomableGallerySlide> createState() => _ZoomableGallerySlideState();
+}
+
+class _ZoomableGallerySlideState extends State<_ZoomableGallerySlide> {
+  static const _doubleTapScale = 2.5;
+  final _transform = TransformationController();
+  Offset? _doubleTapPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    _transform.addListener(_handleTransformChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ZoomableGallerySlide oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.quarterTurns != widget.quarterTurns) {
+      _transform.value = Matrix4.identity();
+    }
+  }
+
+  @override
+  void dispose() {
+    _transform.removeListener(_handleTransformChanged);
+    _transform.dispose();
+    super.dispose();
+  }
+
+  void _handleTransformChanged() {
+    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.02;
+    widget.onZoomChanged(zoomed);
+  }
+
+  void _handleDoubleTap() {
+    if (_transform.value.getMaxScaleOnAxis() > 1.02) {
+      _transform.value = Matrix4.identity();
+      return;
+    }
+    final tapPos = _doubleTapPosition ?? Offset.zero;
+    final scene = _transform.toScene(tapPos);
+    _transform.value = Matrix4.identity()
+      ..translateByDouble(
+        tapPos.dx - scene.dx * _doubleTapScale,
+        tapPos.dy - scene.dy * _doubleTapScale,
+        0,
+        1,
+      )
+      ..scaleByDouble(_doubleTapScale, _doubleTapScale, _doubleTapScale, 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final file = widget.file;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onSingleTap,
+          onDoubleTapDown: (d) => _doubleTapPosition = d.localPosition,
+          onDoubleTap: _handleDoubleTap,
+          child: InteractiveViewer(
+            transformationController: _transform,
+            minScale: 1,
+            maxScale: 5,
+            child: SizedBox(
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+              child: Center(
+                child: RotatedBox(
+                  quarterTurns: widget.quarterTurns,
+                  child: file != null
+                      ? AppHero(
+                          tag: 'favorite-image-${widget.image.id}',
+                          child: Image.file(
+                            file,
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.broken_image_outlined,
+                              color: ReaderChrome.onSurfaceSubtle,
+                              size: 56,
+                            ),
+                          ),
+                        )
+                      : const Icon(
+                          Icons.broken_image_outlined,
+                          color: ReaderChrome.onSurfaceSubtle,
+                          size: 56,
+                        ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
