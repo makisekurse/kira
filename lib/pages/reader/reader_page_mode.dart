@@ -903,7 +903,7 @@ extension _ReaderPageMode on _ReaderPageState {
                             total,
                             replaceFirstPage: true,
                           ),
-                    onCatalog: _exitToCatalog,
+                    onCatalog: _showContentsSheet,
                     onOpenFullSheet: () =>
                         _showChapterComments(chapter: chapter),
                     onNextChapter: chapter.next != null ? _nextPage : null,
@@ -914,7 +914,7 @@ extension _ReaderPageMode on _ReaderPageState {
                   chapterName: chapter.name,
                   hasNext: chapter.next != null,
                   commentCount: _commentCountFor(chapter),
-                  onCatalog: _exitToCatalog,
+                  onCatalog: _showContentsSheet,
                   onComments: () => _showChapterComments(chapter: chapter),
                   onNextChapter: chapter.next != null
                       ? () => _goChapter(chapter.next)

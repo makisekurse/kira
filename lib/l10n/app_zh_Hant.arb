@@ -3002,7 +3002,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "readerComicDetail": "漫畫詳情",
+  "readerContentsEmpty": "暫無章節",
+  "readerContentsDefaultGroup": "預設",
+  "readerContentsChapterCount": "共 {count} 話",
+  "@readerContentsChapterCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "readerContentsOfflineHint": "目前離線，僅顯示已下載章節"
 }
 
 

@@ -49,6 +49,7 @@ import '../widgets/reader_status_settings.dart';
 import '../widgets/settings_section.dart';
 import 'chapter_comments_sheet.dart';
 import 'reader/chain_scroll_layout.dart';
+import 'reader/reader_contents_sheet.dart';
 import 'reader/reader_image_enhancer.dart';
 import 'reader/reader_image_viewer.dart';
 import 'reader/reader_inline_comments.dart';
@@ -254,6 +255,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   late String _currentUuid;
+  String? _activeGroup;
+  int? _activeChapterListPage;
+  final _tocSessionCache = ReaderContentsSessionCache();
   int _currentPage = 1;
   bool _isDraggingSlider = false;
   bool _autoAdvancingChapter = false;
@@ -269,6 +273,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   // 列表因裁剪重建时保留当前可见项在视口中的相对位置，避免突然顶对齐。
   double _scrollModeInitialAlignment = 0.0;
   int _scrollWidgetVersion = 0;
+  bool _lastIsPageMode = false;
+  int _lastScrollDirection = 0;
 
   // 阅读时长统计状态：仅当正文已加载、应用在前台、路由当前可见且开启统计时累计。
   final _durationTracker = ReadingDurationTracker(isNovel: false);
@@ -530,6 +536,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _user.reader.addListener(_onScreenOnSettingsChanged);
     _setScreenOn(_user.reader.keepScreenOn);
     _currentUuid = widget.chapterUuid;
+    _activeGroup = widget.group;
+    _activeChapterListPage = widget.chapterListPage;
+    _lastIsPageMode = _isPageMode;
+    _lastScrollDirection = _user.readerScrollDirection;
     _bookmarks.addListener(_onBookmarksChanged);
     unawaited(_bookmarks.ensureLoaded());
     // 书签入口不传 group：提前读取详情缓存的分组供历史记录回退。
@@ -821,12 +831,60 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _resumeAutoScrollAfterOverlay();
   }
 
-  /// 「返回目录」统一出口：顶栏、章末按钮、末尾空白页、滚动回顶、
-  /// 评论面板的返回目录全部收口到这里，新增触发点也应改此方法。
+  /// 「目录」统一入口：在当前阅读画面上弹出底部目录弹层，直接切换分组、分页与章节；
+  /// 仅当用户主动点击弹层底部「漫画详情」按钮时才经 [_exitToCatalog] 退出到漫画详情页。
+  Future<void> _showContentsSheet() async {
+    if (!mounted) return;
+    _pauseAutoScrollForOverlay();
+    final initialGroup =
+        (_activeGroup != null && _activeGroup!.trim().isNotEmpty)
+        ? _activeGroup
+        : _cachedSelectedGroup;
+    final selection = await showAppSheet<Object?>(
+      context,
+      heightFactor: 0.85,
+      child: ReaderContentsSheet(
+        pathWord: widget.pathWord,
+        currentChapterUuid: _currentUuid,
+        comicName: widget.comicName ?? _cachedComicName,
+        initialGroup: initialGroup,
+        initialChapterListPage: _activeChapterListPage,
+        currentChapterIndex: _detail?.index,
+        sessionCache: _tocSessionCache,
+        downloads: _downloads,
+      ),
+    );
+    if (!mounted) return;
+    if (selection is ReaderCatalogExit) {
+      _exitToCatalog();
+      return;
+    }
+    if (selection is ReaderContentsSelection) {
+      _activeGroup = selection.group;
+      _activeChapterListPage = selection.chapterListPage;
+      if (selection.chapterUuid != _currentUuid) {
+        _autoScrollPausedForOverlay = false;
+        _autoScrollActive = _autoScrollEnabled;
+        if (_showToolbar) {
+          setState(() => _showToolbar = false);
+          _systemUi.setToolbarVisible(false);
+        } else {
+          _systemUi.setToolbarVisible(false);
+        }
+        _goChapter(selection.chapterUuid);
+        return;
+      }
+    }
+    _systemUi.setToolbarVisible(_showToolbar);
+    _resumeAutoScrollAfterOverlay();
+  }
+
+  /// 「返回漫画详情页」统一出口：目录弹层「漫画详情」按钮、末话继续翻页、
+  /// 滚动越界返回全部收口到这里，新增触发点也应改此方法。
   ///
-  /// 正常入口下目录（漫画详情页）在栈底，pop 即可；无目录页直入时 pop
-  /// 只会落回来源列表页，不符「目录」语义，改为原地替换成详情页。替换会
-  /// 触发本页 dispose 落盘阅读进度，详情页随后从本地历史恢复继续阅读位置。
+  /// 正常入口下漫画详情页在栈底，pop 即可；无详情页直入时 pop 只会落回
+  /// 来源列表页，改为原地替换成详情页。替换会触发本页 dispose 落盘阅读进度，
+  /// 详情页随后从本地历史恢复继续阅读位置。
   void _exitToCatalog() {
     if (!mounted) return;
     if (!widget.noCatalogBelow) {
@@ -839,8 +897,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       AppRoutes.comicDetail,
       pathParameters: {'pathWord': widget.pathWord},
       extra: ComicDetailExtra(
-        lastBrowseId: widget.chapterUuid,
-        lastBrowseName: widget.chapterName,
+        lastBrowseId: _currentUuid,
+        lastBrowseName: _detail?.name ?? widget.chapterName,
       ),
     );
   }
@@ -854,12 +912,27 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   String? _cachedComicName;
   void _onSettingsChanged() {
     final page = _currentPage;
+    final wasPageMode = _lastIsPageMode;
+    final wasScrollDirection = _lastScrollDirection;
+    final wasContinuousChainDropped = !_continuousReading && _chain.length > 1;
+    final viewportAnchor =
+        (!wasPageMode &&
+            !_isPageMode &&
+            wasScrollDirection == _user.readerScrollDirection)
+        ? _captureLeadingScrollAnchor()
+        : null;
+    final anchorBase = viewportAnchor != null
+        ? _currentChapterScrollStart()
+        : 0;
+    _lastIsPageMode = _isPageMode;
+    _lastScrollDirection = _user.readerScrollDirection;
+
     _updateVolumeIntercept();
     if (_isPageMode && _autoScrollEnabled) {
       _setAutoScroll(false);
     }
     // 关闭连续阅读时丢弃已拼接的后续章节，仅保留当前章。
-    if (!_continuousReading && _chain.length > 1) {
+    if (wasContinuousChainDropped && _detail != null) {
       _chain
         ..clear()
         ..add(_detail!);
@@ -879,18 +952,41 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_isPageMode) {
       final oldController = _pageController;
       final initialItem = _currentPageItemIndex;
+      _programmaticTargetPageItem = null;
+      _programmaticTurnSerial++;
       _pageController = PageController(initialPage: initialItem);
+      // 必须递增版本键让 PageView 重新挂载：复用旧 key 仅替换 controller 时，
+      // ScrollableState 会调用 absorb(oldPosition) 沿用旧页索引并忽略 initialPage，
+      // 切换章末接续方式（移除/插入前置章末页）会直接导致往后/往前跳一页。
+      _bumpScrollWidgetVersion();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         oldController.dispose();
       });
     } else {
-      // 滚动模式:让 ScrollablePositionedList 带新 initialScrollIndex 重建,保持当前页
+      // 滚动模式:同向保留当前视口锚点与偏移，避免切换章末接续方式等设置时顶对齐跳页。
       _activeChapterEndUuid = null;
-      _scrollModeInitialIndex = _scrollItemIndexFor(
-        chainIndex: _chainIndex,
-        page: page,
-      );
-      _scrollModeInitialAlignment = 0.0;
+      final shift = viewportAnchor != null
+          ? _currentChapterScrollStart() - anchorBase
+          : 0;
+      final targetIndex = viewportAnchor != null
+          ? viewportAnchor.index + shift
+          : -1;
+      final canReuseAnchor =
+          viewportAnchor != null &&
+          _scrollItems.isNotEmpty &&
+          (!wasContinuousChainDropped || viewportAnchor.index >= anchorBase) &&
+          targetIndex >= 0 &&
+          targetIndex < _scrollItems.length;
+      if (canReuseAnchor) {
+        _scrollModeInitialIndex = targetIndex;
+        _scrollModeInitialAlignment = viewportAnchor.alignment;
+      } else {
+        _scrollModeInitialIndex = _scrollItemIndexFor(
+          chainIndex: _chainIndex,
+          page: page,
+        );
+        _scrollModeInitialAlignment = 0.0;
+      }
       _bumpScrollWidgetVersion();
     }
     setState(() {});
@@ -1123,7 +1219,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 onPrevChapter: _detail!.prev != null
                     ? () => _goChapter(_detail!.prev)
                     : null,
-                onCatalog: _exitToCatalog,
+                onCatalog: _showContentsSheet,
                 onToggleAutoScroll: () => _setAutoScroll(!_autoScrollEnabled),
                 onComments: _showChapterComments,
                 onSettings: _showSettingsPanel,

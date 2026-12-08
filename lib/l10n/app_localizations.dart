@@ -8638,6 +8638,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'书架仍在同步（{loaded}/{total}），当前将消除已发现的 {count} 部漫画更新红标，确定继续吗？'**
   String bookshelfMarkAllSeenConfirmSyncing(int loaded, int total, int count);
+
+  /// No description provided for @readerComicDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画详情'**
+  String get readerComicDetail;
+
+  /// No description provided for @readerContentsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无章节'**
+  String get readerContentsEmpty;
+
+  /// No description provided for @readerContentsDefaultGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认'**
+  String get readerContentsDefaultGroup;
+
+  /// No description provided for @readerContentsChapterCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'共 {count} 话'**
+  String readerContentsChapterCount(int count);
+
+  /// No description provided for @readerContentsOfflineHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前离线，仅显示已下载章节'**
+  String get readerContentsOfflineHint;
 }
 
 class _AppLocalizationsDelegate

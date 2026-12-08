@@ -539,7 +539,7 @@ extension _ReaderScrollMode on _ReaderPageState {
                 total,
                 replaceFirstPage: true,
               ),
-        onCatalog: _exitToCatalog,
+        onCatalog: _showContentsSheet,
         onOpenFullSheet: () => _showChapterComments(chapter: chapter),
         onNextChapter: hasNext && chapter.next != null
             ? () => _goChapter(chapter.next)
@@ -568,7 +568,7 @@ extension _ReaderScrollMode on _ReaderPageState {
         isHorizontalScroll: _isHorizontalScrollMode,
         tailExtent: _scrollModeTailExtent(context),
         commentCount: _commentCountFor(chapter),
-        onCatalog: _exitToCatalog,
+        onCatalog: _showContentsSheet,
         onComments: () => _showChapterComments(chapter: chapter),
         onNextChapter: hasNext && chapter.next != null
             ? () => _goChapter(chapter.next)
@@ -580,7 +580,7 @@ extension _ReaderScrollMode on _ReaderPageState {
       commentCount: _commentCountFor(chapter),
       isHorizontalScroll: _isHorizontalScrollMode,
       tailExtent: _scrollModeTailExtent(context),
-      onCatalog: _exitToCatalog,
+      onCatalog: _showContentsSheet,
       onComments: () => _showChapterComments(chapter: chapter),
     );
   }

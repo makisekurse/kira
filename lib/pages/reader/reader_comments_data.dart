@@ -129,8 +129,8 @@ extension _ReaderCommentsData on _ReaderPageState {
     );
 
     if (action == 'back_to_catalog') {
-      // 返回目录会退出阅读页，无需恢复自动滚动
-      if (mounted) _exitToCatalog();
+      // 从评论面板点「目录」时直接切换到阅读内目录弹层，不退出阅读页。
+      if (mounted) await _showContentsSheet();
       return;
     }
     if (mounted) _resumeAutoScrollAfterOverlay();

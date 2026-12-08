@@ -327,9 +327,8 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
                         ),
                       ],
                       selected: {_user.reader.chapterEndAction},
-                      onSelectionChanged: (v) async {
-                        await _user.reader.setChapterEndAction(v.first);
-                        if (!mounted) return;
+                      onSelectionChanged: (v) {
+                        unawaited(_user.reader.setChapterEndAction(v.first));
                         setState(() {});
                         widget.onChanged();
                       },
@@ -483,9 +482,8 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
                           ),
                         ],
                         selected: {_user.reader.pageLayout},
-                        onSelectionChanged: (v) async {
-                          await _user.reader.setPageLayout(v.first);
-                          if (!mounted) return;
+                        onSelectionChanged: (v) {
+                          unawaited(_user.reader.setPageLayout(v.first));
                           setState(() {});
                           widget.onChanged();
                         },
@@ -531,9 +529,8 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
                           title: Text(l10n.readerFirstPageSingle),
                           subtitle: Text(l10n.readerFirstPageSingleDesc),
                           value: _user.reader.firstPageSingle,
-                          onChanged: (v) async {
-                            await _user.reader.setFirstPageSingle(v);
-                            if (!mounted) return;
+                          onChanged: (v) {
+                            unawaited(_user.reader.setFirstPageSingle(v));
                             setState(() {});
                             widget.onChanged();
                           },

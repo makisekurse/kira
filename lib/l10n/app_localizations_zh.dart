@@ -4739,6 +4739,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String bookshelfMarkAllSeenConfirmSyncing(int loaded, int total, int count) {
     return '书架仍在同步（$loaded/$total），当前将消除已发现的 $count 部漫画更新红标，确定继续吗？';
   }
+
+  @override
+  String get readerComicDetail => '漫画详情';
+
+  @override
+  String get readerContentsEmpty => '暂无章节';
+
+  @override
+  String get readerContentsDefaultGroup => '默认';
+
+  @override
+  String readerContentsChapterCount(int count) {
+    return '共 $count 话';
+  }
+
+  @override
+  String get readerContentsOfflineHint => '当前离线，仅显示已下载章节';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9476,4 +9493,21 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String bookshelfMarkAllSeenConfirmSyncing(int loaded, int total, int count) {
     return '書架仍在同步（$loaded/$total），目前將消除已發現的 $count 部漫畫更新紅標，確定繼續嗎？';
   }
+
+  @override
+  String get readerComicDetail => '漫畫詳情';
+
+  @override
+  String get readerContentsEmpty => '暫無章節';
+
+  @override
+  String get readerContentsDefaultGroup => '預設';
+
+  @override
+  String readerContentsChapterCount(int count) {
+    return '共 $count 話';
+  }
+
+  @override
+  String get readerContentsOfflineHint => '目前離線，僅顯示已下載章節';
 }

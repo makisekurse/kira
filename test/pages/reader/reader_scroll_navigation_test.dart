@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kira/api/api_client.dart';
 import 'package:kira/api/manga/manga_api.dart';
 import 'package:kira/models/chapter.dart';
+import 'package:kira/models/comic.dart' hide Theme;
 import 'package:kira/models/reader_settings.dart';
 import 'package:kira/models/user_manager.dart';
 import 'package:kira/pages/reader_page.dart';
@@ -28,6 +29,28 @@ class _ReaderMangaApi extends Fake implements MangaApi {
 
   final Map<String, ChapterDetail> chapters;
   final requestedChapters = <String>[];
+
+  @override
+  Future<Comic> getComicDetail(String pathWord) async => Comic(
+    name: '测试漫画',
+    pathWord: pathWord,
+    cover: '',
+    groups: {
+      'default': ComicGroup(
+        pathWord: 'default',
+        count: chapters.length,
+        name: '默认',
+      ),
+    },
+  );
+
+  @override
+  Future<({List<Chapter> list, int total})> getChapterList(
+    String pathWord, {
+    String group = 'default',
+    int limit = 100,
+    int offset = 0,
+  }) async => (list: chapters.values.toList(), total: chapters.length);
 
   @override
   Future<ChapterDetail> getChapterDetail(
@@ -289,6 +312,14 @@ void main() {
         expect(find.byType(ReaderPage), findsOneWidget);
 
         await tester.tap(find.widgetWithText(OutlinedButton, '目录').last);
+        await tester.pumpAndSettle();
+        expect(find.byType(ReaderPage), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reader-toc-catalog')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('reader-toc-catalog')));
         await tester.pumpAndSettle();
         expect(find.byType(ReaderPage), findsNothing);
         expect(find.text('打开阅读器'), findsOneWidget);

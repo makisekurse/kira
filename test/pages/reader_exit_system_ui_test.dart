@@ -10,6 +10,7 @@ import 'package:kira/api/api_client.dart';
 import 'package:kira/api/manga/manga_api.dart';
 import 'package:kira/api/novel/novel_api.dart';
 import 'package:kira/models/chapter.dart';
+import 'package:kira/models/comic.dart' hide Theme;
 import 'package:kira/models/novel.dart';
 import 'package:kira/models/user_manager.dart';
 import 'package:kira/pages/novel_reader_page.dart';
@@ -36,6 +37,25 @@ class _NovelApi extends Fake implements NovelApi {
 }
 
 class _Manga extends Fake implements MangaApi {
+  @override
+  Future<Comic> getComicDetail(String pathWord) async => Comic(
+    name: '测试漫画',
+    pathWord: pathWord,
+    cover: '',
+    groups: {'default': ComicGroup(pathWord: 'default', count: 1, name: '默认')},
+  );
+
+  @override
+  Future<({List<Chapter> list, int total})> getChapterList(
+    String pathWord, {
+    String group = 'default',
+    int limit = 100,
+    int offset = 0,
+  }) async => (
+    list: [Chapter(uuid: 'chapter', index: 0, name: '测试章节', size: 1)],
+    total: 1,
+  );
+
   @override
   Future<ChapterDetail> getChapterDetail(
     String pathWord,
@@ -303,11 +323,13 @@ void main() {
       );
       calls.clear();
       catalog.onPressed!();
-      if (novel) {
-        await _settle(tester);
-        calls.clear();
-        await tester.tap(find.text('总目录'));
-      }
+      await _settle(tester);
+      calls.clear();
+      await tester.tap(
+        find.byKey(
+          ValueKey(novel ? 'novel-toc-catalog' : 'reader-toc-catalog'),
+        ),
+      );
       await _settle(tester);
       expect(destinationBuilt, isTrue);
       expect(restored(), isTrue);

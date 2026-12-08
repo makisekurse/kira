@@ -137,6 +137,7 @@ class _ReaderBottomBar extends StatelessWidget {
                           tooltip: l10n.readerPreviousChapter,
                         ),
                         IconButton(
+                          key: const ValueKey('reader-bottom-contents'),
                           icon: const Icon(
                             Icons.list,
                             color: ReaderChrome.onSurface,

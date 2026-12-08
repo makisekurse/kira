@@ -349,7 +349,7 @@ extension _ReaderChapterData on _ReaderPageState {
   /// 顺带填充 [_statsComicMetaByPath]，供图片加载统计埋点复用。
   Future<({String comicName, String cover, String group, List<String> tags})>
   _comicMetaFromCache() async {
-    final fallbackGroup = widget.group?.trim() ?? '';
+    final fallbackGroup = _activeGroup?.trim() ?? '';
     try {
       final data = await ComicDetailRepository(widget.pathWord).loadFromCache();
       final comic = data?.comic;
@@ -372,7 +372,7 @@ extension _ReaderChapterData on _ReaderPageState {
       return (
         comicName: name,
         cover: comic?.cover ?? '',
-        group: cachedGroup.isNotEmpty ? cachedGroup : fallbackGroup,
+        group: fallbackGroup.isNotEmpty ? fallbackGroup : cachedGroup,
         tags: tags,
       );
     } catch (e, stack) {
@@ -395,7 +395,7 @@ extension _ReaderChapterData on _ReaderPageState {
   void _saveReadingHistory() {
     // 书签等入口不传 group：回退到详情缓存中的选中分组，
     // 否则历史会写入默认键，详情页按分组读取时看不到更新。
-    var group = widget.group;
+    var group = _activeGroup;
     if (group == null || group.trim().isEmpty) {
       group = _cachedSelectedGroup ?? ReadingHistory.defaultGroup;
     }
@@ -407,7 +407,7 @@ extension _ReaderChapterData on _ReaderPageState {
           : _cachedComicName?.trim() ?? '',
       chapterUuid: _currentUuid,
       chapterName: _detail?.name ?? widget.chapterName,
-      chapterListPage: widget.chapterListPage,
+      chapterListPage: _activeChapterListPage,
       page: _currentPage,
       totalPage: _detail?.contents.length ?? 0,
     );

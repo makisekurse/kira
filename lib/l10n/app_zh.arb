@@ -3033,7 +3033,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "readerComicDetail": "漫画详情",
+  "readerContentsEmpty": "暂无章节",
+  "readerContentsDefaultGroup": "默认",
+  "readerContentsChapterCount": "共 {count} 话",
+  "@readerContentsChapterCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "readerContentsOfflineHint": "当前离线，仅显示已下载章节"
 }
 
 
