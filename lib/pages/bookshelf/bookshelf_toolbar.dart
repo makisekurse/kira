@@ -12,10 +12,9 @@ extension _BookshelfToolbar on _BookshelfPageState {
   }
 
   double _toolbarContentHeight(BuildContext context) {
-    // 顶部搜索操作行 (40) + 间距 (8) + 筛选胶囊行 (36) + 上下边距 (12)
-    // 同步中时底部追加进度提示条 (22)。
-    const baseHeight = 6.0 + 40.0 + 8.0 + 36.0 + 6.0;
-    return _syncingAll ? baseHeight + 22.0 : baseHeight;
+    // 顶部搜索操作行 (40) + 间距 (8) + 筛选胶囊行 (36) + 上下边距 (12)。
+    // 后台补页静默进行，不再在工具栏底部弹出进度横幅导致布局跳动。
+    return 6.0 + 40.0 + 8.0 + 36.0 + 6.0;
   }
 
   IconData _viewModeIcon(_BookshelfViewMode mode) => switch (mode) {
@@ -275,39 +274,6 @@ extension _BookshelfToolbar on _BookshelfPageState {
               ],
             ),
           ),
-          if (_syncingAll)
-            SizedBox(
-              height: 22,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l10n.bookshelfSyncingProgress(
-                            _items.length,
-                            _total > _items.length ? _total : _items.length,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.meta(
-                            tt,
-                          )?.copyWith(color: cs.onSurfaceVariant, fontSize: 11),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  LinearProgressIndicator(
-                    minHeight: 2,
-                    value: _total > 0
-                        ? (_items.length / _total).clamp(0.0, 1.0)
-                        : null,
-                  ),
-                ],
-              ),
-            ),
         ],
       ),
     );

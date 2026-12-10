@@ -6,14 +6,18 @@ import 'package:go_router/go_router.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/comic.dart' hide Theme;
+import '../models/general_settings.dart';
 import '../providers/repository_providers.dart';
 import '../repositories/copy_topic_repository.dart';
 import '../routing/app_router.dart';
 import '../utils/app_logger.dart';
+import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_index.dart';
 import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';
 import '../widgets/back_to_top_button.dart';
 import '../widgets/comic_card_skeleton.dart';
+import '../widgets/comic_filter_widgets.dart';
 import '../widgets/comic_hero_tags.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/error_retry_view.dart';
@@ -35,28 +39,53 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
   static const _pageSize = 20;
 
   CopyTopicRepository get _repository => ref.read(copyTopicRepositoryProvider);
+  final _settings = GeneralSettings();
+  final _themeIndex = ComicThemeIndex.instance;
   final _scrollController = ScrollController();
   final _comics = <Comic>[];
+  List<Comic> _visibleComics = const [];
+  int _hiddenCount = 0;
   MangaTopic? _topic;
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
   int _offset = 0;
   int _total = 0;
+  int _loadEpoch = 0;
   String? _error;
   String? _loadMoreError;
   bool _showBackToTop = false;
 
   String get _scope => 'copy-topic-${widget.pathWord}';
 
+  void _recomputeFiltered() {
+    final filtered = ComicContentFilter.filterComics(
+      _comics,
+      settings: _settings,
+      themeIndex: _themeIndex,
+    );
+    _visibleComics = filtered.visible;
+    _hiddenCount = filtered.hiddenCount;
+  }
+
+  void _onFilterChanged() {
+    if (!mounted) return;
+    setState(_recomputeFiltered);
+  }
+
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onFilterChanged);
+    _themeIndex.addListener(_onFilterChanged);
+    unawaited(_themeIndex.ensureLoaded());
     _load();
   }
 
   @override
   void dispose() {
+    _themeIndex.removeListener(_onFilterChanged);
+    _settings.removeListener(_onFilterChanged);
     _scrollController.dispose();
     super.dispose();
   }
@@ -70,7 +99,52 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
     );
   }
 
+  Future<void> _autoFillRemaining({
+    required int epoch,
+    required int targetVisibleCount,
+  }) async {
+    if (!_settings.isComicFilterActive) return;
+    var extraPages = 0;
+    while (extraPages < ComicContentFilter.maxAutoFillPages &&
+        _hasMore &&
+        _visibleComics.length < targetVisibleCount) {
+      if (ComicContentFilter.autoFillDelay > Duration.zero) {
+        await Future<void>.delayed(ComicContentFilter.autoFillDelay);
+      }
+      if (!mounted || epoch != _loadEpoch) return;
+      extraPages++;
+      try {
+        final data = await _repository.loadTopicComics(
+          widget.pathWord,
+          offset: _offset,
+        );
+        if (!mounted || epoch != _loadEpoch) return;
+        _themeIndex.recordComics(data.list);
+        setState(() {
+          _comics.addAll(data.list);
+          _offset += data.list.length;
+          _total = data.total;
+          _hasMore = data.list.isNotEmpty && _offset < _total;
+          _recomputeFiltered();
+        });
+      } catch (e, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            e,
+            stackTrace: stack,
+            source: 'copy_topic_detail_page.auto_fill',
+          ),
+        );
+        if (mounted && epoch == _loadEpoch) {
+          setState(() => _loadMoreError = NetworkError.message(e));
+        }
+        return;
+      }
+    }
+  }
+
   Future<void> _load({bool forceRefresh = false}) async {
+    final epoch = ++_loadEpoch;
     setState(() {
       _loading = true;
       _loadingMore = false;
@@ -81,6 +155,8 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
       _loadMoreError = null;
       _topic = null;
       _comics.clear();
+      _visibleComics = const [];
+      _hiddenCount = 0;
     });
     try {
       final topic = await _repository.loadTopic(
@@ -91,15 +167,21 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
         widget.pathWord,
         forceRefresh: forceRefresh,
       );
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
+      _themeIndex.recordComics(data.list);
       setState(() {
         _topic = topic;
         _comics.addAll(data.list);
-        _offset = _comics.length;
+        _offset = data.list.length;
         _total = data.total;
         _hasMore = data.list.isNotEmpty && _offset < _total;
         _loading = false;
+        _recomputeFiltered();
       });
+      await _autoFillRemaining(
+        epoch: epoch,
+        targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
+      );
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -108,7 +190,7 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
           source: 'copy_topic_detail_page.load',
         ),
       );
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _error = NetworkError.message(e);
         _loading = false;
@@ -119,6 +201,8 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
 
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasMore) return;
+    final epoch = _loadEpoch;
+    final visibleBefore = _visibleComics.length;
     setState(() {
       _loadingMore = true;
       _loadMoreError = null;
@@ -128,13 +212,21 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
         widget.pathWord,
         offset: _offset,
       );
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
+      _themeIndex.recordComics(data.list);
       setState(() {
         _comics.addAll(data.list);
-        _offset = _comics.length;
+        _offset += data.list.length;
         _total = data.total;
         _hasMore = data.list.isNotEmpty && _offset < _total;
+        _recomputeFiltered();
       });
+      if (_visibleComics.length <= visibleBefore) {
+        await _autoFillRemaining(
+          epoch: epoch,
+          targetVisibleCount: visibleBefore + 1,
+        );
+      }
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -143,7 +235,7 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
           source: 'copy_topic_detail_page.load_more',
         ),
       );
-      if (mounted) {
+      if (mounted && epoch == _loadEpoch) {
         setState(() => _loadMoreError = NetworkError.message(e));
       }
     }
@@ -262,16 +354,33 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
               hasScrollBody: false,
               child: Center(child: Text(l10n.noContent)),
             )
-          else
+          else if (_visibleComics.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: ComicAllHiddenView(
+                hiddenCount: _hiddenCount,
+                hasMore: _hasMore,
+                loadingMore: _loadingMore,
+                onLoadMore: _loadMore,
+              ),
+            )
+          else ...[
+            if (_hiddenCount > 0)
+              SliverToBoxAdapter(
+                child: ComicHiddenNoticeBar(
+                  hiddenCount: _hiddenCount,
+                  horizontalPadding: hp,
+                ),
+              ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(hp, 0, hp, 0),
               sliver: SliverGrid(
                 gridDelegate: gridDelegate,
                 delegate: SliverChildBuilderDelegate((_, index) {
-                  if (index >= _comics.length) {
+                  if (index >= _visibleComics.length) {
                     return const ComicCardSkeleton();
                   }
-                  final comic = _comics[index];
+                  final comic = _visibleComics[index];
                   final heroTagBase = ComicHeroTags.base(
                     scope: _scope,
                     pathWord: comic.pathWord,
@@ -282,10 +391,11 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
                     heroTagBase: heroTagBase,
                     onTap: () => _openComic(comic, heroTagBase),
                   );
-                }, childCount: _comics.length + (_loadingMore ? 6 : 0)),
+                }, childCount: _visibleComics.length + (_loadingMore ? 6 : 0)),
               ),
             ),
-          if (_comics.isNotEmpty && _hasMore)
+          ],
+          if (_visibleComics.isNotEmpty && _hasMore)
             SliverToBoxAdapter(
               child: LoadMoreFooter(
                 loading: _loadingMore,

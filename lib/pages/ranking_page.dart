@@ -7,12 +7,19 @@ import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/api_ordering.dart';
 import '../models/comic.dart' hide Theme;
+import '../models/general_settings.dart';
 import '../routing/app_router.dart';
+import '../theme/app_icon_sizes.dart';
+import '../theme/app_radius.dart';
+import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
+import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_index.dart';
 import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';
 import '../widgets/back_to_top_button.dart';
 import '../widgets/comic_card_skeleton.dart';
+import '../widgets/comic_filter_widgets.dart';
 import '../widgets/comic_hero_tags.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/load_more_footer.dart';
@@ -53,13 +60,18 @@ class RankingPage extends StatefulWidget {
 
 class _RankingPageState extends State<RankingPage> {
   final _api = ApiClient();
+  final _settings = GeneralSettings();
+  final _themeIndex = ComicThemeIndex.instance;
   List<Comic> _comics = [];
+  List<Comic> _visibleComics = const [];
+  int _hiddenCount = 0;
   bool _loading = true;
   String? _error;
   int _offset = 0;
   int _total = 0;
   bool _loadingMore = false;
   String? _loadMoreError;
+  int _loadEpoch = 0;
   late String _ordering;
 
   final _scrollController = ScrollController();
@@ -67,6 +79,8 @@ class _RankingPageState extends State<RankingPage> {
 
   @override
   void dispose() {
+    _themeIndex.removeListener(_onFilterChanged);
+    _settings.removeListener(_onFilterChanged);
     _scrollController.dispose();
     super.dispose();
   }
@@ -102,9 +116,31 @@ class _RankingPageState extends State<RankingPage> {
       ? l10n.rankingNoThemeWorks
       : l10n.rankingNoComics;
 
+  Set<String> get _exemptThemes =>
+      _isThemeMode ? {widget.themePathWord!} : const <String>{};
+
+  void _recomputeFiltered() {
+    final filtered = ComicContentFilter.filterComics(
+      _comics,
+      settings: _settings,
+      themeIndex: _themeIndex,
+      exemptThemePathWords: _exemptThemes,
+    );
+    _visibleComics = filtered.visible;
+    _hiddenCount = filtered.hiddenCount;
+  }
+
+  void _onFilterChanged() {
+    if (!mounted) return;
+    setState(_recomputeFiltered);
+  }
+
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onFilterChanged);
+    _themeIndex.addListener(_onFilterChanged);
+    unawaited(_themeIndex.ensureLoaded());
     _ordering = _isFilteredMode
         ? ApiOrdering.popular
         : ApiOrdering.datetimeUpdated;
@@ -113,12 +149,64 @@ class _RankingPageState extends State<RankingPage> {
 
   bool get _isFilteredMode => _isAuthorMode || _isThemeMode;
 
+  Future<void> _autoFillRemaining({
+    required int epoch,
+    required int targetVisibleCount,
+  }) async {
+    if (!_settings.isComicFilterActive) return;
+    var extraPages = 0;
+    while (extraPages < ComicContentFilter.maxAutoFillPages &&
+        _offset < _total &&
+        _visibleComics.length < targetVisibleCount) {
+      if (ComicContentFilter.autoFillDelay > Duration.zero) {
+        await Future<void>.delayed(ComicContentFilter.autoFillDelay);
+      }
+      if (!mounted || epoch != _loadEpoch) return;
+      extraPages++;
+      try {
+        final data = await _api.manga.getComicList(
+          ordering: _ordering,
+          offset: _offset,
+          author: widget.authorPathWord,
+          theme: widget.themePathWord,
+        );
+        if (!mounted || epoch != _loadEpoch) return;
+        if (data.list.isEmpty) {
+          setState(() => _total = _offset);
+          return;
+        }
+        _themeIndex.recordComics(data.list);
+        setState(() {
+          _comics.addAll(data.list);
+          _offset += data.list.length;
+          _total = data.total;
+          _recomputeFiltered();
+        });
+      } catch (e, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            e,
+            stackTrace: stack,
+            source: 'ranking_page.auto_fill',
+          ),
+        );
+        if (mounted && epoch == _loadEpoch) {
+          setState(() => _loadMoreError = NetworkError.message(e));
+        }
+        return;
+      }
+    }
+  }
+
   Future<void> _load() async {
+    final epoch = ++_loadEpoch;
     setState(() {
       _loading = true;
       _error = null;
       _loadMoreError = null;
       _comics = [];
+      _visibleComics = const [];
+      _hiddenCount = 0;
       _offset = 0;
     });
     try {
@@ -127,13 +215,19 @@ class _RankingPageState extends State<RankingPage> {
         author: widget.authorPathWord,
         theme: widget.themePathWord,
       );
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
+      _themeIndex.recordComics(data.list);
       setState(() {
-        _comics = data.list;
+        _comics = List.of(data.list);
         _total = data.total;
         _offset = data.list.length;
         _loading = false;
+        _recomputeFiltered();
       });
+      await _autoFillRemaining(
+        epoch: epoch,
+        targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
+      );
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -142,7 +236,7 @@ class _RankingPageState extends State<RankingPage> {
           source: 'ranking_page.load',
         ),
       );
-      if (mounted) {
+      if (mounted && epoch == _loadEpoch) {
         setState(() {
           _loading = false;
           _error = NetworkError.message(e);
@@ -153,6 +247,8 @@ class _RankingPageState extends State<RankingPage> {
 
   Future<void> _loadMore() async {
     if (_loadingMore || _offset >= _total) return;
+    final epoch = _loadEpoch;
+    final visibleBefore = _visibleComics.length;
     setState(() {
       _loadingMore = true;
       _loadMoreError = null;
@@ -164,11 +260,20 @@ class _RankingPageState extends State<RankingPage> {
         author: widget.authorPathWord,
         theme: widget.themePathWord,
       );
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
+      _themeIndex.recordComics(data.list);
       setState(() {
         _comics.addAll(data.list);
-        _offset = _comics.length;
+        _offset += data.list.length;
+        _total = data.list.isEmpty ? _offset : data.total;
+        _recomputeFiltered();
       });
+      if (_visibleComics.length <= visibleBefore) {
+        await _autoFillRemaining(
+          epoch: epoch,
+          targetVisibleCount: visibleBefore + 1,
+        );
+      }
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -177,7 +282,7 @@ class _RankingPageState extends State<RankingPage> {
           source: 'ranking_page.load_more',
         ),
       );
-      if (mounted) {
+      if (mounted && epoch == _loadEpoch) {
         setState(() => _loadMoreError = NetworkError.message(e));
       }
     }
@@ -191,6 +296,8 @@ class _RankingPageState extends State<RankingPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
     final screenWidth = MediaQuery.of(context).size.width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
@@ -201,6 +308,14 @@ class _RankingPageState extends State<RankingPage> {
       mainAxisSpacing: 12,
       crossAxisSpacing: 12,
     );
+
+    final viewingBlockedTheme =
+        _isThemeMode &&
+        _settings.comicFilterEnabled &&
+        ComicContentFilter.isThemeInBlocklist(
+          widget.themePathWord!,
+          settings: _settings,
+        );
 
     return Scaffold(
       appBar: AppBar(
@@ -263,6 +378,63 @@ class _RankingPageState extends State<RankingPage> {
               child: CustomScrollView(
                 controller: _scrollController,
                 slivers: [
+                  if (viewingBlockedTheme)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          hp,
+                          AppSpacing.sm,
+                          hp,
+                          AppSpacing.xs,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                            vertical: AppSpacing.xs,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.secondaryContainer.withValues(alpha: 0.7),
+                            borderRadius: AppRadius.mdR,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.info_outline_rounded,
+                                size: AppIconSize.sm,
+                                color: cs.onSecondaryContainer,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Expanded(
+                                child: Text(
+                                  l10n.comicFilterViewingBlockedThemeNotice(
+                                    _title(l10n),
+                                  ),
+                                  style: tt.bodySmall?.copyWith(
+                                    color: cs.onSecondaryContainer,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => unawaited(
+                                  _settings.removeComicBlockedTheme(
+                                    widget.themePathWord!,
+                                  ),
+                                ),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.sm,
+                                  ),
+                                ),
+                                child: Text(l10n.comicFilterUnblockTagAction),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   if (_comics.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
@@ -270,37 +442,59 @@ class _RankingPageState extends State<RankingPage> {
                           ? Center(child: Text(_emptyText(l10n)))
                           : ErrorRetryView(message: _error, onRetry: _load),
                     )
-                  else
+                  else if (_visibleComics.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: ComicAllHiddenView(
+                        hiddenCount: _hiddenCount,
+                        hasMore: _offset < _total,
+                        loadingMore: _loadingMore,
+                        onLoadMore: _loadMore,
+                      ),
+                    )
+                  else ...[
+                    if (_hiddenCount > 0)
+                      SliverToBoxAdapter(
+                        child: ComicHiddenNoticeBar(
+                          hiddenCount: _hiddenCount,
+                          horizontalPadding: hp,
+                        ),
+                      ),
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(hp, 12, hp, 0),
                       sliver: SliverGrid(
                         gridDelegate: gridDelegate,
-                        delegate: SliverChildBuilderDelegate((_, i) {
-                          if (i >= _comics.length) {
-                            return const ComicCardSkeleton();
-                          }
-                          final comic = _comics[i];
-                          final heroTagBase = ComicHeroTags.base(
-                            scope: _scope,
-                            pathWord: comic.pathWord,
-                            index: i,
-                          );
-                          return ComicCard(
-                            comic: comic,
-                            heroTagBase: heroTagBase,
-                            onTap: () => context.pushNamed(
-                              AppRoutes.comicDetail,
-                              pathParameters: {'pathWord': comic.pathWord},
-                              extra: ComicDetailExtra(
-                                initialComic: comic,
-                                heroTagBase: heroTagBase,
+                        delegate: SliverChildBuilderDelegate(
+                          (_, i) {
+                            if (i >= _visibleComics.length) {
+                              return const ComicCardSkeleton();
+                            }
+                            final comic = _visibleComics[i];
+                            final heroTagBase = ComicHeroTags.base(
+                              scope: _scope,
+                              pathWord: comic.pathWord,
+                              index: i,
+                            );
+                            return ComicCard(
+                              comic: comic,
+                              heroTagBase: heroTagBase,
+                              onTap: () => context.pushNamed(
+                                AppRoutes.comicDetail,
+                                pathParameters: {'pathWord': comic.pathWord},
+                                extra: ComicDetailExtra(
+                                  initialComic: comic,
+                                  heroTagBase: heroTagBase,
+                                ),
                               ),
-                            ),
-                          );
-                        }, childCount: _comics.length + (_loadingMore ? 6 : 0)),
+                            );
+                          },
+                          childCount:
+                              _visibleComics.length + (_loadingMore ? 6 : 0),
+                        ),
                       ),
                     ),
-                  if (_comics.isNotEmpty && _offset < _total)
+                  ],
+                  if (_visibleComics.isNotEmpty && _offset < _total)
                     SliverToBoxAdapter(
                       child: LoadMoreFooter(
                         loading: _loadingMore,

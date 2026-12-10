@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/comic.dart' hide Theme;
+import '../models/general_settings.dart';
 import '../routing/app_router.dart';
 import '../theme/app_spacing.dart';
+import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_index.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';
@@ -14,6 +19,7 @@ import '../widgets/app_hero.dart';
 import '../widgets/back_to_top_button.dart';
 import '../widgets/comic_card_skeleton.dart';
 import '../widgets/comic_card_surface.dart';
+import '../widgets/comic_filter_widgets.dart';
 import '../widgets/comic_hero_tags.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/error_retry_view.dart';
@@ -45,13 +51,18 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
   static const _pageSize = 21;
 
   final _api = ApiClient();
+  final _settings = GeneralSettings();
+  final _themeIndex = ComicThemeIndex.instance;
   final List<Comic> _comics = [];
+  List<Comic> _visibleComics = const [];
+  int _hiddenCount = 0;
   bool _loading = true;
   bool _loadingMore = false;
   int _offset = 0;
   int _total = 0;
   String? _error;
   String? _loadMoreError;
+  int _loadEpoch = 0;
   String _rankDateType = 'day';
   String _rankAudienceType = 'male';
 
@@ -84,14 +95,34 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
     }
   }
 
+  void _recomputeFiltered() {
+    final filtered = ComicContentFilter.filterComics(
+      _comics,
+      settings: _settings,
+      themeIndex: _themeIndex,
+    );
+    _visibleComics = filtered.visible;
+    _hiddenCount = filtered.hiddenCount;
+  }
+
+  void _onFilterChanged() {
+    if (!mounted) return;
+    setState(_recomputeFiltered);
+  }
+
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onFilterChanged);
+    _themeIndex.addListener(_onFilterChanged);
+    unawaited(_themeIndex.ensureLoaded());
     _load();
   }
 
   @override
   void dispose() {
+    _themeIndex.removeListener(_onFilterChanged);
+    _settings.removeListener(_onFilterChanged);
     _scrollController.dispose();
     super.dispose();
   }
@@ -122,26 +153,72 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
     }
   }
 
+  Future<void> _autoFillRemaining({
+    required int epoch,
+    required int targetVisibleCount,
+  }) async {
+    if (!_settings.isComicFilterActive) return;
+    var extraPages = 0;
+    while (extraPages < ComicContentFilter.maxAutoFillPages &&
+        _offset < _total &&
+        _visibleComics.length < targetVisibleCount) {
+      if (ComicContentFilter.autoFillDelay > Duration.zero) {
+        await Future<void>.delayed(ComicContentFilter.autoFillDelay);
+      }
+      if (!mounted || epoch != _loadEpoch) return;
+      extraPages++;
+      try {
+        final data = await _fetch(_offset);
+        if (!mounted || epoch != _loadEpoch) return;
+        if (data.list.isEmpty) {
+          setState(() => _total = _offset);
+          return;
+        }
+        _themeIndex.recordComics(data.list);
+        setState(() {
+          _comics.addAll(data.list);
+          _offset += data.list.length;
+          _total = data.total;
+          _recomputeFiltered();
+        });
+      } catch (e) {
+        if (mounted && epoch == _loadEpoch) {
+          setState(() => _loadMoreError = NetworkError.message(e));
+        }
+        return;
+      }
+    }
+  }
+
   Future<void> _load() async {
+    final epoch = ++_loadEpoch;
     setState(() {
       _loading = true;
       _error = null;
       _loadMoreError = null;
       _comics.clear();
+      _visibleComics = const [];
+      _hiddenCount = 0;
       _offset = 0;
       _total = 0;
     });
     try {
       final data = await _fetch(0);
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
+      _themeIndex.recordComics(data.list);
       setState(() {
         _comics.addAll(data.list);
-        _offset = _comics.length;
+        _offset = data.list.length;
         _total = data.total;
         _loading = false;
+        _recomputeFiltered();
       });
+      await _autoFillRemaining(
+        epoch: epoch,
+        targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
+      );
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
       setState(() {
         _error = NetworkError.message(e);
         _loading = false;
@@ -151,21 +228,33 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
 
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || _offset >= _total) return;
+    final epoch = _loadEpoch;
+    final visibleBefore = _visibleComics.length;
     setState(() {
       _loadingMore = true;
       _loadMoreError = null;
     });
     try {
       final data = await _fetch(_offset);
-      if (!mounted) return;
+      if (!mounted || epoch != _loadEpoch) return;
+      _themeIndex.recordComics(data.list);
       setState(() {
         _comics.addAll(data.list);
-        _offset = _comics.length;
-        _total = data.total;
+        _offset += data.list.length;
+        _total = data.list.isEmpty ? _offset : data.total;
+        _recomputeFiltered();
       });
+      if (_visibleComics.length <= visibleBefore) {
+        await _autoFillRemaining(
+          epoch: epoch,
+          targetVisibleCount: visibleBefore + 1,
+        );
+      }
     } catch (e) {
       // Keep the current list visible; the next scroll can retry.
-      if (mounted) setState(() => _loadMoreError = NetworkError.message(e));
+      if (mounted && epoch == _loadEpoch) {
+        setState(() => _loadMoreError = NetworkError.message(e));
+      }
     }
     if (mounted) {
       setState(() => _loadingMore = false);
@@ -259,30 +348,50 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
                 hasScrollBody: false,
                 child: _CopyListError(message: _error, onRetry: _load),
               )
+            else if (_comics.isNotEmpty && _visibleComics.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: ComicAllHiddenView(
+                  hiddenCount: _hiddenCount,
+                  hasMore: _offset < _total,
+                  loadingMore: _loadingMore,
+                  onLoadMore: _loadMore,
+                ),
+              )
             else ...[
+              if (_hiddenCount > 0)
+                SliverToBoxAdapter(
+                  child: ComicHiddenNoticeBar(
+                    hiddenCount: _hiddenCount,
+                    horizontalPadding: hp,
+                  ),
+                ),
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hp, 12, hp, 0),
                 sliver: SliverGrid(
                   gridDelegate: gridDelegate,
-                  delegate: SliverChildBuilderDelegate((_, i) {
-                    if (i >= _comics.length) {
-                      return const ComicCardSkeleton();
-                    }
-                    final comic = _comics[i];
-                    final heroTagBase = ComicHeroTags.base(
-                      scope: _scope,
-                      pathWord: comic.pathWord,
-                      index: i,
-                    );
-                    return _CopyListComicCard(
-                      comic: comic,
-                      heroTagBase: heroTagBase,
-                      onTap: () => _openComic(comic, heroTagBase),
-                    );
-                  }, childCount: _comics.length + (_loadingMore ? 6 : 0)),
+                  delegate: SliverChildBuilderDelegate(
+                    (_, i) {
+                      if (i >= _visibleComics.length) {
+                        return const ComicCardSkeleton();
+                      }
+                      final comic = _visibleComics[i];
+                      final heroTagBase = ComicHeroTags.base(
+                        scope: _scope,
+                        pathWord: comic.pathWord,
+                        index: i,
+                      );
+                      return _CopyListComicCard(
+                        comic: comic,
+                        heroTagBase: heroTagBase,
+                        onTap: () => _openComic(comic, heroTagBase),
+                      );
+                    },
+                    childCount: _visibleComics.length + (_loadingMore ? 6 : 0),
+                  ),
                 ),
               ),
-              if (_comics.isNotEmpty && _offset < _total)
+              if (_visibleComics.isNotEmpty && _offset < _total)
                 SliverToBoxAdapter(
                   child: LoadMoreFooter(
                     loading: _loadingMore,

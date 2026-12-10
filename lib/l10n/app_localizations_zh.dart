@@ -5135,6 +5135,159 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get favoriteImagesImportOpenGallery => '去图片收藏查看';
+
+  @override
+  String get comicFilterTitle => '漫画屏蔽';
+
+  @override
+  String get comicFilterGeneralSubtitleEmpty => '按题材标签或关键词隐藏不想看到的漫画';
+
+  @override
+  String comicFilterGeneralSubtitleActive(int count) {
+    return '已启用 · $count 条规则';
+  }
+
+  @override
+  String comicFilterGeneralSubtitlePaused(int count) {
+    return '已暂停 · $count 条规则';
+  }
+
+  @override
+  String get comicFilterButtonLabel => '屏蔽';
+
+  @override
+  String comicFilterButtonCountLabel(int count) {
+    return '屏蔽 $count';
+  }
+
+  @override
+  String get comicFilterButtonPausedLabel => '屏蔽(暂停)';
+
+  @override
+  String get comicFilterEnabledTitle => '启用漫画内容屏蔽';
+
+  @override
+  String get comicFilterEnabledSubtitle => '在发现、搜索、首页与榜单生效，不影响个人书架与阅读记录';
+
+  @override
+  String comicFilterActiveRulesTitle(int count) {
+    return '已添加的屏蔽规则（$count）';
+  }
+
+  @override
+  String get comicFilterClearAll => '清空';
+
+  @override
+  String get comicFilterClearConfirmTitle => '清空屏蔽规则';
+
+  @override
+  String comicFilterClearConfirmContent(int count) {
+    return '确定清除全部 $count 条标签与关键词屏蔽规则吗？';
+  }
+
+  @override
+  String get comicFilterClearedToast => '已清空屏蔽规则';
+
+  @override
+  String get comicFilterThemesSection => '屏蔽题材标签';
+
+  @override
+  String get comicFilterThemesSearchHint => '搜索题材标签（支持简繁 / 拼音，如 bl、耽美）…';
+
+  @override
+  String get comicFilterThemesHint => '点选即可屏蔽对应题材；也可在发现页或漫画详情页长按标签快捷屏蔽';
+
+  @override
+  String get comicFilterThemesEmptySearch => '没有匹配的题材标签';
+
+  @override
+  String get comicFilterThemesLoadFailed => '题材标签加载失败';
+
+  @override
+  String get comicFilterKeywordsSection => '屏蔽关键词（补充）';
+
+  @override
+  String get comicFilterKeywordsHint =>
+      '匹配漫画标题与题材标签（繁简统一，英文词按单词边界匹配防误伤），可补齐首页/搜索未返回标签的漏网项';
+
+  @override
+  String get comicFilterKeywordInputHint => '输入关键词（如 BL、耽美、ABO）';
+
+  @override
+  String get comicFilterKeywordAdd => '添加';
+
+  @override
+  String get comicFilterKeywordDuplicate => '该关键词已在屏蔽列表中';
+
+  @override
+  String comicFilterKeywordChipPrefix(String word) {
+    return '词：$word';
+  }
+
+  @override
+  String comicFilterHiddenNotice(int count) {
+    return '已屏蔽 $count 部漫画';
+  }
+
+  @override
+  String get comicFilterManageAction => '管理';
+
+  @override
+  String get comicFilterPauseAction => '临时关闭';
+
+  @override
+  String get comicFilterResumeAction => '开启屏蔽';
+
+  @override
+  String comicFilterAllHiddenTitle(int count) {
+    return '当前已加载的 $count 部漫画均被屏蔽规则隐藏';
+  }
+
+  @override
+  String get comicFilterLoadMoreAction => '继续加载更多';
+
+  @override
+  String get comicFilterBlockedTagsGroup => '已屏蔽题材（长按取消）';
+
+  @override
+  String comicFilterToggleTagBlockTitle(String name) {
+    return '屏蔽题材「$name」？';
+  }
+
+  @override
+  String comicFilterToggleTagUnblockTitle(String name) {
+    return '取消屏蔽题材「$name」？';
+  }
+
+  @override
+  String get comicFilterToggleTagBlockContent =>
+      '找漫画时将自动隐藏带有该标签的作品，不影响书架和阅读历史。';
+
+  @override
+  String get comicFilterToggleTagUnblockContent => '取消后，带有该标签的漫画将重新显示在列表页。';
+
+  @override
+  String comicFilterTagBlockedToast(String name) {
+    return '已屏蔽题材「$name」';
+  }
+
+  @override
+  String comicFilterTagUnblockedToast(String name) {
+    return '已取消屏蔽题材「$name」';
+  }
+
+  @override
+  String comicFilterDetailMatchedNotice(String reasons) {
+    return '命中屏蔽规则：$reasons（仅提示，不影响查看）';
+  }
+
+  @override
+  String comicFilterViewingBlockedThemeNotice(String name) {
+    return '当前正在浏览已屏蔽的题材「$name」，已对本页临时放行';
+  }
+
+  @override
+  String get comicFilterUnblockTagAction => '取消屏蔽';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -10268,4 +10421,157 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get favoriteImagesImportOpenGallery => '前往圖片收藏檢視';
+
+  @override
+  String get comicFilterTitle => '漫畫屏蔽';
+
+  @override
+  String get comicFilterGeneralSubtitleEmpty => '按題材標籤或關鍵字隱藏不想看到的漫畫';
+
+  @override
+  String comicFilterGeneralSubtitleActive(int count) {
+    return '已啟用 · $count 條規則';
+  }
+
+  @override
+  String comicFilterGeneralSubtitlePaused(int count) {
+    return '已暫停 · $count 條規則';
+  }
+
+  @override
+  String get comicFilterButtonLabel => '屏蔽';
+
+  @override
+  String comicFilterButtonCountLabel(int count) {
+    return '屏蔽 $count';
+  }
+
+  @override
+  String get comicFilterButtonPausedLabel => '屏蔽(暫停)';
+
+  @override
+  String get comicFilterEnabledTitle => '啟用漫畫內容屏蔽';
+
+  @override
+  String get comicFilterEnabledSubtitle => '在發現、搜尋、首頁與榜單生效，不影響個人書架與閱讀記錄';
+
+  @override
+  String comicFilterActiveRulesTitle(int count) {
+    return '已新增的屏蔽規則（$count）';
+  }
+
+  @override
+  String get comicFilterClearAll => '清空';
+
+  @override
+  String get comicFilterClearConfirmTitle => '清空屏蔽規則';
+
+  @override
+  String comicFilterClearConfirmContent(int count) {
+    return '確定清除全部 $count 條標籤與關鍵字屏蔽規則嗎？';
+  }
+
+  @override
+  String get comicFilterClearedToast => '已清空屏蔽規則';
+
+  @override
+  String get comicFilterThemesSection => '屏蔽題材標籤';
+
+  @override
+  String get comicFilterThemesSearchHint => '搜尋題材標籤（支援簡繁 / 拼音，如 bl、耽美）…';
+
+  @override
+  String get comicFilterThemesHint => '點選即可屏蔽對應題材；也可在發現頁或漫畫詳情頁長按標籤快捷屏蔽';
+
+  @override
+  String get comicFilterThemesEmptySearch => '沒有符合的題材標籤';
+
+  @override
+  String get comicFilterThemesLoadFailed => '題材標籤載入失敗';
+
+  @override
+  String get comicFilterKeywordsSection => '屏蔽關鍵字（補充）';
+
+  @override
+  String get comicFilterKeywordsHint =>
+      '比對漫畫標題與題材標籤（繁簡統一，英文詞按單詞邊界比對防誤傷），可補齊首頁/搜尋未回傳標籤的漏網項';
+
+  @override
+  String get comicFilterKeywordInputHint => '輸入關鍵字（如 BL、耽美、ABO）';
+
+  @override
+  String get comicFilterKeywordAdd => '新增';
+
+  @override
+  String get comicFilterKeywordDuplicate => '該關鍵字已在屏蔽列表中';
+
+  @override
+  String comicFilterKeywordChipPrefix(String word) {
+    return '詞：$word';
+  }
+
+  @override
+  String comicFilterHiddenNotice(int count) {
+    return '已屏蔽 $count 部漫畫';
+  }
+
+  @override
+  String get comicFilterManageAction => '管理';
+
+  @override
+  String get comicFilterPauseAction => '暫時關閉';
+
+  @override
+  String get comicFilterResumeAction => '開啟屏蔽';
+
+  @override
+  String comicFilterAllHiddenTitle(int count) {
+    return '目前已載入的 $count 部漫畫均被屏蔽規則隱藏';
+  }
+
+  @override
+  String get comicFilterLoadMoreAction => '繼續載入更多';
+
+  @override
+  String get comicFilterBlockedTagsGroup => '已屏蔽題材（長按取消）';
+
+  @override
+  String comicFilterToggleTagBlockTitle(String name) {
+    return '屏蔽題材「$name」？';
+  }
+
+  @override
+  String comicFilterToggleTagUnblockTitle(String name) {
+    return '取消屏蔽題材「$name」？';
+  }
+
+  @override
+  String get comicFilterToggleTagBlockContent =>
+      '找漫畫時將自動隱藏帶有該標籤的作品，不影響書架和閱讀歷史。';
+
+  @override
+  String get comicFilterToggleTagUnblockContent => '取消後，帶有該標籤的漫畫將重新顯示在列表頁。';
+
+  @override
+  String comicFilterTagBlockedToast(String name) {
+    return '已屏蔽題材「$name」';
+  }
+
+  @override
+  String comicFilterTagUnblockedToast(String name) {
+    return '已取消屏蔽題材「$name」';
+  }
+
+  @override
+  String comicFilterDetailMatchedNotice(String reasons) {
+    return '命中屏蔽規則：$reasons（僅提示，不影響檢視）';
+  }
+
+  @override
+  String comicFilterViewingBlockedThemeNotice(String name) {
+    return '目前正在瀏覽已屏蔽的題材「$name」，已對本頁暫時放行';
+  }
+
+  @override
+  String get comicFilterUnblockTagAction => '取消屏蔽';
 }

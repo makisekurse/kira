@@ -53,6 +53,7 @@ extension _CacheEntryFormat on _CacheManagementPageState {
       'reader_',
       'image_',
       'comment_',
+      'comic_filter_',
       'auto_check_',
       'skipped_update_',
       'update_mirror_',

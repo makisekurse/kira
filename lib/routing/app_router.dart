@@ -13,6 +13,7 @@ import '../pages/bookshelf_page.dart';
 import '../pages/browse_history_page.dart';
 import '../pages/cache_management_page.dart';
 import '../pages/comic_detail_page.dart';
+import '../pages/comic_filter_page.dart';
 import '../pages/copy_manga_list_page.dart';
 import '../pages/copy_topic_detail_page.dart';
 import '../pages/copy_topic_list_page.dart';
@@ -80,6 +81,7 @@ final class AppRoutes {
   static const webviewLogin = 'webview_login';
   static const accountCenter = 'account_center';
   static const general = 'general';
+  static const comicFilter = 'comic_filter';
   static const backup = 'backup';
   static const appearance = 'appearance';
   static const network = 'network';
@@ -477,6 +479,11 @@ GoRouter createAppRouter() {
         path: '/general',
         name: AppRoutes.general,
         builder: (_, _) => const GeneralPage(),
+      ),
+      GoRoute(
+        path: '/general/comic-filter',
+        name: AppRoutes.comicFilter,
+        builder: (_, _) => const ComicFilterPage(),
       ),
       GoRoute(
         path: '/general/backup',

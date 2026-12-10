@@ -309,7 +309,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('后台全量自动补齐多页并写入完整缓存，跨页更新一步筛出不再空翻', (tester) async {
+  testWidgets('后台全量自动补齐多页并写入完整缓存，跨页更新一步筛出不再空翻，且不弹出同步横幅', (tester) async {
     await tester.runAsync(() async {
       await BookshelfUpdateStore.comics.markSeen('第一页无更新', 'same');
       await BookshelfUpdateStore.comics.markSeen('第二页真更新', 'old');
@@ -320,6 +320,8 @@ void main() {
     h.manga.pages[1] = [_item('第二页真更新')];
     await h.pump(tester);
 
+    // 同步期间及完成后均不显示「正在同步书架」横幅
+    expect(find.textContaining('正在同步书架'), findsNothing);
     // 后台已自动同步完两页并把全量结果落入缓存
     expect(h.comicRepo.cached?.items.length, 2);
     expect(find.text('有更新 (1)'), findsOneWidget);

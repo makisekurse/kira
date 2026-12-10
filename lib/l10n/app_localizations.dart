@@ -9308,6 +9308,252 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'去图片收藏查看'**
   String get favoriteImagesImportOpenGallery;
+
+  /// No description provided for @comicFilterTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画屏蔽'**
+  String get comicFilterTitle;
+
+  /// No description provided for @comicFilterGeneralSubtitleEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'按题材标签或关键词隐藏不想看到的漫画'**
+  String get comicFilterGeneralSubtitleEmpty;
+
+  /// No description provided for @comicFilterGeneralSubtitleActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'已启用 · {count} 条规则'**
+  String comicFilterGeneralSubtitleActive(int count);
+
+  /// No description provided for @comicFilterGeneralSubtitlePaused.
+  ///
+  /// In zh, this message translates to:
+  /// **'已暂停 · {count} 条规则'**
+  String comicFilterGeneralSubtitlePaused(int count);
+
+  /// No description provided for @comicFilterButtonLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏蔽'**
+  String get comicFilterButtonLabel;
+
+  /// No description provided for @comicFilterButtonCountLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏蔽 {count}'**
+  String comicFilterButtonCountLabel(int count);
+
+  /// No description provided for @comicFilterButtonPausedLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏蔽(暂停)'**
+  String get comicFilterButtonPausedLabel;
+
+  /// No description provided for @comicFilterEnabledTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用漫画内容屏蔽'**
+  String get comicFilterEnabledTitle;
+
+  /// No description provided for @comicFilterEnabledSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'在发现、搜索、首页与榜单生效，不影响个人书架与阅读记录'**
+  String get comicFilterEnabledSubtitle;
+
+  /// No description provided for @comicFilterActiveRulesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'已添加的屏蔽规则（{count}）'**
+  String comicFilterActiveRulesTitle(int count);
+
+  /// No description provided for @comicFilterClearAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空'**
+  String get comicFilterClearAll;
+
+  /// No description provided for @comicFilterClearConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空屏蔽规则'**
+  String get comicFilterClearConfirmTitle;
+
+  /// No description provided for @comicFilterClearConfirmContent.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定清除全部 {count} 条标签与关键词屏蔽规则吗？'**
+  String comicFilterClearConfirmContent(int count);
+
+  /// No description provided for @comicFilterClearedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清空屏蔽规则'**
+  String get comicFilterClearedToast;
+
+  /// No description provided for @comicFilterThemesSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏蔽题材标签'**
+  String get comicFilterThemesSection;
+
+  /// No description provided for @comicFilterThemesSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索题材标签（支持简繁 / 拼音，如 bl、耽美）…'**
+  String get comicFilterThemesSearchHint;
+
+  /// No description provided for @comicFilterThemesHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点选即可屏蔽对应题材；也可在发现页或漫画详情页长按标签快捷屏蔽'**
+  String get comicFilterThemesHint;
+
+  /// No description provided for @comicFilterThemesEmptySearch.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配的题材标签'**
+  String get comicFilterThemesEmptySearch;
+
+  /// No description provided for @comicFilterThemesLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'题材标签加载失败'**
+  String get comicFilterThemesLoadFailed;
+
+  /// No description provided for @comicFilterKeywordsSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏蔽关键词（补充）'**
+  String get comicFilterKeywordsSection;
+
+  /// No description provided for @comicFilterKeywordsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'匹配漫画标题与题材标签（繁简统一，英文词按单词边界匹配防误伤），可补齐首页/搜索未返回标签的漏网项'**
+  String get comicFilterKeywordsHint;
+
+  /// No description provided for @comicFilterKeywordInputHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入关键词（如 BL、耽美、ABO）'**
+  String get comicFilterKeywordInputHint;
+
+  /// No description provided for @comicFilterKeywordAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加'**
+  String get comicFilterKeywordAdd;
+
+  /// No description provided for @comicFilterKeywordDuplicate.
+  ///
+  /// In zh, this message translates to:
+  /// **'该关键词已在屏蔽列表中'**
+  String get comicFilterKeywordDuplicate;
+
+  /// No description provided for @comicFilterKeywordChipPrefix.
+  ///
+  /// In zh, this message translates to:
+  /// **'词：{word}'**
+  String comicFilterKeywordChipPrefix(String word);
+
+  /// No description provided for @comicFilterHiddenNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已屏蔽 {count} 部漫画'**
+  String comicFilterHiddenNotice(int count);
+
+  /// No description provided for @comicFilterManageAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'管理'**
+  String get comicFilterManageAction;
+
+  /// No description provided for @comicFilterPauseAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'临时关闭'**
+  String get comicFilterPauseAction;
+
+  /// No description provided for @comicFilterResumeAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启屏蔽'**
+  String get comicFilterResumeAction;
+
+  /// No description provided for @comicFilterAllHiddenTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前已加载的 {count} 部漫画均被屏蔽规则隐藏'**
+  String comicFilterAllHiddenTitle(int count);
+
+  /// No description provided for @comicFilterLoadMoreAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续加载更多'**
+  String get comicFilterLoadMoreAction;
+
+  /// No description provided for @comicFilterBlockedTagsGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'已屏蔽题材（长按取消）'**
+  String get comicFilterBlockedTagsGroup;
+
+  /// No description provided for @comicFilterToggleTagBlockTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏蔽题材「{name}」？'**
+  String comicFilterToggleTagBlockTitle(String name);
+
+  /// No description provided for @comicFilterToggleTagUnblockTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消屏蔽题材「{name}」？'**
+  String comicFilterToggleTagUnblockTitle(String name);
+
+  /// No description provided for @comicFilterToggleTagBlockContent.
+  ///
+  /// In zh, this message translates to:
+  /// **'找漫画时将自动隐藏带有该标签的作品，不影响书架和阅读历史。'**
+  String get comicFilterToggleTagBlockContent;
+
+  /// No description provided for @comicFilterToggleTagUnblockContent.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消后，带有该标签的漫画将重新显示在列表页。'**
+  String get comicFilterToggleTagUnblockContent;
+
+  /// No description provided for @comicFilterTagBlockedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已屏蔽题材「{name}」'**
+  String comicFilterTagBlockedToast(String name);
+
+  /// No description provided for @comicFilterTagUnblockedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消屏蔽题材「{name}」'**
+  String comicFilterTagUnblockedToast(String name);
+
+  /// No description provided for @comicFilterDetailMatchedNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'命中屏蔽规则：{reasons}（仅提示，不影响查看）'**
+  String comicFilterDetailMatchedNotice(String reasons);
+
+  /// No description provided for @comicFilterViewingBlockedThemeNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前正在浏览已屏蔽的题材「{name}」，已对本页临时放行'**
+  String comicFilterViewingBlockedThemeNotice(String name);
+
+  /// No description provided for @comicFilterUnblockTagAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消屏蔽'**
+  String get comicFilterUnblockTagAction;
 }
 
 class _AppLocalizationsDelegate

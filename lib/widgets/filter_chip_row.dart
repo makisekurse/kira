@@ -34,12 +34,14 @@ class FilterChipOption {
 class FilterChipRow extends StatelessWidget {
   final List<FilterChipOption> options;
   final ValueChanged<FilterChipOption> onTap;
+  final ValueChanged<FilterChipOption>? onLongPress;
   final Widget? trailing;
 
   const FilterChipRow({
     super.key,
     required this.options,
     required this.onTap,
+    this.onLongPress,
     this.trailing,
   });
 
@@ -71,7 +73,7 @@ class FilterChipRow extends StatelessWidget {
           final fg = option.selected
               ? cs.onSecondaryContainer
               : cs.onSurfaceVariant;
-          return FilterChip(
+          final chip = FilterChip(
             avatar: option.icon == null
                 ? null
                 : Icon(option.icon, size: AppIconSize.sm, color: fg),
@@ -81,6 +83,11 @@ class FilterChipRow extends StatelessWidget {
             labelStyle: tt.labelLarge?.copyWith(color: fg),
             onSelected: (_) => onTap(option),
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          );
+          if (onLongPress == null || option.value.isEmpty) return chip;
+          return GestureDetector(
+            onLongPress: () => onLongPress!(option),
+            child: chip,
           );
         },
       ),
@@ -192,12 +199,16 @@ class AllTagsGrid extends StatelessWidget {
   final List<FilterTagOption> tags;
   final String? selectedTag;
   final ValueChanged<String?> onSelected;
+  final Set<String> blockedTags;
+  final ValueChanged<FilterTagOption>? onLongPressTag;
 
   const AllTagsGrid({
     super.key,
     required this.tags,
     required this.selectedTag,
     required this.onSelected,
+    this.blockedTags = const {},
+    this.onLongPressTag,
   });
 
   /// 数量的紧凑显示：11376 -> 1.1万。与漫画详情页 formatPopular 同规则。
@@ -217,47 +228,99 @@ class AllTagsGrid extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
-    FilterChip chip({
+    final normalTags = <FilterTagOption>[];
+    final mutedBlockedTags = <FilterTagOption>[];
+    for (final t in tags) {
+      final pw = t.pathWord.trim().toLowerCase();
+      if (blockedTags.isNotEmpty && blockedTags.contains(pw)) {
+        mutedBlockedTags.add(t);
+      } else {
+        normalTags.add(t);
+      }
+    }
+
+    Widget chip({
       required Widget label,
       required bool selected,
       required VoidCallback onSelected,
-    }) => FilterChip(
-      // label 撑开后，chip 的可见边框与点击区域才会一起填满分配的宽度。
-      label: Center(heightFactor: 1, child: label),
-      selected: selected,
-      showCheckmark: false,
-      onSelected: (_) => onSelected(),
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      VoidCallback? onLongPress,
+      bool blocked = false,
+    }) {
+      final widget = FilterChip(
+        avatar: blocked
+            ? Icon(Icons.block_rounded, size: AppIconSize.xs, color: cs.error)
+            : null,
+        // label 撑开后，chip 的可见边框与点击区域才会一起填满分配的宽度。
+        label: Center(heightFactor: 1, child: label),
+        selected: selected,
+        showCheckmark: false,
+        onSelected: (_) => onSelected(),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      );
+      if (onLongPress == null) return widget;
+      return GestureDetector(onLongPress: onLongPress, child: widget);
+    }
+
+    Widget buildTagChip(FilterTagOption t, {bool blocked = false}) => chip(
+      // 数字作为次级信息内联在名字后：小一号 + 降透明度，
+      // 避免 4~5 位长数字喧宾夺主。
+      label: Text.rich(
+        TextSpan(
+          text: t.name,
+          style: blocked
+              ? TextStyle(
+                  color: cs.onSurfaceVariant,
+                  decoration: TextDecoration.lineThrough,
+                )
+              : null,
+          children: [
+            if (t.count > 0)
+              TextSpan(
+                text: ' ${_formatCount(l10n, t.count)}',
+                style: tt.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                  decoration: TextDecoration.none,
+                ),
+              ),
+          ],
+        ),
+      ),
+      selected: selectedTag == t.pathWord,
+      blocked: blocked,
+      onSelected: () => onSelected(t.pathWord),
+      onLongPress: onLongPressTag == null ? null : () => onLongPressTag!(t),
     );
 
-    return _JustifiedTagWrap(
+    final mainGrid = _JustifiedTagWrap(
       children: [
         chip(
           label: Text(l10n.searchFilterAll),
           selected: selectedTag == null,
           onSelected: () => onSelected(null),
         ),
-        for (final t in tags)
-          chip(
-            // 数字作为次级信息内联在名字后：小一号 + 降透明度，
-            // 避免 4~5 位长数字喧宾夺主。
-            label: Text.rich(
-              TextSpan(
-                text: t.name,
-                children: [
-                  if (t.count > 0)
-                    TextSpan(
-                      text: ' ${_formatCount(l10n, t.count)}',
-                      style: tt.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            selected: selectedTag == t.pathWord,
-            onSelected: () => onSelected(t.pathWord),
-          ),
+        for (final t in normalTags) buildTagChip(t),
+      ],
+    );
+
+    if (mutedBlockedTags.isEmpty) return mainGrid;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        mainGrid,
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          l10n.comicFilterBlockedTagsGroup,
+          style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final t in mutedBlockedTags) buildTagChip(t, blocked: true),
+          ],
+        ),
       ],
     );
   }

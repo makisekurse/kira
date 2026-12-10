@@ -20,6 +20,8 @@ import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
+import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_index.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/network_error.dart';
 import '../utils/settings_rebuild_guard.dart';
@@ -28,6 +30,7 @@ import '../widgets/app_hero.dart';
 import '../widgets/branch_bottom_slack.dart';
 import '../widgets/collapsible_content.dart';
 import '../widgets/comic_card_surface.dart';
+import '../widgets/comic_filter_widgets.dart';
 import '../widgets/comic_hero_tags.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/crossfade_carousel.dart';
@@ -88,6 +91,7 @@ class _HomePageState extends ConsumerState<HomePage>
     with SettingsRebuildGuard<HomePage>, BranchDeferredInit {
   MangaHomeRepository get _repo => ref.read(mangaHomeRepositoryProvider);
   late final UserManager _user = ref.read(userManagerProvider);
+  final _themeIndex = ComicThemeIndex.instance;
   MangaHome? _home;
   CopyMangaHome? _copyHome;
   String? _activeSource; // 当前已加载的数据源
@@ -100,25 +104,37 @@ class _HomePageState extends ConsumerState<HomePage>
   void initState() {
     super.initState();
     _user.addListener(handleSettingsChanged);
+    _themeIndex.addListener(_onThemeIndexChanged);
     _activeSource = _user.mangaHomeSource;
     deferInitialLoadToBranchActivation();
   }
 
   @override
   void onBranchFirstActivated() {
+    unawaited(_themeIndex.ensureLoaded());
     _loadFromCache();
     _load();
   }
 
   @override
   void dispose() {
+    _themeIndex.removeListener(_onThemeIndexChanged);
     _user.removeListener(handleSettingsChanged);
     super.dispose();
   }
 
-  /// 首页只用到这两项；其余设置（阅读器亮度等）变化时不再重建整棵树。
+  void _onThemeIndexChanged() {
+    if (!mounted || !_user.general.isComicFilterActive) return;
+    setState(() {});
+  }
+
+  /// 首页只用到这三项；其余设置（阅读器亮度等）变化时不再重建整棵树。
   @override
-  Object watchedSettings() => (_user.bannerVisible, _user.mangaHomeSource);
+  Object watchedSettings() => (
+    _user.bannerVisible,
+    _user.mangaHomeSource,
+    _user.general.comicFilterRevision,
+  );
 
   @override
   void onWatchedSettingsChanged() {
@@ -140,12 +156,84 @@ class _HomePageState extends ConsumerState<HomePage>
 
   bool get _isCopySource => _user.mangaHomeSource == 'copy';
 
+  void _recordHotHomeThemes(MangaHome home, List<Comic> ranking) {
+    _themeIndex.recordComics(home.recommendations);
+    _themeIndex.recordComics(ranking);
+    _themeIndex.recordComics(
+      home.banners.map((b) => b.comic).whereType<Comic>(),
+    );
+  }
+
+  void _recordCopyHomeThemes(CopyMangaHome home) {
+    _themeIndex.recordComics([
+      ...home.recComics,
+      ...home.rankDayComics,
+      ...home.rankWeekComics,
+      ...home.rankMonthComics,
+      ...home.hotComics,
+      ...home.newComics,
+      ...home.finishComics,
+      ...home.banners.map((b) => b.comic).whereType<Comic>(),
+    ]);
+  }
+
+  List<Comic> _filterTrackingHidden(
+    List<Comic> comics,
+    Set<String> hiddenPathWords,
+  ) {
+    final settings = _user.general;
+    if (!settings.isComicFilterActive || comics.isEmpty) return comics;
+    final visible = <Comic>[];
+    for (final comic in comics) {
+      if (ComicContentFilter.matchComic(
+            comic,
+            settings: settings,
+            themeIndex: _themeIndex,
+          ) !=
+          null) {
+        hiddenPathWords.add(
+          comic.pathWord.isNotEmpty ? comic.pathWord : comic.name,
+        );
+      } else {
+        visible.add(comic);
+      }
+    }
+    return visible.length == comics.length ? comics : visible;
+  }
+
+  List<MangaBanner> _filterBannersTrackingHidden(
+    List<MangaBanner> banners,
+    Set<String> hiddenPathWords,
+  ) {
+    final settings = _user.general;
+    if (!settings.isComicFilterActive || banners.isEmpty) return banners;
+    final visible = <MangaBanner>[];
+    for (final banner in banners) {
+      final comic = banner.comic;
+      if (comic != null &&
+          ComicContentFilter.matchComic(
+                comic,
+                settings: settings,
+                themeIndex: _themeIndex,
+              ) !=
+              null) {
+        hiddenPathWords.add(
+          comic.pathWord.isNotEmpty ? comic.pathWord : comic.name,
+        );
+      } else {
+        visible.add(banner);
+      }
+    }
+    return visible.length == banners.length ? banners : visible;
+  }
+
   Future<void> _loadFromCache() async {
     if (_isCopySource) {
       final cached = await _repo.loadBFromCache();
       if (!mounted || cached == null || !cached.home.hasContent || !_loading) {
         return;
       }
+      _recordCopyHomeThemes(cached.home);
       setState(() {
         _copyHome = cached.home;
         _loading = false;
@@ -154,6 +242,7 @@ class _HomePageState extends ConsumerState<HomePage>
     }
     final cached = await _repo.loadAFromCache();
     if (!mounted || cached == null || !_loading) return;
+    _recordHotHomeThemes(cached.home, cached.ranking);
     setState(() {
       _home = cached.home;
       _rankingPreview = cached.ranking;
@@ -175,6 +264,7 @@ class _HomePageState extends ConsumerState<HomePage>
     try {
       final data = await _repo.loadA();
       if (!mounted) return;
+      _recordHotHomeThemes(data.home, data.ranking);
       setState(() {
         _home = data.home;
         _rankingPreview = data.ranking;
@@ -212,6 +302,7 @@ class _HomePageState extends ConsumerState<HomePage>
     try {
       final data = await _repo.loadB();
       if (!mounted) return;
+      _recordCopyHomeThemes(data.home);
       setState(() {
         _copyHome = data.home;
         _loading = false;
@@ -295,10 +386,24 @@ class _HomePageState extends ConsumerState<HomePage>
         ),
     ];
 
+    final hiddenPathWords = <String>{};
+
     if (isCopy && copyHome != null) {
-      slivers.addAll(_buildCopySlivers(copyHome, hp));
+      slivers.addAll(_buildCopySlivers(copyHome, hp, hiddenPathWords));
     } else if (home != null) {
-      final bannerItems = home.banners
+      final visibleRecommendations = _filterTrackingHidden(
+        home.recommendations,
+        hiddenPathWords,
+      );
+      final visibleRanking = _filterTrackingHidden(
+        _rankingPreview,
+        hiddenPathWords,
+      );
+      final visibleBanners = _filterBannersTrackingHidden(
+        home.banners,
+        hiddenPathWords,
+      );
+      final bannerItems = visibleBanners
           .map(_MangaBannerItem.fromBanner)
           .where((item) => item.cover.isNotEmpty)
           .toList();
@@ -320,8 +425,8 @@ class _HomePageState extends ConsumerState<HomePage>
       // 宽屏：推荐（左）与排行榜（右）并排，避免纵向叠加留大片空白。
       final twoPane =
           screenWidth >= 720 &&
-          home.recommendations.isNotEmpty &&
-          _rankingPreview.isNotEmpty;
+          visibleRecommendations.isNotEmpty &&
+          visibleRanking.isNotEmpty;
       if (twoPane) {
         slivers.add(
           SliverPadding(
@@ -356,7 +461,7 @@ class _HomePageState extends ConsumerState<HomePage>
                             _PaneScope(
                               width: halfWidth,
                               child: _MangaHorizontalList(
-                                items: home.recommendations,
+                                items: visibleRecommendations,
                                 onTap: _openComic,
                               ),
                             ),
@@ -378,7 +483,7 @@ class _HomePageState extends ConsumerState<HomePage>
                             _PaneScope(
                               width: halfWidth,
                               child: _RankingPaneGrid(
-                                items: _rankingPreview,
+                                items: visibleRanking,
                                 onTap: _openComic,
                               ),
                             ),
@@ -392,7 +497,7 @@ class _HomePageState extends ConsumerState<HomePage>
             ),
           ),
         );
-      } else if (home.recommendations.isNotEmpty) {
+      } else if (visibleRecommendations.isNotEmpty) {
         if (!twoPane && bannerCarousel != null) {
           slivers.add(SliverToBoxAdapter(child: bannerCarousel));
         }
@@ -403,16 +508,18 @@ class _HomePageState extends ConsumerState<HomePage>
             hp: hp,
             onMore: () => context.pushNamed(AppRoutes.recommend),
             child: _MangaHorizontalList(
-              items: home.recommendations,
+              items: visibleRecommendations,
               onTap: _openComic,
             ),
           ),
         );
       }
-      if (!twoPane && bannerCarousel != null && home.recommendations.isEmpty) {
+      if (!twoPane &&
+          bannerCarousel != null &&
+          visibleRecommendations.isEmpty) {
         slivers.add(SliverToBoxAdapter(child: bannerCarousel));
       }
-      if (!twoPane && _rankingPreview.isNotEmpty) {
+      if (!twoPane && visibleRanking.isNotEmpty) {
         slivers.add(
           _SectionTitle(
             title: AppLocalizations.of(context)!.comicRanking,
@@ -431,7 +538,7 @@ class _HomePageState extends ConsumerState<HomePage>
                 );
                 return SliverGrid(
                   delegate: SliverChildBuilderDelegate((_, i) {
-                    final comic = _rankingPreview[i];
+                    final comic = visibleRanking[i];
                     final heroTagBase = ComicHeroTags.base(
                       scope: 'home-ranking',
                       pathWord: comic.pathWord,
@@ -442,7 +549,7 @@ class _HomePageState extends ConsumerState<HomePage>
                       heroTagBase: heroTagBase,
                       onTap: () => _openComic(comic, heroTagBase),
                     );
-                  }, childCount: _rankingPreview.length),
+                  }, childCount: visibleRanking.length),
                   gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: cardExtent,
                     childAspectRatio: _mangaHomeCardAspectRatio,
@@ -455,6 +562,17 @@ class _HomePageState extends ConsumerState<HomePage>
           ),
         );
       }
+    }
+
+    if (hiddenPathWords.isNotEmpty) {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: ComicHiddenNoticeBar(hiddenCount: hiddenPathWords.length),
+          ),
+        ),
+      );
     }
 
     slivers.add(const SliverToBoxAdapter(child: BranchBottomSlack(extra: 88)));
@@ -488,7 +606,11 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 
   /// COPY 首页各板块
-  List<Widget> _buildCopySlivers(CopyMangaHome home, double hp) {
+  List<Widget> _buildCopySlivers(
+    CopyMangaHome home,
+    double hp,
+    Set<String> hiddenPathWords,
+  ) {
     final l10n = AppLocalizations.of(context)!;
     final bannerSlivers = <Widget>[];
     final sections = <Widget>[];
@@ -496,7 +618,11 @@ class _HomePageState extends ConsumerState<HomePage>
     final secondarySections = <Widget>[];
     Widget? bannerCarousel;
 
-    final bannerItems = home.banners
+    final visibleBanners = _filterBannersTrackingHidden(
+      home.banners,
+      hiddenPathWords,
+    );
+    final bannerItems = visibleBanners
         .map(_MangaBannerItem.fromBanner)
         .where((item) => item.cover.isNotEmpty)
         .toList();
@@ -549,10 +675,30 @@ class _HomePageState extends ConsumerState<HomePage>
       sections.add(section);
     }
 
+    final recComics = _filterTrackingHidden(home.recComics, hiddenPathWords);
+    final rankDayComics = _filterTrackingHidden(
+      home.rankDayComics,
+      hiddenPathWords,
+    );
+    final rankWeekComics = _filterTrackingHidden(
+      home.rankWeekComics,
+      hiddenPathWords,
+    );
+    final rankMonthComics = _filterTrackingHidden(
+      home.rankMonthComics,
+      hiddenPathWords,
+    );
+    final hotComics = _filterTrackingHidden(home.hotComics, hiddenPathWords);
+    final newComics = _filterTrackingHidden(home.newComics, hiddenPathWords);
+    final finishComics = _filterTrackingHidden(
+      home.finishComics,
+      hiddenPathWords,
+    );
+
     addSection(
       l10n.copyRecommend,
       Icons.auto_awesome,
-      home.recComics,
+      recComics,
       scope: 'copy-rec',
       topPadding: 8,
       onMore: () => context.pushNamed(
@@ -560,9 +706,9 @@ class _HomePageState extends ConsumerState<HomePage>
         pathParameters: {'kind': 'recommendations'},
       ),
     );
-    if (home.rankDayComics.isNotEmpty ||
-        home.rankWeekComics.isNotEmpty ||
-        home.rankMonthComics.isNotEmpty) {
+    if (rankDayComics.isNotEmpty ||
+        rankWeekComics.isNotEmpty ||
+        rankMonthComics.isNotEmpty) {
       final rankingSection = _CopyCollapsibleSection(
         storageKey: 'copy-ranking',
         title: l10n.copyRanking,
@@ -573,9 +719,9 @@ class _HomePageState extends ConsumerState<HomePage>
           pathParameters: {'kind': 'ranking'},
         ),
         child: _CopyRankingTabs(
-          dayItems: home.rankDayComics,
-          weekItems: home.rankWeekComics,
-          monthItems: home.rankMonthComics,
+          dayItems: rankDayComics,
+          weekItems: rankWeekComics,
+          monthItems: rankMonthComics,
           onTap: _openComic,
         ),
       );
@@ -585,13 +731,13 @@ class _HomePageState extends ConsumerState<HomePage>
     addSection(
       l10n.copyHotUpdate,
       Icons.local_fire_department,
-      home.hotComics,
+      hotComics,
       scope: 'copy-hot',
     );
     addSection(
       l10n.copyNewArrival,
       Icons.fiber_new,
-      home.newComics,
+      newComics,
       scope: 'copy-new',
       onMore: () => context.pushNamed(
         AppRoutes.copyMangaList,
@@ -601,7 +747,7 @@ class _HomePageState extends ConsumerState<HomePage>
     addSection(
       l10n.copyFinished,
       Icons.done_all,
-      home.finishComics,
+      finishComics,
       scope: 'copy-finish',
       onMore: () => context.pushNamed(
         AppRoutes.copyMangaList,

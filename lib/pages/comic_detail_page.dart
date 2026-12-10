@@ -10,15 +10,19 @@ import '../l10n/app_localizations.dart';
 import '../models/chapter.dart';
 import '../models/comic.dart' as comic_model;
 import '../models/comic.dart' hide Theme;
+import '../models/general_settings.dart';
 import '../models/sr_queue_models.dart';
 import '../repositories/bookshelf_repository.dart';
 import '../repositories/comic_detail_repository.dart';
 import '../routing/app_router.dart';
+import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
 import '../utils/bookmark_store.dart';
 import '../utils/bookshelf_update_store.dart';
+import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_index.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/download_manager.dart';
 import '../utils/kira_links.dart';
@@ -30,6 +34,7 @@ import '../utils/sr_queue_manager.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
 import '../widgets/app_hero.dart';
+import '../widgets/comic_filter_widgets.dart';
 import '../widgets/comic_hero_tags.dart';
 import '../widgets/comic_info_chips.dart';
 import '../widgets/cover_image.dart';
@@ -146,6 +151,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   double _readingActionsHeight = 0;
 
   final _bookmarkStore = BookmarkStore();
+  final _generalSettings = GeneralSettings();
   final _srQueue = SrQueueManager.instance;
   Map<String, SrChapterCacheInfo> _srChapterCacheInfo = const {};
 
@@ -156,6 +162,9 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   void initState() {
     super.initState();
     _comic = widget.initialComic;
+    if (widget.initialComic != null) {
+      ComicThemeIndex.instance.recordComic(widget.initialComic!);
+    }
     _loadingComic = widget.initialComic == null;
     _officialLastBrowseId = widget.lastBrowseId;
     _officialLastBrowseName = widget.lastBrowseName;
@@ -163,6 +172,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     _lastBrowseName = widget.lastBrowseName;
     _downloads.addListener(_handleDownloadChanged);
     _bookmarkStore.addListener(_handleBookmarkChanged);
+    _generalSettings.addListener(_handleFilterSettingsChanged);
     _srQueue.addListener(_handleSrQueueChanged);
     _srQueue.diskCache.addListener(_handleSrCacheChanged);
     unawaited(_loadSrCachedCounts());
@@ -174,9 +184,14 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   void dispose() {
     _srQueue.diskCache.removeListener(_handleSrCacheChanged);
     _srQueue.removeListener(_handleSrQueueChanged);
+    _generalSettings.removeListener(_handleFilterSettingsChanged);
     _bookmarkStore.removeListener(_handleBookmarkChanged);
     _downloads.removeListener(_handleDownloadChanged);
     super.dispose();
+  }
+
+  void _handleFilterSettingsChanged() {
+    if (mounted) setState(() {});
   }
 
   void _handleSrQueueChanged() {
@@ -318,6 +333,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
         : <Chapter>[];
 
     if (!mounted) return;
+    ComicThemeIndex.instance.recordComic(comic);
     setState(() {
       _comic = comic;
       _selectedGroup = selectedGroup;
@@ -375,6 +391,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
       if (!mounted) return;
       if (_comicError != null) setState(() => _comicError = null);
       final comic = data.comic;
+      ComicThemeIndex.instance.recordComic(comic);
       final selectedGroup = _resolveSelectedGroup(
         comic,
         preferredGroup: _selectedGroup,

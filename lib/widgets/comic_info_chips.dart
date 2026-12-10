@@ -110,6 +110,8 @@ class AuthorChip extends StatelessWidget {
 class ThemeChip extends StatelessWidget {
   final comic_model.Theme theme;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool blocked;
   final Color color;
   final Color textColor;
 
@@ -117,24 +119,34 @@ class ThemeChip extends StatelessWidget {
     super.key,
     required this.theme,
     required this.onTap,
+    this.onLongPress,
+    this.blocked = false,
     required this.color,
     required this.textColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bgColor = blocked ? cs.errorContainer : color;
+    final fgColor = blocked ? cs.onErrorContainer : textColor;
     return Material(
-      color: color,
+      color: bgColor,
       borderRadius: AppRadius.lgR,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: AppRadius.lgR,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.label_outline, size: 12, color: textColor),
+              Icon(
+                blocked ? Icons.block_rounded : Icons.label_outline,
+                size: 12,
+                color: fgColor,
+              ),
               const SizedBox(width: 3),
               Flexible(
                 child: Text(
@@ -143,8 +155,9 @@ class ThemeChip extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    color: textColor,
+                    color: fgColor,
                     fontWeight: FontWeight.w500,
+                    decoration: blocked ? TextDecoration.lineThrough : null,
                   ),
                 ),
               ),

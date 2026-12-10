@@ -1,0 +1,164 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kira/models/comic.dart' as m;
+import 'package:kira/models/general_settings.dart';
+import 'package:kira/models/user_manager.dart';
+import 'package:kira/pages/comic_filter_page.dart';
+import 'package:kira/utils/comic_content_filter.dart';
+import 'package:kira/utils/comic_theme_index.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../test_helpers.dart';
+import 'search_page_test_support.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(installSearchImageCache);
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    setupSecureCredentialStoreForTest();
+    ComicContentFilter.autoFillDelay = Duration.zero;
+    ComicThemeIndex.instance.resetForTest();
+    final user = UserManager();
+    user.general.resetPrefsCache();
+    await user.init();
+  });
+
+  tearDown(() {
+    ComicContentFilter.autoFillDelay = const Duration(milliseconds: 200);
+    ComicThemeIndex.instance.resetForTest();
+    teardownSecureCredentialStoreForTest();
+  });
+
+  testWidgets('屏蔽管理页支持搜 bl 定位耽美标签、点击切换屏蔽、添加关键词与清空', (tester) async {
+    final tags = [
+      m.Theme(name: '耽美', pathWord: 'danmei', count: 12000),
+      m.Theme(name: '熱血', pathWord: 'rexue', count: 35000),
+      m.Theme(name: '百合', pathWord: 'baihe', count: 8000),
+    ];
+
+    await tester.pumpWidget(
+      wrapWithApp(ComicFilterPage(initialTags: tags), wrapInScaffold: false),
+    );
+    await tester.pumpAndSettle();
+
+    // 输入 bl 可同义定位到「耽美」并筛掉「熱血」
+    await tester.enterText(
+      find.byKey(const ValueKey('comic-filter-tag-search')),
+      'bl',
+    );
+    await tester.pumpAndSettle();
+    final danmeiChip = find.descendant(
+      of: find.byType(FilterChip),
+      matching: find.textContaining('耽美'),
+    );
+    final rexueChip = find.descendant(
+      of: find.byType(FilterChip),
+      matching: find.textContaining('熱血'),
+    );
+    expect(danmeiChip, findsOneWidget);
+    expect(rexueChip, findsNothing);
+
+    // 点击标签加入屏蔽
+    await tester.tap(danmeiChip);
+    await tester.pumpAndSettle();
+    expect(GeneralSettings().comicBlockedThemes, ['danmei']);
+
+    // 添加自定义关键词
+    await tester.enterText(
+      find.byKey(const ValueKey('comic-filter-keyword-input')),
+      'ABO',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('comic-filter-keyword-add-btn')),
+    );
+    await tester.pumpAndSettle();
+    expect(GeneralSettings().comicBlockedKeywords, ['ABO']);
+    expect(find.text('词：ABO'), findsOneWidget);
+
+    // 点击清空并确认
+    await tester.tap(find.byKey(const ValueKey('comic-filter-clear-all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(GeneralSettings().hasComicFilterRules, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('发现页按屏蔽标签实时隐藏漫画并展示轻提示条，点「临时关闭」零请求立刻恢复', (tester) async {
+    await GeneralSettings().addComicBlockedTheme('danmei');
+
+    final rig = SearchTestRig();
+    await UserManager().setSearchTabIndex(1);
+
+    await tester.pumpWidget(searchTestApp(rig.page));
+    await pumpSearchFrames(tester);
+
+    expect(rig.manga.listings.length, 1);
+    rig.manga.listings.single.response.complete((
+      list: [
+        m.Comic(
+          name: '正常冒险漫',
+          pathWord: 'normal-1',
+          cover: '',
+          themes: [m.Theme(name: '冒险', pathWord: 'adventure')],
+        ),
+        m.Comic(
+          name: '某部耽美漫',
+          pathWord: 'bl-1',
+          cover: '',
+          themes: [m.Theme(name: '耽美', pathWord: 'danmei')],
+        ),
+      ],
+      total: 2,
+    ));
+    await pumpSearchFrames(tester);
+
+    expect(find.text('正常冒险漫'), findsOneWidget);
+    expect(find.text('某部耽美漫'), findsNothing);
+    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+
+    // 点「临时关闭」不重新请求网络，隐藏漫画立即恢复展示
+    final callsBeforePause = rig.manga.listings.length;
+    await tester.tap(find.text('临时关闭'));
+    await pumpSearchFrames(tester);
+    expect(rig.manga.listings.length, callsBeforePause);
+    expect(find.text('某部耽美漫'), findsOneWidget);
+    expect(find.byKey(const ValueKey('comic-hidden-notice-bar')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('发现页全页被屏蔽时自动补页不超过上限，并展示全屏蔽兜底视图', (tester) async {
+    await GeneralSettings().addComicBlockedTheme('danmei');
+
+    final rig = SearchTestRig();
+    await UserManager().setSearchTabIndex(1);
+
+    await tester.pumpWidget(searchTestApp(rig.page));
+    await pumpSearchFrames(tester);
+
+    // 首屏 + 最多 2 次自动补页，共 3 次请求后停止，不无限刷接口
+    for (var i = 0; i < 3; i++) {
+      expect(rig.manga.listings.length, i + 1);
+      rig.manga.listings[i].response.complete((
+        list: [
+          m.Comic(
+            name: '被屏蔽$i',
+            pathWord: 'blocked-$i',
+            cover: '',
+            themes: [m.Theme(name: '耽美', pathWord: 'danmei')],
+          ),
+        ],
+        total: 100,
+      ));
+      await pumpSearchFrames(tester);
+    }
+    expect(rig.manga.listings.length, 1 + ComicContentFilter.maxAutoFillPages);
+    expect(find.text('当前已加载的 3 部漫画均被屏蔽规则隐藏'), findsOneWidget);
+    expect(find.text('继续加载更多'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

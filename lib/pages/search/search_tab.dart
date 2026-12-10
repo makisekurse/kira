@@ -23,12 +23,16 @@ class _SearchTabState extends State<_SearchTab>
     with AutomaticKeepAliveClientMixin, BranchDeferredInit {
   static const _kHotSearchExpanded = 'search_hot_search_expanded';
 
+  final _settings = GeneralSettings();
+  final _themeIndex = ComicThemeIndex.instance;
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   final _scrollController = ScrollController();
 
   List<String> _keywords = [];
   List<Comic> _comics = [];
+  List<Comic> _visibleComics = const [];
+  int _hiddenCount = 0;
   bool _keywordsLoading = true;
   bool _keywordsFailed = false;
   Object? _keywordsError;
@@ -52,10 +56,11 @@ class _SearchTabState extends State<_SearchTab>
   String? _searchQuery;
 
   bool get _idle => _searchQuery == null;
-  bool get _hasResults => _comics.isNotEmpty;
+  bool get _hasRawResults => _comics.isNotEmpty;
+  bool get _hasVisibleResults => _visibleComics.isNotEmpty;
   bool get _canLoadMore =>
       !_idle &&
-      _hasResults &&
+      _hasRawResults &&
       _hasMore &&
       !_searching &&
       !_loadingMore &&
@@ -68,12 +73,15 @@ class _SearchTabState extends State<_SearchTab>
   @override
   void initState() {
     super.initState();
+    _settings.addListener(_onFilterChanged);
+    _themeIndex.addListener(_onFilterChanged);
     _searchController.addListener(_onSearchTextChanged);
     deferInitialLoadToBranchActivation();
   }
 
   @override
   void onBranchFirstActivated() {
+    unawaited(_themeIndex.ensureLoaded());
     unawaited(_loadKeywords());
     unawaited(_restoreCollapseState());
   }
@@ -81,10 +89,27 @@ class _SearchTabState extends State<_SearchTab>
   @override
   void dispose() {
     _searchController.removeListener(_onSearchTextChanged);
+    _themeIndex.removeListener(_onFilterChanged);
+    _settings.removeListener(_onFilterChanged);
     _searchController.dispose();
     _searchFocus.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _recomputeFiltered() {
+    final filtered = ComicContentFilter.filterComics(
+      _comics,
+      settings: _settings,
+      themeIndex: _themeIndex,
+    );
+    _visibleComics = filtered.visible;
+    _hiddenCount = filtered.hiddenCount;
+  }
+
+  void _onFilterChanged() {
+    if (!mounted) return;
+    setState(_recomputeFiltered);
   }
 
   void _onSearchTextChanged() {
@@ -105,6 +130,7 @@ class _SearchTabState extends State<_SearchTab>
           ? await widget.initRepository.forceRefreshApi()
           : await widget.initRepository.load();
       if (!mounted || epoch != _keywordsEpoch) return;
+      _themeIndex.recordKnownThemes(data.tags);
       setState(() => _keywords = data.keywords);
     } catch (error, stack) {
       if (!mounted || epoch != _keywordsEpoch) return;
@@ -151,6 +177,47 @@ class _SearchTabState extends State<_SearchTab>
 
   bool _isCurrentResult(int epoch) => mounted && epoch == _resultsEpoch;
 
+  Future<void> _autoFillRemaining({
+    required int epoch,
+    required String query,
+    required int targetVisibleCount,
+  }) async {
+    if (!_settings.isComicFilterActive) return;
+    var extraPages = 0;
+    while (extraPages < ComicContentFilter.maxAutoFillPages &&
+        _hasMore &&
+        _visibleComics.length < targetVisibleCount) {
+      if (ComicContentFilter.autoFillDelay > Duration.zero) {
+        await Future<void>.delayed(ComicContentFilter.autoFillDelay);
+      }
+      if (!_isCurrentResult(epoch)) return;
+      extraPages++;
+      try {
+        final next = await widget.api.manga.searchComics(
+          query,
+          offset: _offset,
+        );
+        if (!_isCurrentResult(epoch)) return;
+        _themeIndex.recordComics(next.list);
+        setState(() {
+          _comics.addAll(next.list);
+          _offset += next.list.length;
+          _total = next.total;
+          _hasMore = next.list.isNotEmpty && _offset < _total;
+          _recomputeFiltered();
+        });
+      } catch (error, stack) {
+        if (!_isCurrentResult(epoch)) return;
+        _recordWarning(error, stack, 'auto_fill');
+        setState(() {
+          _loadMoreFailed = true;
+          _loadMoreError = error;
+        });
+        return;
+      }
+    }
+  }
+
   Future<void> _doSearch(String query) async {
     final keyword = query.trim();
     if (keyword.isEmpty) return;
@@ -166,6 +233,8 @@ class _SearchTabState extends State<_SearchTab>
       _hasMore = false;
       _searchQuery = keyword;
       _comics = [];
+      _visibleComics = const [];
+      _hiddenCount = 0;
       _offset = 0;
       _total = 0;
       _canScrollUp = false;
@@ -175,12 +244,19 @@ class _SearchTabState extends State<_SearchTab>
     try {
       final result = await widget.api.manga.searchComics(keyword);
       if (!_isCurrentResult(epoch)) return;
+      _themeIndex.recordComics(result.list);
       setState(() {
         _comics = List.of(result.list);
         _total = result.total;
         _offset = result.list.length;
         _hasMore = result.list.isNotEmpty && _offset < _total;
+        _recomputeFiltered();
       });
+      await _autoFillRemaining(
+        epoch: epoch,
+        query: keyword,
+        targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
+      );
     } catch (error, stack) {
       if (!_isCurrentResult(epoch)) return;
       _recordWarning(error, stack, 'search');
@@ -201,12 +277,13 @@ class _SearchTabState extends State<_SearchTab>
         _loadingMore ||
         (_loadMoreFailed && !retry) ||
         query == null ||
-        !_hasResults ||
+        !_hasRawResults ||
         !_hasMore) {
       return;
     }
     final epoch = _resultsEpoch;
     final offset = _offset;
+    final visibleBefore = _visibleComics.length;
     setState(() {
       _loadingMore = true;
       _loadMoreFailed = false;
@@ -215,13 +292,22 @@ class _SearchTabState extends State<_SearchTab>
     try {
       final result = await widget.api.manga.searchComics(query, offset: offset);
       if (!_isCurrentResult(epoch)) return;
+      _themeIndex.recordComics(result.list);
       setState(() {
         _comics.addAll(result.list);
         _offset = offset + result.list.length;
         _total = result.total;
         // 服务端 total 可能滞后，空分页必须停止后续请求。
         _hasMore = result.list.isNotEmpty && _offset < _total;
+        _recomputeFiltered();
       });
+      if (_visibleComics.length <= visibleBefore) {
+        await _autoFillRemaining(
+          epoch: epoch,
+          query: query,
+          targetVisibleCount: visibleBefore + 1,
+        );
+      }
     } catch (error, stack) {
       if (!_isCurrentResult(epoch)) return;
       _recordWarning(error, stack, 'load_more');
@@ -242,6 +328,8 @@ class _SearchTabState extends State<_SearchTab>
     setState(() {
       _searchQuery = null;
       _comics = [];
+      _visibleComics = const [];
+      _hiddenCount = 0;
       _offset = 0;
       _total = 0;
       _searching = false;
@@ -346,6 +434,8 @@ class _SearchTabState extends State<_SearchTab>
     final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
+    final filterActive = _settings.isComicFilterActive;
+    final filterCount = _settings.comicFilterRuleCount;
 
     final body = Stack(
       children: [
@@ -366,15 +456,33 @@ class _SearchTabState extends State<_SearchTab>
                   padding: EdgeInsets.only(left: AppSpacing.sm),
                   child: Icon(Icons.search),
                 ),
-                trailing: _hasSearchText || !_idle
-                    ? [
-                        IconButton(
-                          icon: const Icon(Icons.clear),
-                          tooltip: l10n.searchClearTooltip,
-                          onPressed: _clearSearch,
-                        ),
-                      ]
-                    : null,
+                trailing: [
+                  if (_hasSearchText || !_idle)
+                    IconButton(
+                      icon: const Icon(Icons.clear),
+                      tooltip: l10n.searchClearTooltip,
+                      onPressed: _clearSearch,
+                    ),
+                  IconButton(
+                    key: const ValueKey('search-comic-filter-btn'),
+                    tooltip: filterActive
+                        ? l10n.comicFilterButtonCountLabel(filterCount)
+                        : l10n.comicFilterTitle,
+                    onPressed: () => unawaited(
+                      showComicFilterSheet(context, api: widget.api),
+                    ),
+                    icon: Badge(
+                      isLabelVisible: filterActive,
+                      label: Text('$filterCount'),
+                      child: Icon(
+                        filterActive
+                            ? Icons.visibility_off_outlined
+                            : Icons.filter_alt_off_outlined,
+                        color: filterActive ? cs.error : cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
                 onSubmitted: _doSearch,
               ),
             ),
@@ -425,7 +533,7 @@ class _SearchTabState extends State<_SearchTab>
                       if (!_idle &&
                           !_searching &&
                           !_searchFailed &&
-                          !_hasResults)
+                          !_hasRawResults)
                         SliverFillRemaining(
                           hasScrollBody: false,
                           child: Padding(
@@ -450,14 +558,29 @@ class _SearchTabState extends State<_SearchTab>
                             ),
                           ),
                         ),
-                      if (!_idle && _hasResults) ...[
+                      if (!_idle &&
+                          !_searching &&
+                          !_searchFailed &&
+                          _hasRawResults &&
+                          !_hasVisibleResults)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: ComicAllHiddenView(
+                            hiddenCount: _hiddenCount,
+                            hasMore: _hasMore,
+                            loadingMore: _loadingMore,
+                            onLoadMore: _loadMore,
+                            api: widget.api,
+                          ),
+                        ),
+                      if (!_idle && _hasVisibleResults) ...[
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
                               hp,
                               AppSpacing.sm,
                               hp,
-                              AppSpacing.md,
+                              _hiddenCount > 0 ? AppSpacing.xs : AppSpacing.md,
                             ),
                             child: Text(
                               l10n.searchResultSummary(
@@ -471,8 +594,16 @@ class _SearchTabState extends State<_SearchTab>
                             ),
                           ),
                         ),
+                        if (_hiddenCount > 0)
+                          SliverToBoxAdapter(
+                            child: ComicHiddenNoticeBar(
+                              hiddenCount: _hiddenCount,
+                              horizontalPadding: hp,
+                              api: widget.api,
+                            ),
+                          ),
                         _ComicGrid(
-                          comics: _comics,
+                          comics: _visibleComics,
                           hp: hp,
                           cardExtent: cardExtent,
                           loadingMore: _loadingMore,

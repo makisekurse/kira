@@ -2,10 +2,66 @@ part of '../comic_detail_page.dart';
 
 extension _ComicDetailSlivers on _ComicDetailPageState {
   List<Widget> _buildInfoSlivers(ColorScheme cs, TextTheme tt, Comic comic) {
+    final l10n = AppLocalizations.of(context)!;
     final authors = comic.authors
         .where((author) => author.name.trim().isNotEmpty)
         .toList();
+    final filterMatch = ComicContentFilter.matchComic(comic);
+    final matchReasons =
+        filterMatch?.describeReasons(comicThemes: comic.themes) ?? const [];
     return [
+      if (matchReasons.isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              0,
+            ),
+            child: Container(
+              key: const ValueKey('comic-detail-filter-notice'),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: cs.errorContainer.withValues(alpha: 0.72),
+                borderRadius: AppRadius.mdR,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.visibility_off_outlined,
+                    size: AppIconSize.sm,
+                    color: cs.onErrorContainer,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      l10n.comicFilterDetailMatchedNotice(
+                        matchReasons.join('、'),
+                      ),
+                      style: tt.bodySmall?.copyWith(color: cs.onErrorContainer),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => unawaited(showComicFilterSheet(context)),
+                    style: TextButton.styleFrom(
+                      foregroundColor: cs.onErrorContainer,
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                    ),
+                    child: Text(l10n.comicFilterManageAction),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       // ── 漫画信息卡片 ──
       SliverToBoxAdapter(
         child: Padding(
@@ -80,7 +136,19 @@ extension _ComicDetailSlivers on _ComicDetailPageState {
                           for (final theme in comic.themes)
                             ThemeChip(
                               theme: theme,
+                              blocked: ComicContentFilter.isThemeInBlocklist(
+                                theme.pathWord,
+                              ),
                               onTap: () => _openThemeWorks(theme),
+                              onLongPress: theme.pathWord.trim().isEmpty
+                                  ? null
+                                  : () => unawaited(
+                                      confirmToggleComicThemeBlock(
+                                        context,
+                                        pathWord: theme.pathWord,
+                                        displayName: theme.name,
+                                      ),
+                                    ),
                               color: cs.tertiaryContainer,
                               textColor: cs.onTertiaryContainer,
                             ),

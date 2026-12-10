@@ -17,6 +17,7 @@ class _DiscoverTab extends StatefulWidget {
 class _DiscoverTabState extends State<_DiscoverTab>
     with AutomaticKeepAliveClientMixin, BranchDeferredInit {
   final _user = UserManager();
+  final _themeIndex = ComicThemeIndex.instance;
   final _scrollController = ScrollController();
 
   // 请求与界面都使用同一个源快照，不在设置通知到达前混用新旧源。
@@ -30,6 +31,8 @@ class _DiscoverTabState extends State<_DiscoverTab>
 
   List<m.Theme> _tags = [];
   List<Comic> _comics = [];
+  List<Comic> _visibleComics = const [];
+  int _hiddenCount = 0;
   m.CopyFilterOptions _copyFilters = m.CopyFilterOptions.empty;
 
   String? _selectedTag;
@@ -56,10 +59,11 @@ class _DiscoverTabState extends State<_DiscoverTab>
   int _listEpoch = 0;
 
   bool get _isCopySource => _source == 'copy';
-  bool get _hasResults => _comics.isNotEmpty;
+  bool get _hasRawResults => _comics.isNotEmpty;
+  bool get _hasVisibleResults => _visibleComics.isNotEmpty;
   bool get _metadataFailed => _tagsFailed || _copyFiltersFailed;
   bool get _canLoadMore =>
-      _hasResults &&
+      _hasRawResults &&
       _hasMore &&
       !_searching &&
       !_loadingMore &&
@@ -79,17 +83,22 @@ class _DiscoverTabState extends State<_DiscoverTab>
   void initState() {
     super.initState();
     _user.addListener(_onUserChanged);
+    _user.general.addListener(_onFilterChanged);
+    _themeIndex.addListener(_onFilterChanged);
     deferInitialLoadToBranchActivation();
   }
 
   @override
   void onBranchFirstActivated() {
+    unawaited(_themeIndex.ensureLoaded());
     // 仅首次激活的初始化允许读默认列表缓存；切源/重置/刷新都直连。
     unawaited(_reload(useListCache: true));
   }
 
   @override
   void dispose() {
+    _themeIndex.removeListener(_onFilterChanged);
+    _user.general.removeListener(_onFilterChanged);
     _user.removeListener(_onUserChanged);
     _scrollController.dispose();
     super.dispose();
@@ -111,6 +120,25 @@ class _DiscoverTabState extends State<_DiscoverTab>
       epoch == _listEpoch &&
       source == _source &&
       source == _user.discoverSource;
+
+  void _recomputeFiltered() {
+    final exempt = _selectedTag != null && _selectedTag!.isNotEmpty
+        ? {_selectedTag!}
+        : const <String>{};
+    final filtered = ComicContentFilter.filterComics(
+      _comics,
+      settings: _user.general,
+      themeIndex: _themeIndex,
+      exemptThemePathWords: exempt,
+    );
+    _visibleComics = filtered.visible;
+    _hiddenCount = filtered.hiddenCount;
+  }
+
+  void _onFilterChanged() {
+    if (!mounted) return;
+    setState(_recomputeFiltered);
+  }
 
   void _onUserChanged() {
     if (!mounted) return;
@@ -182,6 +210,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
       _selectedTop = null;
       _selectedTag = null;
       _ordering = ApiOrdering.popular;
+      _recomputeFiltered();
     });
     unawaited(_loadComics());
     unawaited(_scrollToTop());
@@ -221,6 +250,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
           ? await repository.forceRefreshApi()
           : await repository.load();
       if (!_isCurrentMetadata(epoch, source)) return;
+      _themeIndex.recordKnownThemes(data.tags);
       setState(() => _tags = data.tags);
     } catch (e, stack) {
       if (!_isCurrentMetadata(epoch, source)) return;
@@ -236,7 +266,10 @@ class _DiscoverTabState extends State<_DiscoverTab>
         try {
           final cached = await repository.loadFromCache();
           if (!_isCurrentMetadata(epoch, source)) return;
-          if (cached != null) setState(() => _tags = cached.tags);
+          if (cached != null) {
+            _themeIndex.recordKnownThemes(cached.tags);
+            setState(() => _tags = cached.tags);
+          }
         } catch (cacheError, cacheStack) {
           if (!_isCurrentMetadata(epoch, source)) return;
           unawaited(
@@ -346,6 +379,59 @@ class _DiscoverTabState extends State<_DiscoverTab>
     return (list: data.list, total: data.total);
   }
 
+  Future<void> _autoFillRemaining({
+    required int epoch,
+    required String source,
+    required String ordering,
+    required String? tag,
+    required String? top,
+    required int targetVisibleCount,
+  }) async {
+    if (!_user.general.isComicFilterActive) return;
+    var extraPages = 0;
+    while (extraPages < ComicContentFilter.maxAutoFillPages &&
+        _hasMore &&
+        _visibleComics.length < targetVisibleCount) {
+      if (ComicContentFilter.autoFillDelay > Duration.zero) {
+        await Future<void>.delayed(ComicContentFilter.autoFillDelay);
+      }
+      if (!_isCurrentList(epoch, source)) return;
+      extraPages++;
+      try {
+        final next = await _fetchComicPage(
+          source: source,
+          ordering: ordering,
+          offset: _offset,
+          tag: tag,
+          top: top,
+        );
+        if (!_isCurrentList(epoch, source)) return;
+        _themeIndex.recordComics(next.list);
+        setState(() {
+          _comics.addAll(next.list);
+          _offset += next.list.length;
+          _total = next.total;
+          _hasMore = next.list.isNotEmpty && _offset < _total;
+          _recomputeFiltered();
+        });
+      } catch (e, stack) {
+        if (!_isCurrentList(epoch, source)) return;
+        unawaited(
+          AppLogger.instance.recordWarning(
+            e,
+            stackTrace: stack,
+            source: 'discover_tab.auto_fill',
+          ),
+        );
+        setState(() {
+          _loadMoreFailed = true;
+          _loadMoreError = e;
+        });
+        return;
+      }
+    }
+  }
+
   Future<void> _loadComics({
     bool keepResults = false,
     bool forceRefresh = false,
@@ -359,6 +445,8 @@ class _DiscoverTabState extends State<_DiscoverTab>
     setState(() {
       if (!keepResults) {
         _comics = [];
+        _visibleComics = const [];
+        _hiddenCount = 0;
         _offset = 0;
         _total = 0;
         _hasMore = false;
@@ -380,12 +468,22 @@ class _DiscoverTabState extends State<_DiscoverTab>
         top: top,
       );
       if (!_isCurrentList(epoch, source)) return;
+      _themeIndex.recordComics(result.list);
       setState(() {
         _comics = List.of(result.list);
         _total = result.total;
         _offset = result.list.length;
         _hasMore = result.list.isNotEmpty && _offset < _total;
+        _recomputeFiltered();
       });
+      await _autoFillRemaining(
+        epoch: epoch,
+        source: source,
+        ordering: ordering,
+        tag: tag,
+        top: top,
+        targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
+      );
     } catch (e, stack) {
       if (!_isCurrentList(epoch, source)) return;
       unawaited(
@@ -409,7 +507,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
   Future<void> _loadMore({bool retry = false}) async {
     if (_searching ||
         _loadingMore ||
-        !_hasResults ||
+        !_hasRawResults ||
         !_hasMore ||
         _listFailed ||
         (_loadMoreFailed && !retry)) {
@@ -421,6 +519,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
     final tag = _selectedTag;
     final top = _selectedTop;
     final offset = _offset;
+    final visibleBefore = _visibleComics.length;
     setState(() {
       _loadingMore = true;
       _loadMoreFailed = false;
@@ -435,13 +534,25 @@ class _DiscoverTabState extends State<_DiscoverTab>
         top: top,
       );
       if (!_isCurrentList(epoch, source)) return;
+      _themeIndex.recordComics(result.list);
       setState(() {
         _comics.addAll(result.list);
         _offset = offset + result.list.length;
         _total = result.total;
         // 某些源的 total 会滞后；空页必须终止，不能反复请求同一 offset。
         _hasMore = result.list.isNotEmpty && _offset < _total;
+        _recomputeFiltered();
       });
+      if (_visibleComics.length <= visibleBefore) {
+        await _autoFillRemaining(
+          epoch: epoch,
+          source: source,
+          ordering: ordering,
+          tag: tag,
+          top: top,
+          targetVisibleCount: visibleBefore + 1,
+        );
+      }
     } catch (e, stack) {
       if (!_isCurrentList(epoch, source)) return;
       unawaited(
@@ -471,7 +582,10 @@ class _DiscoverTabState extends State<_DiscoverTab>
 
   /// 题材与 COPY 地区可叠加；null 表示「全部」。
   void _selectTag(String? tagPathWord) {
-    setState(() => _selectedTag = tagPathWord);
+    setState(() {
+      _selectedTag = tagPathWord;
+      _recomputeFiltered();
+    });
     unawaited(_loadComics());
     unawaited(_scrollToTop());
   }
@@ -495,6 +609,21 @@ class _DiscoverTabState extends State<_DiscoverTab>
     setState(() => _tagsExpanded = !_tagsExpanded);
   }
 
+  Future<void> _handleLongPressTag(String pathWord, String name) async {
+    final nowBlocked = await confirmToggleComicThemeBlock(
+      context,
+      pathWord: pathWord,
+      displayName: name,
+    );
+    if (!mounted) return;
+    if (nowBlocked &&
+        _selectedTag != null &&
+        GeneralSettings.normalizeThemePathWord(_selectedTag!) ==
+            GeneralSettings.normalizeThemePathWord(pathWord)) {
+      _selectTag(null);
+    }
+  }
+
   List<FilterChipOption> _topOptions(AppLocalizations l10n) => [
     FilterChipOption(
       label: l10n.searchFilterAll,
@@ -510,20 +639,29 @@ class _DiscoverTabState extends State<_DiscoverTab>
       ),
   ];
 
-  List<FilterChipOption> _tagOptions(AppLocalizations l10n) => [
-    FilterChipOption(
-      label: l10n.searchFilterAll,
-      value: '',
-      icon: Icons.local_offer_outlined,
-      selected: _selectedTag == null,
-    ),
-    for (final t in _tags)
+  List<FilterChipOption> _tagOptions(AppLocalizations l10n) {
+    final hideBlocked = _user.general.comicFilterEnabled;
+    final blockedSet = _user.general.comicBlockedThemeSet;
+    return [
       FilterChipOption(
-        label: t.name,
-        value: t.pathWord,
-        selected: _selectedTag == t.pathWord,
+        label: l10n.searchFilterAll,
+        value: '',
+        icon: Icons.local_offer_outlined,
+        selected: _selectedTag == null,
       ),
-  ];
+      for (final t in _tags)
+        if (!hideBlocked ||
+            _selectedTag == t.pathWord ||
+            !blockedSet.contains(
+              GeneralSettings.normalizeThemePathWord(t.pathWord),
+            ))
+          FilterChipOption(
+            label: t.name,
+            value: t.pathWord,
+            selected: _selectedTag == t.pathWord,
+          ),
+    ];
+  }
 
   List<FilterChipOption> _orderingOptions(AppLocalizations l10n) => [
     FilterChipOption(
@@ -542,13 +680,16 @@ class _DiscoverTabState extends State<_DiscoverTab>
 
   Widget _buildFilters(BuildContext context, double hp) {
     final l10n = AppLocalizations.of(context)!;
+    final blockedTagsForGrid = _user.general.comicFilterEnabled
+        ? _user.general.comicBlockedThemeSet
+        : const <String>{};
 
     return Padding(
       padding: EdgeInsets.fromLTRB(hp, AppSpacing.md, hp, AppSpacing.sm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (_metadataLoading || (_searching && _hasResults)) ...[
+          if (_metadataLoading || (_searching && _hasRawResults)) ...[
             const LinearProgressIndicator(),
             const SizedBox(height: AppSpacing.sm),
           ],
@@ -568,7 +709,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
           FilterChipRow(
             options: _orderingOptions(l10n),
             onTap: (o) => _setOrdering(o.value),
-            // 行尾固定：数据源切换在左，重置在右（重置只在有筛选时出现）。
+            // 行尾固定：数据源切换、内容屏蔽、重置（重置只在有筛选时出现）。
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -577,6 +718,8 @@ class _DiscoverTabState extends State<_DiscoverTab>
                   onPressed: () =>
                       unawaited(_selectSource(_isCopySource ? 'hot' : 'copy')),
                 ),
+                const SizedBox(width: AppSpacing.xs),
+                ComicFilterChipButton(initialTags: _tags, api: widget.api),
                 if (_canResetFilters)
                   filterRowButton(
                     onPressed: _resetFilters,
@@ -592,6 +735,8 @@ class _DiscoverTabState extends State<_DiscoverTab>
             FilterChipRow(
               options: _tagOptions(l10n),
               onTap: (o) => _selectTag(o.value.isEmpty ? null : o.value),
+              onLongPress: (o) =>
+                  unawaited(_handleLongPressTag(o.value, o.label)),
               trailing: FilterTagsToggleButton(
                 expanded: false,
                 onPressed: _toggleTagsExpanded,
@@ -618,7 +763,10 @@ class _DiscoverTabState extends State<_DiscoverTab>
                   ),
               ],
               selectedTag: _selectedTag,
+              blockedTags: blockedTagsForGrid,
               onSelected: _selectTag,
+              onLongPressTag: (t) =>
+                  unawaited(_handleLongPressTag(t.pathWord, t.name)),
             ),
           ],
         ],
@@ -651,19 +799,19 @@ class _DiscoverTabState extends State<_DiscoverTab>
               slivers: [
                 // 全部筛选和题材网格一起滚出视口，只有外层 TabBar 固定。
                 SliverToBoxAdapter(child: _buildFilters(context, hp)),
-                if (_searching && !_hasResults)
+                if (_searching && !_hasRawResults)
                   SliverComicGridSkeleton(
                     horizontalPadding: hp,
                     cardExtent: cardExtent,
                   ),
-                if (!_searching && _listFailed && !_hasResults)
+                if (!_searching && _listFailed && !_hasRawResults)
                   SliverErrorRetryView(
                     message: _listError == null
                         ? l10n.discoverRequestFailed
                         : NetworkError.message(_listError!),
                     onRetry: () => unawaited(_loadComics()),
                   ),
-                if (!_searching && !_listFailed && !_hasResults)
+                if (!_searching && !_listFailed && !_hasRawResults)
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: Padding(
@@ -688,9 +836,33 @@ class _DiscoverTabState extends State<_DiscoverTab>
                       ),
                     ),
                   ),
-                if (_hasResults)
+                if (!_searching &&
+                    !_listFailed &&
+                    _hasRawResults &&
+                    !_hasVisibleResults)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: ComicAllHiddenView(
+                      hiddenCount: _hiddenCount,
+                      hasMore: _hasMore,
+                      loadingMore: _loadingMore,
+                      onLoadMore: _loadMore,
+                      initialTags: _tags,
+                      api: widget.api,
+                    ),
+                  ),
+                if (_hasVisibleResults) ...[
+                  if (_hiddenCount > 0)
+                    SliverToBoxAdapter(
+                      child: ComicHiddenNoticeBar(
+                        hiddenCount: _hiddenCount,
+                        horizontalPadding: hp,
+                        initialTags: _tags,
+                        api: widget.api,
+                      ),
+                    ),
                   _ComicGrid(
-                    comics: _comics,
+                    comics: _visibleComics,
                     hp: hp,
                     cardExtent: cardExtent,
                     loadingMore: _loadingMore,
@@ -704,7 +876,8 @@ class _DiscoverTabState extends State<_DiscoverTab>
                       ),
                     ),
                   ),
-                if (_listFailed && _hasResults)
+                ],
+                if (_listFailed && _hasRawResults)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: hp),
@@ -728,7 +901,10 @@ class _DiscoverTabState extends State<_DiscoverTab>
                       ),
                     ),
                   )
-                else if (_hasResults && _hasMore && !_listFailed && !_searching)
+                else if (_hasVisibleResults &&
+                    _hasMore &&
+                    !_listFailed &&
+                    !_searching)
                   SliverToBoxAdapter(
                     child: LoadMoreFooter(
                       loading: _loadingMore,

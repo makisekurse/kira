@@ -58,6 +58,7 @@ abstract final class BackupSchema {
     'back_exit_confirm',
     'banner_visible',
     'bottom_nav_show_labels',
+    'comic_filter_enabled',
     'comment_block_group_spam',
     'comment_block_no_remind',
     'comment_compact_layout',
@@ -213,6 +214,8 @@ abstract final class BackupSchema {
   };
 
   static const _listKeys = {
+    'comic_filter_blocked_keywords',
+    'comic_filter_blocked_themes',
     'comment_blocked_users',
     'comment_blockwords',
     'copy_login_custom_hosts',

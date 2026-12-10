@@ -43,6 +43,15 @@ class _GeneralPageState extends State<GeneralPage> {
     if (mounted) setState(() {});
   }
 
+  String _comicFilterSubtitle(AppLocalizations l10n) {
+    final g = _user.general;
+    final count = g.comicFilterRuleCount;
+    if (count == 0) return l10n.comicFilterGeneralSubtitleEmpty;
+    return g.comicFilterEnabled
+        ? l10n.comicFilterGeneralSubtitleActive(count)
+        : l10n.comicFilterGeneralSubtitlePaused(count);
+  }
+
   Future<void> _resetApp() async {
     if (_resetting) return;
 
@@ -131,6 +140,14 @@ class _GeneralPageState extends State<GeneralPage> {
             ],
             onChanged: _user.setLocale,
           ),
+        ),
+        ListTile(
+          key: const ValueKey('general-comic-filter-entry'),
+          leading: const Icon(Icons.visibility_off_outlined),
+          title: Text(l10n.comicFilterTitle),
+          subtitle: Text(_comicFilterSubtitle(l10n)),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.pushNamed(AppRoutes.comicFilter),
         ),
         ListTile(
           leading: const Icon(Icons.storage_rounded),

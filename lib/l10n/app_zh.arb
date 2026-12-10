@@ -3285,7 +3285,118 @@
       "failed": {"type": "int"}
     }
   },
-  "favoriteImagesImportOpenGallery": "去图片收藏查看"
+  "favoriteImagesImportOpenGallery": "去图片收藏查看",
+  "comicFilterTitle": "漫画屏蔽",
+  "comicFilterGeneralSubtitleEmpty": "按题材标签或关键词隐藏不想看到的漫画",
+  "comicFilterGeneralSubtitleActive": "已启用 · {count} 条规则",
+  "@comicFilterGeneralSubtitleActive": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterGeneralSubtitlePaused": "已暂停 · {count} 条规则",
+  "@comicFilterGeneralSubtitlePaused": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterButtonLabel": "屏蔽",
+  "comicFilterButtonCountLabel": "屏蔽 {count}",
+  "@comicFilterButtonCountLabel": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterButtonPausedLabel": "屏蔽(暂停)",
+  "comicFilterEnabledTitle": "启用漫画内容屏蔽",
+  "comicFilterEnabledSubtitle": "在发现、搜索、首页与榜单生效，不影响个人书架与阅读记录",
+  "comicFilterActiveRulesTitle": "已添加的屏蔽规则（{count}）",
+  "@comicFilterActiveRulesTitle": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterClearAll": "清空",
+  "comicFilterClearConfirmTitle": "清空屏蔽规则",
+  "comicFilterClearConfirmContent": "确定清除全部 {count} 条标签与关键词屏蔽规则吗？",
+  "@comicFilterClearConfirmContent": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterClearedToast": "已清空屏蔽规则",
+  "comicFilterThemesSection": "屏蔽题材标签",
+  "comicFilterThemesSearchHint": "搜索题材标签（支持简繁 / 拼音，如 bl、耽美）…",
+  "comicFilterThemesHint": "点选即可屏蔽对应题材；也可在发现页或漫画详情页长按标签快捷屏蔽",
+  "comicFilterThemesEmptySearch": "没有匹配的题材标签",
+  "comicFilterThemesLoadFailed": "题材标签加载失败",
+  "comicFilterKeywordsSection": "屏蔽关键词（补充）",
+  "comicFilterKeywordsHint": "匹配漫画标题与题材标签（繁简统一，英文词按单词边界匹配防误伤），可补齐首页/搜索未返回标签的漏网项",
+  "comicFilterKeywordInputHint": "输入关键词（如 BL、耽美、ABO）",
+  "comicFilterKeywordAdd": "添加",
+  "comicFilterKeywordDuplicate": "该关键词已在屏蔽列表中",
+  "comicFilterKeywordChipPrefix": "词：{word}",
+  "@comicFilterKeywordChipPrefix": {
+    "placeholders": {
+      "word": {"type": "String"}
+    }
+  },
+  "comicFilterHiddenNotice": "已屏蔽 {count} 部漫画",
+  "@comicFilterHiddenNotice": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterManageAction": "管理",
+  "comicFilterPauseAction": "临时关闭",
+  "comicFilterResumeAction": "开启屏蔽",
+  "comicFilterAllHiddenTitle": "当前已加载的 {count} 部漫画均被屏蔽规则隐藏",
+  "@comicFilterAllHiddenTitle": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterLoadMoreAction": "继续加载更多",
+  "comicFilterBlockedTagsGroup": "已屏蔽题材（长按取消）",
+  "comicFilterToggleTagBlockTitle": "屏蔽题材「{name}」？",
+  "@comicFilterToggleTagBlockTitle": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "comicFilterToggleTagUnblockTitle": "取消屏蔽题材「{name}」？",
+  "@comicFilterToggleTagUnblockTitle": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "comicFilterToggleTagBlockContent": "找漫画时将自动隐藏带有该标签的作品，不影响书架和阅读历史。",
+  "comicFilterToggleTagUnblockContent": "取消后，带有该标签的漫画将重新显示在列表页。",
+  "comicFilterTagBlockedToast": "已屏蔽题材「{name}」",
+  "@comicFilterTagBlockedToast": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "comicFilterTagUnblockedToast": "已取消屏蔽题材「{name}」",
+  "@comicFilterTagUnblockedToast": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "comicFilterDetailMatchedNotice": "命中屏蔽规则：{reasons}（仅提示，不影响查看）",
+  "@comicFilterDetailMatchedNotice": {
+    "placeholders": {
+      "reasons": {"type": "String"}
+    }
+  },
+  "comicFilterViewingBlockedThemeNotice": "当前正在浏览已屏蔽的题材「{name}」，已对本页临时放行",
+  "@comicFilterViewingBlockedThemeNotice": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "comicFilterUnblockTagAction": "取消屏蔽"
 }
 
 
