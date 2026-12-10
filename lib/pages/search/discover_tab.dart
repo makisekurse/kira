@@ -916,16 +916,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
                       api: widget.api,
                     ),
                   ),
-                if (_hasVisibleResults) ...[
-                  if (_hiddenCount > 0)
-                    SliverToBoxAdapter(
-                      child: ComicHiddenNoticeBar(
-                        hiddenCount: _hiddenCount,
-                        horizontalPadding: hp,
-                        initialTags: _tags,
-                        api: widget.api,
-                      ),
-                    ),
+                if (_hasVisibleResults)
                   _ComicGrid(
                     comics: _visibleComics,
                     hp: hp,
@@ -941,7 +932,6 @@ class _DiscoverTabState extends State<_DiscoverTab>
                       ),
                     ),
                   ),
-                ],
                 if (_listFailed && _hasRawResults)
                   SliverToBoxAdapter(
                     child: Padding(

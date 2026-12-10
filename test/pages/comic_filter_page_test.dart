@@ -102,7 +102,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('发现页按屏蔽标签实时隐藏漫画并展示轻提示条，点「临时关闭」零请求立刻恢复', (tester) async {
+  testWidgets('发现页按屏蔽标签实时隐藏漫画且不挂提示条，从快捷屏蔽面板关闭后零请求立刻恢复', (tester) async {
     await GeneralSettings().addComicBlockedTheme('danmei');
 
     final rig = SearchTestRig();
@@ -133,11 +133,16 @@ void main() {
 
     expect(find.text('正常冒险漫'), findsOneWidget);
     expect(find.text('某部耽美漫'), findsNothing);
-    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+    expect(find.byKey(const ValueKey('comic-hidden-notice-bar')), findsNothing);
+    expect(find.textContaining('已屏蔽'), findsNothing);
 
-    // 点「临时关闭」不重新请求网络，隐藏漫画立即恢复展示
+    // 打开快捷屏蔽面板关闭总开关：不重新请求网络，隐藏漫画立即恢复展示
     final callsBeforePause = rig.manga.listings.length;
-    await tester.tap(find.text('临时关闭'));
+    await tester.tap(find.byKey(const ValueKey('comic-filter-entry-chip')));
+    await pumpSearchFrames(tester);
+    await tester.tap(find.byKey(const ValueKey('comic-filter-master-switch')));
+    await pumpSearchFrames(tester);
+    await tester.tap(find.byIcon(Icons.close_rounded));
     await pumpSearchFrames(tester);
     expect(rig.manga.listings.length, callsBeforePause);
     expect(find.text('某部耽美漫'), findsOneWidget);
@@ -211,10 +216,11 @@ void main() {
       await pumpSearchFrames(tester);
     }
 
-    // 无需点进详情页，发现页已自动隐藏「海邊之夜」
+    // 无需点进详情页，发现页已自动隐藏「海邊之夜」，且不挂提示条
     expect(find.text('魔都精兵的奴隸'), findsOneWidget);
     expect(find.text('海邊之夜'), findsNothing);
-    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+    expect(find.byKey(const ValueKey('comic-hidden-notice-bar')), findsNothing);
+    expect(find.textContaining('已屏蔽'), findsNothing);
 
     // 下拉刷新发现页，列表再次返回空 theme，「海邊之夜」仍保持隐藏不会回显
     await tester.fling(
@@ -237,7 +243,8 @@ void main() {
 
     expect(find.text('魔都精兵的奴隸'), findsOneWidget);
     expect(find.text('海邊之夜'), findsNothing);
-    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+    expect(find.byKey(const ValueKey('comic-hidden-notice-bar')), findsNothing);
+    expect(find.textContaining('已屏蔽'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -281,7 +288,8 @@ void main() {
 
     expect(find.text('校園時光'), findsOneWidget);
     expect(find.text('校園秘密女友♡'), findsNothing);
-    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+    expect(find.byKey(const ValueKey('comic-hidden-notice-bar')), findsNothing);
+    expect(find.textContaining('已屏蔽'), findsNothing);
     final detailCallsBeforeRefresh = rig.manga.detailCalls.length;
     expect(detailCallsBeforeRefresh, 2);
 
@@ -304,7 +312,8 @@ void main() {
     expect(rig.manga.detailCalls.length, detailCallsBeforeRefresh);
     expect(find.text('校園時光'), findsOneWidget);
     expect(find.text('校園秘密女友♡'), findsNothing);
-    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+    expect(find.byKey(const ValueKey('comic-hidden-notice-bar')), findsNothing);
+    expect(find.textContaining('已屏蔽'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

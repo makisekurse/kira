@@ -639,7 +639,7 @@ class _SearchTabState extends State<_SearchTab>
                               hp,
                               AppSpacing.sm,
                               hp,
-                              _hiddenCount > 0 ? AppSpacing.xs : AppSpacing.md,
+                              AppSpacing.md,
                             ),
                             child: Text(
                               l10n.searchResultSummary(
@@ -653,14 +653,6 @@ class _SearchTabState extends State<_SearchTab>
                             ),
                           ),
                         ),
-                        if (_hiddenCount > 0)
-                          SliverToBoxAdapter(
-                            child: ComicHiddenNoticeBar(
-                              hiddenCount: _hiddenCount,
-                              horizontalPadding: hp,
-                              api: widget.api,
-                            ),
-                          ),
                         _ComicGrid(
                           comics: _visibleComics,
                           hp: hp,
