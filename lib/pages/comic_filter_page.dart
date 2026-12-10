@@ -12,6 +12,7 @@ import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
+import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/network_error.dart';
@@ -72,6 +73,7 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
     _themeIndex.addListener(_onChanged);
     _tagSearchController.addListener(_onTagQueryChanged);
     unawaited(_themeIndex.ensureLoaded());
+    _syncBlockedIndex();
     final initial = widget.initialTags;
     if (initial != null && initial.isNotEmpty) {
       _tags = List.of(initial);
@@ -79,6 +81,19 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
     } else {
       unawaited(_loadOfficialTags());
     }
+  }
+
+  void _syncBlockedIndex({bool forceRefresh = false}) {
+    unawaited(
+      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
+        _settings.comicBlockedThemes,
+        api: widget.api,
+        settings: _settings,
+        themeIndex: _themeIndex,
+        preferredSource: UserManager().discoverSource,
+        forceRefresh: forceRefresh,
+      ),
+    );
   }
 
   @override
@@ -185,6 +200,7 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
     );
     if (confirmed != true) return;
     await _settings.clearComicFilterRules();
+    _syncBlockedIndex();
     if (mounted) showToast(context, l10n.comicFilterClearedToast);
   }
 
@@ -196,6 +212,69 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
       return l10n.tenThousandUnit((count / 10000).toStringAsFixed(1));
     }
     return count.toString();
+  }
+
+  Widget _buildSyncStatusBanner(
+    BuildContext context,
+    AppLocalizations l10n,
+    ColorScheme cs,
+    TextTheme tt,
+    List<String> blockedThemes,
+  ) {
+    final status = _themeIndex.statusForBlockedThemes(blockedThemes);
+    final Widget leading;
+    final String text;
+    if (status.syncing) {
+      leading = const SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+      text = l10n.comicFilterIndexSyncing(status.indexedComicCount);
+    } else if (status.allCompleted && !status.hasError) {
+      leading = Icon(
+        Icons.check_circle_outline_rounded,
+        size: AppIconSize.sm,
+        color: cs.primary,
+      );
+      text = l10n.comicFilterIndexReady(status.indexedComicCount);
+    } else {
+      leading = Icon(
+        Icons.sync_rounded,
+        size: AppIconSize.sm,
+        color: cs.onSurfaceVariant,
+      );
+      text = l10n.comicFilterIndexPartial(status.indexedComicCount);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Row(
+        children: [
+          leading,
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Text(
+              text,
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+          if (!status.syncing)
+            IconButton(
+              tooltip: l10n.comicFilterIndexRefreshTooltip,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                Icons.refresh_rounded,
+                size: AppIconSize.md,
+                color: cs.onSurfaceVariant,
+              ),
+              onPressed: () => _syncBlockedIndex(forceRefresh: true),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -230,7 +309,10 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
                 style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
               value: _settings.comicFilterEnabled,
-              onChanged: (v) => unawaited(_settings.setComicFilterEnabled(v)),
+              onChanged: (v) async {
+                await _settings.setComicFilterEnabled(v);
+                _syncBlockedIndex();
+              },
             ),
           ],
         ),
@@ -269,8 +351,10 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
                     color: cs.onErrorContainer,
                   ),
                   deleteIconColor: cs.onErrorContainer,
-                  onDeleted: () =>
-                      unawaited(_settings.removeComicBlockedTheme(pw)),
+                  onDeleted: () async {
+                    await _settings.removeComicBlockedTheme(pw);
+                    _syncBlockedIndex();
+                  },
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               for (final kw in blockedKeywords)
@@ -292,6 +376,8 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
                 ),
             ],
           ),
+          if (blockedThemes.isNotEmpty && _settings.comicFilterEnabled)
+            _buildSyncStatusBanner(context, l10n, cs, tt, blockedThemes),
         ],
         const SizedBox(height: AppSpacing.lg),
         Text(
@@ -391,9 +477,10 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
                       selected: isBlocked,
                       selectedColor: cs.errorContainer,
                       showCheckmark: false,
-                      onSelected: (_) {
+                      onSelected: (_) async {
                         _themeIndex.recordKnownThemes([tag]);
-                        unawaited(_settings.toggleComicBlockedTheme(pw));
+                        await _settings.toggleComicBlockedTheme(pw);
+                        _syncBlockedIndex();
                       },
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     );

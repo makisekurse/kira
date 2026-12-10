@@ -5288,6 +5288,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get comicFilterUnblockTagAction => '取消屏蔽';
+
+  @override
+  String comicFilterIndexSyncing(int count) {
+    return '正在后台同步屏蔽索引（已收录 $count 部）…';
+  }
+
+  @override
+  String comicFilterIndexReady(int count) {
+    return '屏蔽索引已就绪（已覆盖 $count 部漫画）';
+  }
+
+  @override
+  String comicFilterIndexPartial(int count) {
+    return '屏蔽索引部分同步（已收录 $count 部）';
+  }
+
+  @override
+  String get comicFilterIndexRefreshTooltip => '重新同步屏蔽索引';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -10574,4 +10592,22 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get comicFilterUnblockTagAction => '取消屏蔽';
+
+  @override
+  String comicFilterIndexSyncing(int count) {
+    return '正在背景同步屏蔽索引（已收錄 $count 部）…';
+  }
+
+  @override
+  String comicFilterIndexReady(int count) {
+    return '屏蔽索引已就緒（已覆蓋 $count 部漫畫）';
+  }
+
+  @override
+  String comicFilterIndexPartial(int count) {
+    return '屏蔽索引部分同步（已收錄 $count 部）';
+  }
+
+  @override
+  String get comicFilterIndexRefreshTooltip => '重新同步屏蔽索引';
 }

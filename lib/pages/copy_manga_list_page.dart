@@ -9,7 +9,9 @@ import '../models/comic.dart' hide Theme;
 import '../models/general_settings.dart';
 import '../routing/app_router.dart';
 import '../theme/app_spacing.dart';
+import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_enricher.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/network_error.dart';
@@ -105,9 +107,34 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
     _hiddenCount = filtered.hiddenCount;
   }
 
+  void _kickFilterIndexing() {
+    if (!_settings.isComicFilterActive ||
+        _settings.comicBlockedThemes.isEmpty) {
+      return;
+    }
+    unawaited(
+      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
+        _settings.comicBlockedThemes,
+        api: _api,
+        settings: _settings,
+        themeIndex: _themeIndex,
+      ),
+    );
+    if (_visibleComics.isEmpty) return;
+    ComicThemeEnricher.instance.enqueue(
+      _visibleComics,
+      scope: _scope,
+      alwaysEnrich: false,
+      api: _api,
+      settings: _settings,
+      themeIndex: _themeIndex,
+    );
+  }
+
   void _onFilterChanged() {
     if (!mounted) return;
     setState(_recomputeFiltered);
+    _kickFilterIndexing();
   }
 
   @override
@@ -116,6 +143,7 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
     _settings.addListener(_onFilterChanged);
     _themeIndex.addListener(_onFilterChanged);
     unawaited(_themeIndex.ensureLoaded());
+    _kickFilterIndexing();
     _load();
   }
 
@@ -181,6 +209,7 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
           _total = data.total;
           _recomputeFiltered();
         });
+        _kickFilterIndexing();
       } catch (e) {
         if (mounted && epoch == _loadEpoch) {
           setState(() => _loadMoreError = NetworkError.message(e));
@@ -213,6 +242,7 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
         _loading = false;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       await _autoFillRemaining(
         epoch: epoch,
         targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
@@ -244,6 +274,7 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
         _total = data.list.isEmpty ? _offset : data.total;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       if (_visibleComics.length <= visibleBefore) {
         await _autoFillRemaining(
           epoch: epoch,

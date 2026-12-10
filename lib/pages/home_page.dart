@@ -20,7 +20,9 @@ import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
+import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_enricher.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/network_error.dart';
@@ -104,6 +106,7 @@ class _HomePageState extends ConsumerState<HomePage>
   void initState() {
     super.initState();
     _user.addListener(handleSettingsChanged);
+    _user.general.addListener(_onFilterSettingsChanged);
     _themeIndex.addListener(_onThemeIndexChanged);
     _activeSource = _user.mangaHomeSource;
     deferInitialLoadToBranchActivation();
@@ -112,6 +115,7 @@ class _HomePageState extends ConsumerState<HomePage>
   @override
   void onBranchFirstActivated() {
     unawaited(_themeIndex.ensureLoaded());
+    _kickFilterIndexing();
     _loadFromCache();
     _load();
   }
@@ -119,13 +123,66 @@ class _HomePageState extends ConsumerState<HomePage>
   @override
   void dispose() {
     _themeIndex.removeListener(_onThemeIndexChanged);
+    _user.general.removeListener(_onFilterSettingsChanged);
     _user.removeListener(handleSettingsChanged);
     super.dispose();
+  }
+
+  void _onFilterSettingsChanged() {
+    if (!mounted) return;
+    _kickFilterIndexing();
+    setState(() {});
   }
 
   void _onThemeIndexChanged() {
     if (!mounted || !_user.general.isComicFilterActive) return;
     setState(() {});
+  }
+
+  void _kickFilterIndexing([Iterable<Comic> candidates = const []]) {
+    final settings = _user.general;
+    if (!settings.isComicFilterActive || settings.comicBlockedThemes.isEmpty) {
+      return;
+    }
+    unawaited(
+      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
+        settings.comicBlockedThemes,
+        settings: settings,
+        themeIndex: _themeIndex,
+        preferredSource: _isCopySource ? 'copy' : 'hot',
+      ),
+    );
+    final items = candidates.isNotEmpty ? candidates : _currentHomeComics();
+    if (items.isEmpty) return;
+    ComicThemeEnricher.instance.enqueue(
+      items,
+      scope: 'home',
+      alwaysEnrich: false,
+      settings: settings,
+      themeIndex: _themeIndex,
+    );
+  }
+
+  List<Comic> _currentHomeComics() {
+    if (_isCopySource) {
+      final home = _copyHome;
+      if (home == null) return const [];
+      return [
+        ...home.recComics,
+        ...home.rankDayComics,
+        ...home.hotComics,
+        ...home.newComics,
+        ...home.finishComics,
+        ...home.banners.map((b) => b.comic).whereType<Comic>(),
+      ];
+    }
+    final home = _home;
+    if (home == null) return _rankingPreview;
+    return [
+      ...home.recommendations,
+      ..._rankingPreview,
+      ...home.banners.map((b) => b.comic).whereType<Comic>(),
+    ];
   }
 
   /// 首页只用到这三项；其余设置（阅读器亮度等）变化时不再重建整棵树。
@@ -151,21 +208,24 @@ class _HomePageState extends ConsumerState<HomePage>
         _load();
       }
     }
+    _kickFilterIndexing();
     setState(() {});
   }
 
   bool get _isCopySource => _user.mangaHomeSource == 'copy';
 
   void _recordHotHomeThemes(MangaHome home, List<Comic> ranking) {
-    _themeIndex.recordComics(home.recommendations);
-    _themeIndex.recordComics(ranking);
-    _themeIndex.recordComics(
-      home.banners.map((b) => b.comic).whereType<Comic>(),
-    );
+    final all = [
+      ...home.recommendations,
+      ...ranking,
+      ...home.banners.map((b) => b.comic).whereType<Comic>(),
+    ];
+    _themeIndex.recordComics(all);
+    _kickFilterIndexing(all);
   }
 
   void _recordCopyHomeThemes(CopyMangaHome home) {
-    _themeIndex.recordComics([
+    final all = [
       ...home.recComics,
       ...home.rankDayComics,
       ...home.rankWeekComics,
@@ -174,7 +234,9 @@ class _HomePageState extends ConsumerState<HomePage>
       ...home.newComics,
       ...home.finishComics,
       ...home.banners.map((b) => b.comic).whereType<Comic>(),
-    ]);
+    ];
+    _themeIndex.recordComics(all);
+    _kickFilterIndexing(all);
   }
 
   List<Comic> _filterTrackingHidden(

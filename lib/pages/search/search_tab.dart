@@ -50,6 +50,8 @@ class _SearchTabState extends State<_SearchTab>
   int _total = 0;
   // 结果、元数据各用自己的代次，互不丢弃对方的完成通知。
   int _resultsEpoch = 0;
+  int _autoFillUsedForEpoch = 0;
+  bool _autoFilling = false;
   int _keywordsEpoch = 0;
   int _collapseEpoch = 0;
   Future<void> _collapseWrites = Future<void>.value();
@@ -82,6 +84,7 @@ class _SearchTabState extends State<_SearchTab>
   @override
   void onBranchFirstActivated() {
     unawaited(_themeIndex.ensureLoaded());
+    _kickFilterIndexing();
     unawaited(_loadKeywords());
     unawaited(_restoreCollapseState());
   }
@@ -107,9 +110,56 @@ class _SearchTabState extends State<_SearchTab>
     _hiddenCount = filtered.hiddenCount;
   }
 
+  void _kickFilterIndexing() {
+    if (!_settings.isComicFilterActive ||
+        _settings.comicBlockedThemes.isEmpty) {
+      return;
+    }
+    unawaited(
+      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
+        _settings.comicBlockedThemes,
+        api: widget.api,
+        settings: _settings,
+        themeIndex: _themeIndex,
+        preferredSource: 'hot',
+      ),
+    );
+    if (_visibleComics.isEmpty) return;
+    // 搜索接口不返回题材且可能命中反向索引外的冷门/新漫，对当前可见一页启用精准补查。
+    ComicThemeEnricher.instance.enqueue(
+      _visibleComics,
+      scope: 'search',
+      alwaysEnrich: true,
+      api: widget.api,
+      settings: _settings,
+      themeIndex: _themeIndex,
+    );
+  }
+
   void _onFilterChanged() {
     if (!mounted) return;
     setState(_recomputeFiltered);
+    _kickFilterIndexing();
+    final query = _searchQuery;
+    if (query != null &&
+        _settings.isComicFilterActive &&
+        !_searching &&
+        !_loadingMore &&
+        !_autoFilling &&
+        !_searchFailed &&
+        !_loadMoreFailed &&
+        _hasRawResults &&
+        _hasMore &&
+        _visibleComics.length < ComicContentFilter.minInitialVisibleCount &&
+        _autoFillUsedForEpoch < ComicContentFilter.maxAutoFillPages) {
+      unawaited(
+        _autoFillRemaining(
+          epoch: _resultsEpoch,
+          query: query,
+          targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
+        ),
+      );
+    }
   }
 
   void _onSearchTextChanged() {
@@ -182,39 +232,44 @@ class _SearchTabState extends State<_SearchTab>
     required String query,
     required int targetVisibleCount,
   }) async {
-    if (!_settings.isComicFilterActive) return;
-    var extraPages = 0;
-    while (extraPages < ComicContentFilter.maxAutoFillPages &&
-        _hasMore &&
-        _visibleComics.length < targetVisibleCount) {
-      if (ComicContentFilter.autoFillDelay > Duration.zero) {
-        await Future<void>.delayed(ComicContentFilter.autoFillDelay);
-      }
-      if (!_isCurrentResult(epoch)) return;
-      extraPages++;
-      try {
-        final next = await widget.api.manga.searchComics(
-          query,
-          offset: _offset,
-        );
+    if (!_settings.isComicFilterActive || _autoFilling) return;
+    _autoFilling = true;
+    try {
+      while (_autoFillUsedForEpoch < ComicContentFilter.maxAutoFillPages &&
+          _hasMore &&
+          _visibleComics.length < targetVisibleCount) {
+        if (ComicContentFilter.autoFillDelay > Duration.zero) {
+          await Future<void>.delayed(ComicContentFilter.autoFillDelay);
+        }
         if (!_isCurrentResult(epoch)) return;
-        _themeIndex.recordComics(next.list);
-        setState(() {
-          _comics.addAll(next.list);
-          _offset += next.list.length;
-          _total = next.total;
-          _hasMore = next.list.isNotEmpty && _offset < _total;
-          _recomputeFiltered();
-        });
-      } catch (error, stack) {
-        if (!_isCurrentResult(epoch)) return;
-        _recordWarning(error, stack, 'auto_fill');
-        setState(() {
-          _loadMoreFailed = true;
-          _loadMoreError = error;
-        });
-        return;
+        _autoFillUsedForEpoch++;
+        try {
+          final next = await widget.api.manga.searchComics(
+            query,
+            offset: _offset,
+          );
+          if (!_isCurrentResult(epoch)) return;
+          _themeIndex.recordComics(next.list);
+          setState(() {
+            _comics.addAll(next.list);
+            _offset += next.list.length;
+            _total = next.total;
+            _hasMore = next.list.isNotEmpty && _offset < _total;
+            _recomputeFiltered();
+          });
+          _kickFilterIndexing();
+        } catch (error, stack) {
+          if (!_isCurrentResult(epoch)) return;
+          _recordWarning(error, stack, 'auto_fill');
+          setState(() {
+            _loadMoreFailed = true;
+            _loadMoreError = error;
+          });
+          return;
+        }
       }
+    } finally {
+      _autoFilling = false;
     }
   }
 
@@ -223,6 +278,7 @@ class _SearchTabState extends State<_SearchTab>
     if (keyword.isEmpty) return;
     // 即使同词再次提交，也是一轮新搜索；旧分页和旧首屏不能回写。
     final epoch = ++_resultsEpoch;
+    _autoFillUsedForEpoch = 0;
     _searchFocus.unfocus();
     setState(() {
       _searching = true;
@@ -252,6 +308,7 @@ class _SearchTabState extends State<_SearchTab>
         _hasMore = result.list.isNotEmpty && _offset < _total;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       await _autoFillRemaining(
         epoch: epoch,
         query: keyword,
@@ -301,7 +358,9 @@ class _SearchTabState extends State<_SearchTab>
         _hasMore = result.list.isNotEmpty && _offset < _total;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       if (_visibleComics.length <= visibleBefore) {
+        _autoFillUsedForEpoch = 0;
         await _autoFillRemaining(
           epoch: epoch,
           query: query,

@@ -160,6 +160,17 @@ class ControlledMangaApi extends Fake implements MangaApi {
     return copyTagsLoader?.call() ?? Future.value(hotTags());
   }
 
+  final detailCalls = <String>[];
+  Future<m.Comic> Function(String pathWord)? detailLoader;
+
+  @override
+  Future<m.Comic> getComicDetail(String pathWord) {
+    detailCalls.add(pathWord);
+    final loader = detailLoader;
+    if (loader != null) return loader(pathWord);
+    return Future.value(m.Comic(name: pathWord, pathWord: pathWord, cover: ''));
+  }
+
   @override
   Future<m.CopyFilterOptions> getCopyFilterOptions() {
     copyFiltersCalls++;

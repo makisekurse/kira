@@ -57,6 +57,8 @@ class _DiscoverTabState extends State<_DiscoverTab>
   // 元数据不受筛选变化影响；列表的每次首屏请求则使旧首屏和分页一起失效。
   int _metadataEpoch = 0;
   int _listEpoch = 0;
+  int _autoFillUsedForEpoch = 0;
+  bool _autoFilling = false;
 
   bool get _isCopySource => _source == 'copy';
   bool get _hasRawResults => _comics.isNotEmpty;
@@ -91,6 +93,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
   @override
   void onBranchFirstActivated() {
     unawaited(_themeIndex.ensureLoaded());
+    _kickFilterIndexing();
     // 仅首次激活的初始化允许读默认列表缓存；切源/重置/刷新都直连。
     unawaited(_reload(useListCache: true));
   }
@@ -135,9 +138,62 @@ class _DiscoverTabState extends State<_DiscoverTab>
     _hiddenCount = filtered.hiddenCount;
   }
 
+  void _kickFilterIndexing() {
+    final settings = _user.general;
+    if (!settings.isComicFilterActive || settings.comicBlockedThemes.isEmpty) {
+      return;
+    }
+    unawaited(
+      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
+        settings.comicBlockedThemes,
+        api: widget.api,
+        settings: settings,
+        themeIndex: _themeIndex,
+        preferredSource: _source,
+      ),
+    );
+    final selectedNormalized = _selectedTag == null
+        ? ''
+        : GeneralSettings.normalizeThemePathWord(_selectedTag!);
+    final hasNonExemptBlockedTheme = settings.comicBlockedThemeSet.any(
+      (pw) => pw != selectedNormalized,
+    );
+    if (!hasNonExemptBlockedTheme || _visibleComics.isEmpty) return;
+    ComicThemeEnricher.instance.enqueue(
+      _visibleComics,
+      scope: 'discover',
+      alwaysEnrich: false,
+      api: widget.api,
+      settings: settings,
+      themeIndex: _themeIndex,
+    );
+  }
+
   void _onFilterChanged() {
     if (!mounted) return;
     setState(_recomputeFiltered);
+    _kickFilterIndexing();
+    if (_user.general.isComicFilterActive &&
+        !_searching &&
+        !_loadingMore &&
+        !_autoFilling &&
+        !_listFailed &&
+        !_loadMoreFailed &&
+        _hasRawResults &&
+        _hasMore &&
+        _visibleComics.length < ComicContentFilter.minInitialVisibleCount &&
+        _autoFillUsedForEpoch < ComicContentFilter.maxAutoFillPages) {
+      unawaited(
+        _autoFillRemaining(
+          epoch: _listEpoch,
+          source: _source,
+          ordering: _ordering,
+          tag: _selectedTag,
+          top: _selectedTop,
+          targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
+        ),
+      );
+    }
   }
 
   void _onUserChanged() {
@@ -387,48 +443,53 @@ class _DiscoverTabState extends State<_DiscoverTab>
     required String? top,
     required int targetVisibleCount,
   }) async {
-    if (!_user.general.isComicFilterActive) return;
-    var extraPages = 0;
-    while (extraPages < ComicContentFilter.maxAutoFillPages &&
-        _hasMore &&
-        _visibleComics.length < targetVisibleCount) {
-      if (ComicContentFilter.autoFillDelay > Duration.zero) {
-        await Future<void>.delayed(ComicContentFilter.autoFillDelay);
-      }
-      if (!_isCurrentList(epoch, source)) return;
-      extraPages++;
-      try {
-        final next = await _fetchComicPage(
-          source: source,
-          ordering: ordering,
-          offset: _offset,
-          tag: tag,
-          top: top,
-        );
+    if (!_user.general.isComicFilterActive || _autoFilling) return;
+    _autoFilling = true;
+    try {
+      while (_autoFillUsedForEpoch < ComicContentFilter.maxAutoFillPages &&
+          _hasMore &&
+          _visibleComics.length < targetVisibleCount) {
+        if (ComicContentFilter.autoFillDelay > Duration.zero) {
+          await Future<void>.delayed(ComicContentFilter.autoFillDelay);
+        }
         if (!_isCurrentList(epoch, source)) return;
-        _themeIndex.recordComics(next.list);
-        setState(() {
-          _comics.addAll(next.list);
-          _offset += next.list.length;
-          _total = next.total;
-          _hasMore = next.list.isNotEmpty && _offset < _total;
-          _recomputeFiltered();
-        });
-      } catch (e, stack) {
-        if (!_isCurrentList(epoch, source)) return;
-        unawaited(
-          AppLogger.instance.recordWarning(
-            e,
-            stackTrace: stack,
-            source: 'discover_tab.auto_fill',
-          ),
-        );
-        setState(() {
-          _loadMoreFailed = true;
-          _loadMoreError = e;
-        });
-        return;
+        _autoFillUsedForEpoch++;
+        try {
+          final next = await _fetchComicPage(
+            source: source,
+            ordering: ordering,
+            offset: _offset,
+            tag: tag,
+            top: top,
+          );
+          if (!_isCurrentList(epoch, source)) return;
+          _themeIndex.recordComics(next.list);
+          setState(() {
+            _comics.addAll(next.list);
+            _offset += next.list.length;
+            _total = next.total;
+            _hasMore = next.list.isNotEmpty && _offset < _total;
+            _recomputeFiltered();
+          });
+          _kickFilterIndexing();
+        } catch (e, stack) {
+          if (!_isCurrentList(epoch, source)) return;
+          unawaited(
+            AppLogger.instance.recordWarning(
+              e,
+              stackTrace: stack,
+              source: 'discover_tab.auto_fill',
+            ),
+          );
+          setState(() {
+            _loadMoreFailed = true;
+            _loadMoreError = e;
+          });
+          return;
+        }
       }
+    } finally {
+      _autoFilling = false;
     }
   }
 
@@ -438,6 +499,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
     bool useListCache = false,
   }) async {
     final epoch = ++_listEpoch;
+    _autoFillUsedForEpoch = 0;
     final source = _source;
     final ordering = _ordering;
     final tag = _selectedTag;
@@ -476,6 +538,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
         _hasMore = result.list.isNotEmpty && _offset < _total;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       await _autoFillRemaining(
         epoch: epoch,
         source: source,
@@ -543,7 +606,9 @@ class _DiscoverTabState extends State<_DiscoverTab>
         _hasMore = result.list.isNotEmpty && _offset < _total;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       if (_visibleComics.length <= visibleBefore) {
+        _autoFillUsedForEpoch = 0;
         await _autoFillRemaining(
           epoch: epoch,
           source: source,

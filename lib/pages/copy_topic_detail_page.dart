@@ -11,7 +11,9 @@ import '../providers/repository_providers.dart';
 import '../repositories/copy_topic_repository.dart';
 import '../routing/app_router.dart';
 import '../utils/app_logger.dart';
+import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_enricher.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';
@@ -68,9 +70,32 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
     _hiddenCount = filtered.hiddenCount;
   }
 
+  void _kickFilterIndexing() {
+    if (!_settings.isComicFilterActive ||
+        _settings.comicBlockedThemes.isEmpty) {
+      return;
+    }
+    unawaited(
+      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
+        _settings.comicBlockedThemes,
+        settings: _settings,
+        themeIndex: _themeIndex,
+      ),
+    );
+    if (_visibleComics.isEmpty) return;
+    ComicThemeEnricher.instance.enqueue(
+      _visibleComics,
+      scope: _scope,
+      alwaysEnrich: false,
+      settings: _settings,
+      themeIndex: _themeIndex,
+    );
+  }
+
   void _onFilterChanged() {
     if (!mounted) return;
     setState(_recomputeFiltered);
+    _kickFilterIndexing();
   }
 
   @override
@@ -79,6 +104,7 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
     _settings.addListener(_onFilterChanged);
     _themeIndex.addListener(_onFilterChanged);
     unawaited(_themeIndex.ensureLoaded());
+    _kickFilterIndexing();
     _load();
   }
 
@@ -127,6 +153,7 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
           _hasMore = data.list.isNotEmpty && _offset < _total;
           _recomputeFiltered();
         });
+        _kickFilterIndexing();
       } catch (e, stack) {
         unawaited(
           AppLogger.instance.recordWarning(
@@ -178,6 +205,7 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
         _loading = false;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       await _autoFillRemaining(
         epoch: epoch,
         targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
@@ -221,6 +249,7 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
         _hasMore = data.list.isNotEmpty && _offset < _total;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       if (_visibleComics.length <= visibleBefore) {
         await _autoFillRemaining(
           epoch: epoch,

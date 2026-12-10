@@ -102,7 +102,7 @@ abstract final class ComicContentFilter {
               .where((s) => s.isNotEmpty)
               .toSet();
 
-    // 1. 收集漫画题材 pathWord（接口自带 + 本地标签索引缓存合并）。
+    // 1. 收集漫画题材 pathWord（接口自带 + 单本标签缓存 + 已屏蔽题材反向索引合并）。
     final comicThemePathWords = <String>[];
     final seenPathWords = <String>{};
     for (final t in comic.themes) {
@@ -115,6 +115,16 @@ abstract final class ComicContentFilter {
       for (final cachedPw in index.themesFor(comic.pathWord)) {
         if (cachedPw.isNotEmpty && seenPathWords.add(cachedPw)) {
           comicThemePathWords.add(cachedPw);
+        }
+      }
+      if (blockedThemes.isNotEmpty) {
+        for (final reversePw in index.blockedThemesContainingComic(
+          comic.pathWord,
+          blockedThemes,
+        )) {
+          if (reversePw.isNotEmpty && seenPathWords.add(reversePw)) {
+            comicThemePathWords.add(reversePw);
+          }
         }
       }
     }

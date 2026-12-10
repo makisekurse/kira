@@ -6,10 +6,12 @@ import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/comic.dart' as comic_model;
 import '../models/general_settings.dart';
+import '../models/user_manager.dart';
 import '../pages/comic_filter_page.dart';
 import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
+import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/toast.dart';
@@ -114,6 +116,13 @@ Future<bool> confirmToggleComicThemeBlock(
     comic_model.Theme(name: name, pathWord: normalized),
   ]);
   final nowBlocked = await settings.toggleComicBlockedTheme(normalized);
+  unawaited(
+    ComicBlockedThemeSyncer.instance.syncBlockedThemes(
+      settings.comicBlockedThemes,
+      settings: settings,
+      preferredSource: UserManager().discoverSource,
+    ),
+  );
   if (!context.mounted) return nowBlocked;
   showToast(
     context,

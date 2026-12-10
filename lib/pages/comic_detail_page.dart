@@ -161,6 +161,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(ComicThemeIndex.instance.ensureLoaded());
     _comic = widget.initialComic;
     if (widget.initialComic != null) {
       ComicThemeIndex.instance.recordComic(widget.initialComic!);
@@ -333,7 +334,11 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
         : <Chapter>[];
 
     if (!mounted) return;
-    ComicThemeIndex.instance.recordComic(comic);
+    ComicThemeIndex.instance.recordComic(
+      comic,
+      allowEmpty: true,
+      fallbackPathWord: widget.pathWord,
+    );
     setState(() {
       _comic = comic;
       _selectedGroup = selectedGroup;
@@ -391,7 +396,11 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
       if (!mounted) return;
       if (_comicError != null) setState(() => _comicError = null);
       final comic = data.comic;
-      ComicThemeIndex.instance.recordComic(comic);
+      ComicThemeIndex.instance.recordComic(
+        comic,
+        allowEmpty: true,
+        fallbackPathWord: widget.pathWord,
+      );
       final selectedGroup = _resolveSelectedGroup(
         comic,
         preferredGroup: _selectedGroup,

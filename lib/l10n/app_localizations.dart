@@ -9554,6 +9554,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'取消屏蔽'**
   String get comicFilterUnblockTagAction;
+
+  /// No description provided for @comicFilterIndexSyncing.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在后台同步屏蔽索引（已收录 {count} 部）…'**
+  String comicFilterIndexSyncing(int count);
+
+  /// No description provided for @comicFilterIndexReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏蔽索引已就绪（已覆盖 {count} 部漫画）'**
+  String comicFilterIndexReady(int count);
+
+  /// No description provided for @comicFilterIndexPartial.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏蔽索引部分同步（已收录 {count} 部）'**
+  String comicFilterIndexPartial(int count);
+
+  /// No description provided for @comicFilterIndexRefreshTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新同步屏蔽索引'**
+  String get comicFilterIndexRefreshTooltip;
 }
 
 class _AppLocalizationsDelegate

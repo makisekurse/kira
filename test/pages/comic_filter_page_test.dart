@@ -4,7 +4,9 @@ import 'package:kira/models/comic.dart' as m;
 import 'package:kira/models/general_settings.dart';
 import 'package:kira/models/user_manager.dart';
 import 'package:kira/pages/comic_filter_page.dart';
+import 'package:kira/utils/comic_blocked_theme_syncer.dart';
 import 'package:kira/utils/comic_content_filter.dart';
+import 'package:kira/utils/comic_theme_enricher.dart';
 import 'package:kira/utils/comic_theme_index.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +21,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     setupSecureCredentialStoreForTest();
     ComicContentFilter.autoFillDelay = Duration.zero;
+    ComicBlockedThemeSyncer.autoSyncEnabled = false;
+    ComicBlockedThemeSyncer.pageDelay = Duration.zero;
+    ComicBlockedThemeSyncer.instance.resetForTest();
+    ComicThemeEnricher.enabled = false;
+    ComicThemeEnricher.pacingDelay = Duration.zero;
+    ComicThemeEnricher.instance.resetForTest();
     ComicThemeIndex.instance.resetForTest();
     final user = UserManager();
     user.general.resetPrefsCache();
@@ -27,6 +35,12 @@ void main() {
 
   tearDown(() {
     ComicContentFilter.autoFillDelay = const Duration(milliseconds: 200);
+    ComicBlockedThemeSyncer.autoSyncEnabled = true;
+    ComicBlockedThemeSyncer.pageDelay = const Duration(milliseconds: 280);
+    ComicBlockedThemeSyncer.instance.resetForTest();
+    ComicThemeEnricher.enabled = true;
+    ComicThemeEnricher.pacingDelay = const Duration(milliseconds: 120);
+    ComicThemeEnricher.instance.resetForTest();
     ComicThemeIndex.instance.resetForTest();
     teardownSecureCredentialStoreForTest();
   });
@@ -159,6 +173,138 @@ void main() {
     expect(rig.manga.listings.length, 1 + ComicContentFilter.maxAutoFillPages);
     expect(find.text('当前已加载的 3 部漫画均被屏蔽规则隐藏'), findsOneWidget);
     expect(find.text('继续加载更多'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('真实上游列表返回空 theme 时，反向索引自动在发现页隐藏并在刷新后持续保持隐藏', (tester) async {
+    await GeneralSettings().addComicBlockedTheme('danmei');
+    ComicBlockedThemeSyncer.autoSyncEnabled = true;
+
+    final rig = SearchTestRig();
+    await UserManager().setSearchTabIndex(1);
+
+    await tester.pumpWidget(searchTestApp(rig.page));
+    await pumpSearchFrames(tester);
+
+    // 发现页首屏 + 反向索引对 danmei 的同步请求均返回空 theme（与真实上游一致）
+    for (var round = 0; round < 6; round++) {
+      var progressed = false;
+      for (final req in rig.manga.listings) {
+        if (req.response.isCompleted) continue;
+        progressed = true;
+        if (req.theme == 'danmei') {
+          req.response.complete((
+            list: [m.Comic(name: '海邊之夜', pathWord: 'HAIBIANZHIYE', cover: '')],
+            total: 1,
+          ));
+        } else {
+          req.response.complete((
+            list: [
+              m.Comic(name: '魔都精兵的奴隸', pathWord: 'modu', cover: ''),
+              m.Comic(name: '海邊之夜', pathWord: 'haibianzhiye', cover: ''),
+            ],
+            total: 2,
+          ));
+        }
+      }
+      if (!progressed) break;
+      await pumpSearchFrames(tester);
+    }
+
+    // 无需点进详情页，发现页已自动隐藏「海邊之夜」
+    expect(find.text('魔都精兵的奴隸'), findsOneWidget);
+    expect(find.text('海邊之夜'), findsNothing);
+    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+
+    // 下拉刷新发现页，列表再次返回空 theme，「海邊之夜」仍保持隐藏不会回显
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, 400),
+      800,
+    );
+    await pumpSearchFrames(tester);
+    for (final req in rig.manga.listings) {
+      if (req.response.isCompleted) continue;
+      req.response.complete((
+        list: [
+          m.Comic(name: '魔都精兵的奴隸', pathWord: 'modu', cover: ''),
+          m.Comic(name: '海邊之夜', pathWord: 'haibianzhiye', cover: ''),
+        ],
+        total: 2,
+      ));
+    }
+    await pumpSearchFrames(tester);
+
+    expect(find.text('魔都精兵的奴隸'), findsOneWidget);
+    expect(find.text('海邊之夜'), findsNothing);
+    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('搜索页空 theme 且标题无 BL 词时，后台补查详情自动隐藏且刷新不回显不重查', (tester) async {
+    await GeneralSettings().addComicBlockedTheme('danmei');
+    ComicThemeEnricher.enabled = true;
+
+    final rig = SearchTestRig();
+    rig.manga.detailLoader = (pw) async => pw == 'xymmny'
+        ? m.Comic(
+            name: '校園秘密女友♡',
+            pathWord: 'xymmny',
+            cover: '',
+            themes: [m.Theme(name: '耽美', pathWord: 'danmei')],
+          )
+        : m.Comic(
+            name: '校園時光',
+            pathWord: 'xysg',
+            cover: '',
+            themes: [m.Theme(name: '校园', pathWord: 'xiaoyuan')],
+          );
+    await UserManager().setSearchTabIndex(0);
+
+    await tester.pumpWidget(searchTestApp(rig.page));
+    await pumpSearchFrames(tester);
+
+    await tester.enterText(find.byType(SearchBar), '校园');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await pumpSearchFrames(tester);
+
+    rig.manga.searches.single.response.complete((
+      list: [
+        m.Comic(name: '校園時光', pathWord: 'xysg', cover: ''),
+        m.Comic(name: '校園秘密女友♡', pathWord: 'xymmny', cover: ''),
+      ],
+      total: 2,
+    ));
+    await pumpSearchFrames(tester);
+    await tester.pump(const Duration(milliseconds: 50));
+    await pumpSearchFrames(tester);
+
+    expect(find.text('校園時光'), findsOneWidget);
+    expect(find.text('校園秘密女友♡'), findsNothing);
+    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
+    final detailCallsBeforeRefresh = rig.manga.detailCalls.length;
+    expect(detailCallsBeforeRefresh, 2);
+
+    // 下拉刷新搜索结果：零详情重查且「校園秘密女友♡」不回显
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, 400),
+      800,
+    );
+    await pumpSearchFrames(tester);
+    rig.manga.searches.last.response.complete((
+      list: [
+        m.Comic(name: '校園時光', pathWord: 'xysg', cover: ''),
+        m.Comic(name: '校園秘密女友♡', pathWord: 'xymmny', cover: ''),
+      ],
+      total: 2,
+    ));
+    await pumpSearchFrames(tester);
+
+    expect(rig.manga.detailCalls.length, detailCallsBeforeRefresh);
+    expect(find.text('校園時光'), findsOneWidget);
+    expect(find.text('校園秘密女友♡'), findsNothing);
+    expect(find.text('已屏蔽 1 部漫画'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

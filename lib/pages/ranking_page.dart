@@ -13,7 +13,9 @@ import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
+import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
+import '../utils/comic_theme_enricher.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';
@@ -130,9 +132,41 @@ class _RankingPageState extends State<RankingPage> {
     _hiddenCount = filtered.hiddenCount;
   }
 
+  void _kickFilterIndexing() {
+    if (!_settings.isComicFilterActive ||
+        _settings.comicBlockedThemes.isEmpty) {
+      return;
+    }
+    unawaited(
+      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
+        _settings.comicBlockedThemes,
+        api: _api,
+        settings: _settings,
+        themeIndex: _themeIndex,
+        preferredSource: 'hot',
+      ),
+    );
+    final exemptNormalized = _exemptThemes
+        .map(GeneralSettings.normalizeThemePathWord)
+        .toSet();
+    final hasNonExempt = _settings.comicBlockedThemeSet.any(
+      (pw) => !exemptNormalized.contains(pw),
+    );
+    if (!hasNonExempt || _visibleComics.isEmpty) return;
+    ComicThemeEnricher.instance.enqueue(
+      _visibleComics,
+      scope: _scope,
+      alwaysEnrich: false,
+      api: _api,
+      settings: _settings,
+      themeIndex: _themeIndex,
+    );
+  }
+
   void _onFilterChanged() {
     if (!mounted) return;
     setState(_recomputeFiltered);
+    _kickFilterIndexing();
   }
 
   @override
@@ -141,6 +175,7 @@ class _RankingPageState extends State<RankingPage> {
     _settings.addListener(_onFilterChanged);
     _themeIndex.addListener(_onFilterChanged);
     unawaited(_themeIndex.ensureLoaded());
+    _kickFilterIndexing();
     _ordering = _isFilteredMode
         ? ApiOrdering.popular
         : ApiOrdering.datetimeUpdated;
@@ -182,6 +217,7 @@ class _RankingPageState extends State<RankingPage> {
           _total = data.total;
           _recomputeFiltered();
         });
+        _kickFilterIndexing();
       } catch (e, stack) {
         unawaited(
           AppLogger.instance.recordWarning(
@@ -224,6 +260,7 @@ class _RankingPageState extends State<RankingPage> {
         _loading = false;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       await _autoFillRemaining(
         epoch: epoch,
         targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
@@ -268,6 +305,7 @@ class _RankingPageState extends State<RankingPage> {
         _total = data.list.isEmpty ? _offset : data.total;
         _recomputeFiltered();
       });
+      _kickFilterIndexing();
       if (_visibleComics.length <= visibleBefore) {
         await _autoFillRemaining(
           epoch: epoch,

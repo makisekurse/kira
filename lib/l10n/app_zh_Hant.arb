@@ -3365,7 +3365,26 @@
       "name": {"type": "String"}
     }
   },
-  "comicFilterUnblockTagAction": "取消屏蔽"
+  "comicFilterUnblockTagAction": "取消屏蔽",
+  "comicFilterIndexSyncing": "正在背景同步屏蔽索引（已收錄 {count} 部）…",
+  "@comicFilterIndexSyncing": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterIndexReady": "屏蔽索引已就緒（已覆蓋 {count} 部漫畫）",
+  "@comicFilterIndexReady": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterIndexPartial": "屏蔽索引部分同步（已收錄 {count} 部）",
+  "@comicFilterIndexPartial": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "comicFilterIndexRefreshTooltip": "重新同步屏蔽索引"
 }
 
 
