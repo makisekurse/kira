@@ -161,6 +161,7 @@ class _NovelFilterPageState extends ConsumerState<NovelFilterPage> {
                           AppSpacing.sm,
                         ),
                         child: FilterChipRow(
+                          wrap: true,
                           options: [
                             FilterChipOption(
                               label: l10n.popularOrder,

@@ -102,7 +102,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('发现页按屏蔽标签实时隐藏漫画且不挂提示条，从快捷屏蔽面板关闭后零请求立刻恢复', (tester) async {
+  testWidgets('发现页按屏蔽标签实时隐藏漫画且不挂提示条或快捷入口，从总入口关闭后零请求立刻恢复', (tester) async {
     await GeneralSettings().addComicBlockedTheme('danmei');
 
     final rig = SearchTestRig();
@@ -134,15 +134,12 @@ void main() {
     expect(find.text('正常冒险漫'), findsOneWidget);
     expect(find.text('某部耽美漫'), findsNothing);
     expect(find.byKey(const ValueKey('comic-hidden-notice-bar')), findsNothing);
+    expect(find.byKey(const ValueKey('comic-filter-entry-chip')), findsNothing);
     expect(find.textContaining('已屏蔽'), findsNothing);
 
-    // 打开快捷屏蔽面板关闭总开关：不重新请求网络，隐藏漫画立即恢复展示
+    // 通过总入口（通用设置 → 漫画屏蔽）关闭总开关：不重新请求网络，隐藏漫画立即恢复展示
     final callsBeforePause = rig.manga.listings.length;
-    await tester.tap(find.byKey(const ValueKey('comic-filter-entry-chip')));
-    await pumpSearchFrames(tester);
-    await tester.tap(find.byKey(const ValueKey('comic-filter-master-switch')));
-    await pumpSearchFrames(tester);
-    await tester.tap(find.byIcon(Icons.close_rounded));
+    await GeneralSettings().setComicFilterEnabled(false);
     await pumpSearchFrames(tester);
     expect(rig.manga.listings.length, callsBeforePause);
     expect(find.text('某部耽美漫'), findsOneWidget);
@@ -150,7 +147,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('发现页全页被屏蔽时自动补页不超过上限，并展示全屏蔽兜底视图', (tester) async {
+  testWidgets('窄屏发现页含重置按钮时热度和更新排序均完整展示不折叠', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final rig = SearchTestRig();
+    await UserManager().setDiscoverSource('copy');
+    await UserManager().setSearchTabIndex(1);
+
+    await tester.pumpWidget(searchTestApp(rig.page));
+    await pumpSearchFrames(tester);
+    rig.manga.listings.single.succeed(['初始漫画']);
+    await pumpSearchFrames(tester);
+
+    // 选中地区筛选让「重置」按钮出现，验证「热度」「更新」均未被折叠裁剪
+    await tester.tap(find.widgetWithText(FilterChip, '韩漫'));
+    await pumpSearchFrames(tester);
+    rig.manga.listings.last.succeed(['韩漫结果']);
+    await pumpSearchFrames(tester);
+
+    final popularChip = find.widgetWithText(FilterChip, '热度');
+    final updateChip = find.widgetWithText(FilterChip, '更新');
+    expect(popularChip, findsOneWidget);
+    expect(updateChip, findsOneWidget);
+    expect(find.text('重置'), findsOneWidget);
+    expect(find.byKey(const ValueKey('comic-filter-entry-chip')), findsNothing);
+
+    final popularRect = tester.getRect(popularChip);
+    final updateRect = tester.getRect(updateChip);
+    expect(popularRect.left, greaterThanOrEqualTo(0));
+    expect(popularRect.right, lessThanOrEqualTo(360));
+    expect(updateRect.left, greaterThanOrEqualTo(popularRect.right));
+    expect(updateRect.right, lessThanOrEqualTo(360));
+
+    // 无需任何横向滑动即可直接点击「更新」排序
+    await tester.tap(updateChip);
+    await pumpSearchFrames(tester);
+    expect(rig.manga.listings.last.ordering, '-datetime_updated');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('发现页全页被屏蔽时自动补页不超过上限，并展示全屏蔽兜底视图且不提示部数', (tester) async {
     await GeneralSettings().addComicBlockedTheme('danmei');
 
     final rig = SearchTestRig();
@@ -176,7 +215,8 @@ void main() {
       await pumpSearchFrames(tester);
     }
     expect(rig.manga.listings.length, 1 + ComicContentFilter.maxAutoFillPages);
-    expect(find.text('当前已加载的 3 部漫画均被屏蔽规则隐藏'), findsOneWidget);
+    expect(find.text('当前内容均已被屏蔽规则隐藏'), findsOneWidget);
+    expect(find.textContaining('已屏蔽'), findsNothing);
     expect(find.text('继续加载更多'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -289,6 +329,7 @@ void main() {
     expect(find.text('校園時光'), findsOneWidget);
     expect(find.text('校園秘密女友♡'), findsNothing);
     expect(find.byKey(const ValueKey('comic-hidden-notice-bar')), findsNothing);
+    expect(find.byKey(const ValueKey('search-comic-filter-btn')), findsNothing);
     expect(find.textContaining('已屏蔽'), findsNothing);
     final detailCallsBeforeRefresh = rig.manga.detailCalls.length;
     expect(detailCallsBeforeRefresh, 2);

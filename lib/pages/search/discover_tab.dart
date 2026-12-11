@@ -32,7 +32,6 @@ class _DiscoverTabState extends State<_DiscoverTab>
   List<m.Theme> _tags = [];
   List<Comic> _comics = [];
   List<Comic> _visibleComics = const [];
-  int _hiddenCount = 0;
   m.CopyFilterOptions _copyFilters = m.CopyFilterOptions.empty;
 
   String? _selectedTag;
@@ -135,7 +134,6 @@ class _DiscoverTabState extends State<_DiscoverTab>
       exemptThemePathWords: exempt,
     );
     _visibleComics = filtered.visible;
-    _hiddenCount = filtered.hiddenCount;
   }
 
   void _kickFilterIndexing() {
@@ -508,7 +506,6 @@ class _DiscoverTabState extends State<_DiscoverTab>
       if (!keepResults) {
         _comics = [];
         _visibleComics = const [];
-        _hiddenCount = 0;
         _offset = 0;
         _total = 0;
         _hasMore = false;
@@ -773,18 +770,19 @@ class _DiscoverTabState extends State<_DiscoverTab>
           ],
           FilterChipRow(
             options: _orderingOptions(l10n),
+            wrap: true,
             onTap: (o) => _setOrdering(o.value),
-            // 行尾固定：数据源切换、内容屏蔽、重置（重置只在有筛选时出现）。
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+            // 行尾固定：数据源切换与重置（重置只在有筛选时出现）。
+            trailing: Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _SourceToggle(
                   isCopy: _isCopySource,
                   onPressed: () =>
                       unawaited(_selectSource(_isCopySource ? 'hot' : 'copy')),
                 ),
-                const SizedBox(width: AppSpacing.xs),
-                ComicFilterChipButton(initialTags: _tags, api: widget.api),
                 if (_canResetFilters)
                   filterRowButton(
                     onPressed: _resetFilters,
@@ -908,7 +906,6 @@ class _DiscoverTabState extends State<_DiscoverTab>
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: ComicAllHiddenView(
-                      hiddenCount: _hiddenCount,
                       hasMore: _hasMore,
                       loadingMore: _loadingMore,
                       onLoadMore: _loadMore,

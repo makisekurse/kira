@@ -27,15 +27,17 @@ class FilterChipOption {
   });
 }
 
-/// 一条可横向滚动的筛选 chip 行，「发现」页与轻小说首页共用。
+/// 一条筛选 chip 行，「发现」页与轻小说页面共用。
 ///
-/// 选项较多时横向浏览，展开全部时改用换行网格（见 [AllTagsGrid]）。
-/// [trailing] 固定在行尾（不随 chips 滚动），用于「重置」这类常驻操作。
+/// 默认横向滚动，适合选项较多的题材/分类行；设为 [wrap] 时自动换行，
+/// 适合仅有少量核心选项（如「热度 / 更新」排序）的行，避免窄屏或大字号下被裁剪折叠。
+/// [trailing] 固定在行尾（[wrap] 下空间足够时右对齐同行，不足时自动折行）。
 class FilterChipRow extends StatelessWidget {
   final List<FilterChipOption> options;
   final ValueChanged<FilterChipOption> onTap;
   final ValueChanged<FilterChipOption>? onLongPress;
   final Widget? trailing;
+  final bool wrap;
 
   const FilterChipRow({
     super.key,
@@ -43,13 +45,60 @@ class FilterChipRow extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.trailing,
+    this.wrap = false,
   });
+
+  Widget _buildOptionChip(
+    FilterChipOption option,
+    ColorScheme cs,
+    TextTheme tt,
+  ) {
+    final fg = option.selected ? cs.onSecondaryContainer : cs.onSurfaceVariant;
+    final chip = FilterChip(
+      avatar: option.icon == null
+          ? null
+          : Icon(option.icon, size: AppIconSize.sm, color: fg),
+      label: Text(option.label),
+      selected: option.selected,
+      showCheckmark: false,
+      labelStyle: tt.labelLarge?.copyWith(color: fg),
+      onSelected: (_) => onTap(option),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+    if (onLongPress == null || option.value.isEmpty) return chip;
+    return GestureDetector(
+      onLongPress: () => onLongPress!(option),
+      child: chip,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     if (options.isEmpty && trailing == null) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+
+    if (wrap) {
+      final chipsWrap = Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final option in options) _buildOptionChip(option, cs, tt),
+        ],
+      );
+      if (trailing == null) return chipsWrap;
+      return SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [chipsWrap, trailing!],
+        ),
+      );
+    }
 
     final labelPainter = TextPainter(
       text: TextSpan(text: '字', style: tt.labelLarge),
@@ -68,28 +117,7 @@ class FilterChipRow extends StatelessWidget {
         padding: EdgeInsets.zero,
         itemCount: options.length,
         separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
-        itemBuilder: (_, i) {
-          final option = options[i];
-          final fg = option.selected
-              ? cs.onSecondaryContainer
-              : cs.onSurfaceVariant;
-          final chip = FilterChip(
-            avatar: option.icon == null
-                ? null
-                : Icon(option.icon, size: AppIconSize.sm, color: fg),
-            label: Text(option.label),
-            selected: option.selected,
-            showCheckmark: false,
-            labelStyle: tt.labelLarge?.copyWith(color: fg),
-            onSelected: (_) => onTap(option),
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          );
-          if (onLongPress == null || option.value.isEmpty) return chip;
-          return GestureDetector(
-            onLongPress: () => onLongPress!(option),
-            child: chip,
-          );
-        },
+        itemBuilder: (_, i) => _buildOptionChip(options[i], cs, tt),
       ),
     );
 
@@ -114,7 +142,11 @@ TextButton filterRowButton({
   onPressed: onPressed,
   icon: Icon(icon, size: AppIconSize.lg),
   label: Text(label),
-  style: TextButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+  style: TextButton.styleFrom(
+    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+    minimumSize: const Size(0, 34),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  ),
 );
 
 /// 标签区的展开/收起按钮，沿用筛选 chip 的边框、圆角与紧凑高度。

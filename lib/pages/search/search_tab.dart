@@ -32,7 +32,6 @@ class _SearchTabState extends State<_SearchTab>
   List<String> _keywords = [];
   List<Comic> _comics = [];
   List<Comic> _visibleComics = const [];
-  int _hiddenCount = 0;
   bool _keywordsLoading = true;
   bool _keywordsFailed = false;
   Object? _keywordsError;
@@ -107,7 +106,6 @@ class _SearchTabState extends State<_SearchTab>
       themeIndex: _themeIndex,
     );
     _visibleComics = filtered.visible;
-    _hiddenCount = filtered.hiddenCount;
   }
 
   void _kickFilterIndexing() {
@@ -290,7 +288,6 @@ class _SearchTabState extends State<_SearchTab>
       _searchQuery = keyword;
       _comics = [];
       _visibleComics = const [];
-      _hiddenCount = 0;
       _offset = 0;
       _total = 0;
       _canScrollUp = false;
@@ -388,7 +385,6 @@ class _SearchTabState extends State<_SearchTab>
       _searchQuery = null;
       _comics = [];
       _visibleComics = const [];
-      _hiddenCount = 0;
       _offset = 0;
       _total = 0;
       _searching = false;
@@ -493,8 +489,6 @@ class _SearchTabState extends State<_SearchTab>
     final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
-    final filterActive = _settings.isComicFilterActive;
-    final filterCount = _settings.comicFilterRuleCount;
 
     final body = Stack(
       children: [
@@ -515,33 +509,15 @@ class _SearchTabState extends State<_SearchTab>
                   padding: EdgeInsets.only(left: AppSpacing.sm),
                   child: Icon(Icons.search),
                 ),
-                trailing: [
-                  if (_hasSearchText || !_idle)
-                    IconButton(
-                      icon: const Icon(Icons.clear),
-                      tooltip: l10n.searchClearTooltip,
-                      onPressed: _clearSearch,
-                    ),
-                  IconButton(
-                    key: const ValueKey('search-comic-filter-btn'),
-                    tooltip: filterActive
-                        ? l10n.comicFilterButtonCountLabel(filterCount)
-                        : l10n.comicFilterTitle,
-                    onPressed: () => unawaited(
-                      showComicFilterSheet(context, api: widget.api),
-                    ),
-                    icon: Badge(
-                      isLabelVisible: filterActive,
-                      label: Text('$filterCount'),
-                      child: Icon(
-                        filterActive
-                            ? Icons.visibility_off_outlined
-                            : Icons.filter_alt_off_outlined,
-                        color: filterActive ? cs.error : cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
+                trailing: _hasSearchText || !_idle
+                    ? [
+                        IconButton(
+                          icon: const Icon(Icons.clear),
+                          tooltip: l10n.searchClearTooltip,
+                          onPressed: _clearSearch,
+                        ),
+                      ]
+                    : null,
                 onSubmitted: _doSearch,
               ),
             ),
@@ -625,7 +601,6 @@ class _SearchTabState extends State<_SearchTab>
                         SliverFillRemaining(
                           hasScrollBody: false,
                           child: ComicAllHiddenView(
-                            hiddenCount: _hiddenCount,
                             hasMore: _hasMore,
                             loadingMore: _loadingMore,
                             onLoadMore: _loadMore,

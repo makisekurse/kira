@@ -5153,17 +5153,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get comicFilterButtonLabel => '屏蔽';
-
-  @override
-  String comicFilterButtonCountLabel(int count) {
-    return '屏蔽 $count';
-  }
-
-  @override
-  String get comicFilterButtonPausedLabel => '屏蔽(暂停)';
-
-  @override
   String get comicFilterEnabledTitle => '启用漫画内容屏蔽';
 
   @override
@@ -5225,11 +5214,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String comicFilterHiddenNotice(int count) {
-    return '已屏蔽 $count 部漫画';
-  }
-
-  @override
   String get comicFilterManageAction => '管理';
 
   @override
@@ -5239,9 +5223,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get comicFilterResumeAction => '开启屏蔽';
 
   @override
-  String comicFilterAllHiddenTitle(int count) {
-    return '当前已加载的 $count 部漫画均被屏蔽规则隐藏';
-  }
+  String get comicFilterAllHiddenTitle => '当前内容均已被屏蔽规则隐藏';
 
   @override
   String get comicFilterLoadMoreAction => '继续加载更多';
@@ -10457,17 +10439,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get comicFilterButtonLabel => '屏蔽';
-
-  @override
-  String comicFilterButtonCountLabel(int count) {
-    return '屏蔽 $count';
-  }
-
-  @override
-  String get comicFilterButtonPausedLabel => '屏蔽(暫停)';
-
-  @override
   String get comicFilterEnabledTitle => '啟用漫畫內容屏蔽';
 
   @override
@@ -10529,11 +10500,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String comicFilterHiddenNotice(int count) {
-    return '已屏蔽 $count 部漫畫';
-  }
-
-  @override
   String get comicFilterManageAction => '管理';
 
   @override
@@ -10543,9 +10509,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get comicFilterResumeAction => '開啟屏蔽';
 
   @override
-  String comicFilterAllHiddenTitle(int count) {
-    return '目前已載入的 $count 部漫畫均被屏蔽規則隱藏';
-  }
+  String get comicFilterAllHiddenTitle => '目前內容均已被屏蔽規則隱藏';
 
   @override
   String get comicFilterLoadMoreAction => '繼續載入更多';

@@ -66,7 +66,6 @@ class _RankingPageState extends State<RankingPage> {
   final _themeIndex = ComicThemeIndex.instance;
   List<Comic> _comics = [];
   List<Comic> _visibleComics = const [];
-  int _hiddenCount = 0;
   bool _loading = true;
   String? _error;
   int _offset = 0;
@@ -129,7 +128,6 @@ class _RankingPageState extends State<RankingPage> {
       exemptThemePathWords: _exemptThemes,
     );
     _visibleComics = filtered.visible;
-    _hiddenCount = filtered.hiddenCount;
   }
 
   void _kickFilterIndexing() {
@@ -242,7 +240,6 @@ class _RankingPageState extends State<RankingPage> {
       _loadMoreError = null;
       _comics = [];
       _visibleComics = const [];
-      _hiddenCount = 0;
       _offset = 0;
     });
     try {
@@ -484,20 +481,12 @@ class _RankingPageState extends State<RankingPage> {
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: ComicAllHiddenView(
-                        hiddenCount: _hiddenCount,
                         hasMore: _offset < _total,
                         loadingMore: _loadingMore,
                         onLoadMore: _loadMore,
                       ),
                     )
-                  else ...[
-                    if (_hiddenCount > 0)
-                      SliverToBoxAdapter(
-                        child: ComicHiddenNoticeBar(
-                          hiddenCount: _hiddenCount,
-                          horizontalPadding: hp,
-                        ),
-                      ),
+                  else
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(hp, 12, hp, 0),
                       sliver: SliverGrid(
@@ -531,7 +520,6 @@ class _RankingPageState extends State<RankingPage> {
                         ),
                       ),
                     ),
-                  ],
                   if (_visibleComics.isNotEmpty && _offset < _total)
                     SliverToBoxAdapter(
                       child: LoadMoreFooter(

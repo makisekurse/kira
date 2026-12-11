@@ -37,7 +37,6 @@ class _RecommendPageState extends State<RecommendPage> {
   final _themeIndex = ComicThemeIndex.instance;
   List<Comic> _comics = [];
   List<Comic> _visibleComics = const [];
-  int _hiddenCount = 0;
   bool _loading = true;
   String? _error;
   int _offset = 0;
@@ -65,7 +64,6 @@ class _RecommendPageState extends State<RecommendPage> {
       themeIndex: _themeIndex,
     );
     _visibleComics = filtered.visible;
-    _hiddenCount = filtered.hiddenCount;
   }
 
   void _kickFilterIndexing() {
@@ -301,20 +299,12 @@ class _RecommendPageState extends State<RecommendPage> {
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: ComicAllHiddenView(
-                        hiddenCount: _hiddenCount,
                         hasMore: _hasMore,
                         loadingMore: _loadingMore,
                         onLoadMore: _loadMore,
                       ),
                     )
                   else ...[
-                    if (_hiddenCount > 0)
-                      SliverToBoxAdapter(
-                        child: ComicHiddenNoticeBar(
-                          hiddenCount: _hiddenCount,
-                          horizontalPadding: hp,
-                        ),
-                      ),
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(hp, 12, hp, 0),
                       sliver: SliverGrid(

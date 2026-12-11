@@ -32,7 +32,6 @@ import '../widgets/app_hero.dart';
 import '../widgets/branch_bottom_slack.dart';
 import '../widgets/collapsible_content.dart';
 import '../widgets/comic_card_surface.dart';
-import '../widgets/comic_filter_widgets.dart';
 import '../widgets/comic_hero_tags.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/crossfade_carousel.dart';
@@ -239,55 +238,19 @@ class _HomePageState extends ConsumerState<HomePage>
     _kickFilterIndexing(all);
   }
 
-  List<Comic> _filterTrackingHidden(
-    List<Comic> comics,
-    Set<String> hiddenPathWords,
-  ) {
-    final settings = _user.general;
-    if (!settings.isComicFilterActive || comics.isEmpty) return comics;
-    final visible = <Comic>[];
-    for (final comic in comics) {
-      if (ComicContentFilter.matchComic(
-            comic,
-            settings: settings,
-            themeIndex: _themeIndex,
-          ) !=
-          null) {
-        hiddenPathWords.add(
-          comic.pathWord.isNotEmpty ? comic.pathWord : comic.name,
-        );
-      } else {
-        visible.add(comic);
-      }
-    }
-    return visible.length == comics.length ? comics : visible;
-  }
+  List<Comic> _filterVisibleComics(List<Comic> comics) =>
+      ComicContentFilter.filterComics(
+        comics,
+        settings: _user.general,
+        themeIndex: _themeIndex,
+      ).visible;
 
-  List<MangaBanner> _filterBannersTrackingHidden(
-    List<MangaBanner> banners,
-    Set<String> hiddenPathWords,
-  ) {
-    final settings = _user.general;
-    if (!settings.isComicFilterActive || banners.isEmpty) return banners;
-    final visible = <MangaBanner>[];
-    for (final banner in banners) {
-      final comic = banner.comic;
-      if (comic != null &&
-          ComicContentFilter.matchComic(
-                comic,
-                settings: settings,
-                themeIndex: _themeIndex,
-              ) !=
-              null) {
-        hiddenPathWords.add(
-          comic.pathWord.isNotEmpty ? comic.pathWord : comic.name,
-        );
-      } else {
-        visible.add(banner);
-      }
-    }
-    return visible.length == banners.length ? banners : visible;
-  }
+  List<MangaBanner> _filterVisibleBanners(List<MangaBanner> banners) =>
+      ComicContentFilter.filterBanners(
+        banners,
+        settings: _user.general,
+        themeIndex: _themeIndex,
+      ).visible;
 
   Future<void> _loadFromCache() async {
     if (_isCopySource) {
@@ -448,23 +411,12 @@ class _HomePageState extends ConsumerState<HomePage>
         ),
     ];
 
-    final hiddenPathWords = <String>{};
-
     if (isCopy && copyHome != null) {
-      slivers.addAll(_buildCopySlivers(copyHome, hp, hiddenPathWords));
+      slivers.addAll(_buildCopySlivers(copyHome, hp));
     } else if (home != null) {
-      final visibleRecommendations = _filterTrackingHidden(
-        home.recommendations,
-        hiddenPathWords,
-      );
-      final visibleRanking = _filterTrackingHidden(
-        _rankingPreview,
-        hiddenPathWords,
-      );
-      final visibleBanners = _filterBannersTrackingHidden(
-        home.banners,
-        hiddenPathWords,
-      );
+      final visibleRecommendations = _filterVisibleComics(home.recommendations);
+      final visibleRanking = _filterVisibleComics(_rankingPreview);
+      final visibleBanners = _filterVisibleBanners(home.banners);
       final bannerItems = visibleBanners
           .map(_MangaBannerItem.fromBanner)
           .where((item) => item.cover.isNotEmpty)
@@ -626,17 +578,6 @@ class _HomePageState extends ConsumerState<HomePage>
       }
     }
 
-    if (hiddenPathWords.isNotEmpty) {
-      slivers.add(
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.sm),
-            child: ComicHiddenNoticeBar(hiddenCount: hiddenPathWords.length),
-          ),
-        ),
-      );
-    }
-
     slivers.add(const SliverToBoxAdapter(child: BranchBottomSlack(extra: 88)));
 
     return Scaffold(
@@ -668,11 +609,7 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 
   /// COPY 首页各板块
-  List<Widget> _buildCopySlivers(
-    CopyMangaHome home,
-    double hp,
-    Set<String> hiddenPathWords,
-  ) {
+  List<Widget> _buildCopySlivers(CopyMangaHome home, double hp) {
     final l10n = AppLocalizations.of(context)!;
     final bannerSlivers = <Widget>[];
     final sections = <Widget>[];
@@ -680,10 +617,7 @@ class _HomePageState extends ConsumerState<HomePage>
     final secondarySections = <Widget>[];
     Widget? bannerCarousel;
 
-    final visibleBanners = _filterBannersTrackingHidden(
-      home.banners,
-      hiddenPathWords,
-    );
+    final visibleBanners = _filterVisibleBanners(home.banners);
     final bannerItems = visibleBanners
         .map(_MangaBannerItem.fromBanner)
         .where((item) => item.cover.isNotEmpty)
@@ -737,25 +671,13 @@ class _HomePageState extends ConsumerState<HomePage>
       sections.add(section);
     }
 
-    final recComics = _filterTrackingHidden(home.recComics, hiddenPathWords);
-    final rankDayComics = _filterTrackingHidden(
-      home.rankDayComics,
-      hiddenPathWords,
-    );
-    final rankWeekComics = _filterTrackingHidden(
-      home.rankWeekComics,
-      hiddenPathWords,
-    );
-    final rankMonthComics = _filterTrackingHidden(
-      home.rankMonthComics,
-      hiddenPathWords,
-    );
-    final hotComics = _filterTrackingHidden(home.hotComics, hiddenPathWords);
-    final newComics = _filterTrackingHidden(home.newComics, hiddenPathWords);
-    final finishComics = _filterTrackingHidden(
-      home.finishComics,
-      hiddenPathWords,
-    );
+    final recComics = _filterVisibleComics(home.recComics);
+    final rankDayComics = _filterVisibleComics(home.rankDayComics);
+    final rankWeekComics = _filterVisibleComics(home.rankWeekComics);
+    final rankMonthComics = _filterVisibleComics(home.rankMonthComics);
+    final hotComics = _filterVisibleComics(home.hotComics);
+    final newComics = _filterVisibleComics(home.newComics);
+    final finishComics = _filterVisibleComics(home.finishComics);
 
     addSection(
       l10n.copyRecommend,

@@ -57,7 +57,6 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
   final _themeIndex = ComicThemeIndex.instance;
   final List<Comic> _comics = [];
   List<Comic> _visibleComics = const [];
-  int _hiddenCount = 0;
   bool _loading = true;
   bool _loadingMore = false;
   int _offset = 0;
@@ -104,7 +103,6 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
       themeIndex: _themeIndex,
     );
     _visibleComics = filtered.visible;
-    _hiddenCount = filtered.hiddenCount;
   }
 
   void _kickFilterIndexing() {
@@ -227,7 +225,6 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
       _loadMoreError = null;
       _comics.clear();
       _visibleComics = const [];
-      _hiddenCount = 0;
       _offset = 0;
       _total = 0;
     });
@@ -383,20 +380,12 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: ComicAllHiddenView(
-                  hiddenCount: _hiddenCount,
                   hasMore: _offset < _total,
                   loadingMore: _loadingMore,
                   onLoadMore: _loadMore,
                 ),
               )
             else ...[
-              if (_hiddenCount > 0)
-                SliverToBoxAdapter(
-                  child: ComicHiddenNoticeBar(
-                    hiddenCount: _hiddenCount,
-                    horizontalPadding: hp,
-                  ),
-                ),
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hp, 12, hp, 0),
                 sliver: SliverGrid(

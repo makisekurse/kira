@@ -9,7 +9,6 @@ import '../models/general_settings.dart';
 import '../models/user_manager.dart';
 import '../pages/comic_filter_page.dart';
 import '../theme/app_icon_sizes.dart';
-import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
@@ -133,147 +132,8 @@ Future<bool> confirmToggleComicThemeBlock(
   return nowBlocked;
 }
 
-/// 发现页/筛选行尾的紧凑「屏蔽」快捷按钮（带生效规则数徽章，避免窄屏大字号挤压排序项）。
-class ComicFilterChipButton extends StatelessWidget {
-  final List<comic_model.Theme>? initialTags;
-  final ApiClient? api;
-
-  const ComicFilterChipButton({super.key, this.initialTags, this.api});
-
-  @override
-  Widget build(BuildContext context) {
-    final settings = GeneralSettings();
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-
-    return ListenableBuilder(
-      listenable: settings,
-      builder: (context, _) {
-        final count = settings.comicFilterRuleCount;
-        final active = settings.isComicFilterActive;
-        final paused = !settings.comicFilterEnabled && count > 0;
-        final tooltip = active
-            ? l10n.comicFilterButtonCountLabel(count)
-            : paused
-            ? l10n.comicFilterButtonPausedLabel
-            : l10n.comicFilterTitle;
-
-        return IconButton(
-          key: const ValueKey('comic-filter-entry-chip'),
-          tooltip: tooltip,
-          visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-          padding: const EdgeInsets.all(6),
-          onPressed: () => unawaited(
-            showComicFilterSheet(context, initialTags: initialTags, api: api),
-          ),
-          icon: Badge(
-            isLabelVisible: active,
-            label: Text('$count'),
-            child: Icon(
-              active
-                  ? Icons.visibility_off_outlined
-                  : Icons.filter_alt_off_outlined,
-              size: AppIconSize.lg,
-              color: active ? cs.error : cs.onSurfaceVariant,
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// 列表页轻提示条：展示本次已屏蔽部数，并提供「临时关闭」与「管理」快捷操作。
-class ComicHiddenNoticeBar extends StatelessWidget {
-  final int hiddenCount;
-  final double horizontalPadding;
-  final List<comic_model.Theme>? initialTags;
-  final ApiClient? api;
-
-  const ComicHiddenNoticeBar({
-    super.key,
-    required this.hiddenCount,
-    this.horizontalPadding = AppSpacing.lg,
-    this.initialTags,
-    this.api,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (hiddenCount <= 0) return const SizedBox.shrink();
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final settings = GeneralSettings();
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        horizontalPadding,
-        AppSpacing.xs,
-        horizontalPadding,
-        AppSpacing.xs,
-      ),
-      child: Container(
-        key: const ValueKey('comic-hidden-notice-bar'),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
-          borderRadius: AppRadius.mdR,
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.visibility_off_outlined,
-              size: AppIconSize.sm,
-              color: cs.onSurfaceVariant,
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Expanded(
-              child: Text(
-                l10n.comicFilterHiddenNotice(hiddenCount),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ),
-            TextButton(
-              onPressed: () => unawaited(settings.setComicFilterEnabled(false)),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-              ),
-              child: Text(l10n.comicFilterPauseAction),
-            ),
-            TextButton(
-              onPressed: () => unawaited(
-                showComicFilterSheet(
-                  context,
-                  initialTags: initialTags,
-                  api: api,
-                ),
-              ),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-              ),
-              child: Text(l10n.comicFilterManageAction),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// 已加载漫画全部被屏蔽规则隐藏时的友好兜底视图（绝不误报“无搜索结果”）。
 class ComicAllHiddenView extends StatelessWidget {
-  final int hiddenCount;
   final bool hasMore;
   final bool loadingMore;
   final VoidCallback? onLoadMore;
@@ -282,7 +142,6 @@ class ComicAllHiddenView extends StatelessWidget {
 
   const ComicAllHiddenView({
     super.key,
-    required this.hiddenCount,
     this.hasMore = false,
     this.loadingMore = false,
     this.onLoadMore,
@@ -310,7 +169,7 @@ class ComicAllHiddenView extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
-              l10n.comicFilterAllHiddenTitle(hiddenCount),
+              l10n.comicFilterAllHiddenTitle,
               textAlign: TextAlign.center,
               style: tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
             ),

@@ -46,7 +46,6 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
   final _scrollController = ScrollController();
   final _comics = <Comic>[];
   List<Comic> _visibleComics = const [];
-  int _hiddenCount = 0;
   MangaTopic? _topic;
   bool _loading = true;
   bool _loadingMore = false;
@@ -67,7 +66,6 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
       themeIndex: _themeIndex,
     );
     _visibleComics = filtered.visible;
-    _hiddenCount = filtered.hiddenCount;
   }
 
   void _kickFilterIndexing() {
@@ -183,7 +181,6 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
       _topic = null;
       _comics.clear();
       _visibleComics = const [];
-      _hiddenCount = 0;
     });
     try {
       final topic = await _repository.loadTopic(
@@ -387,20 +384,12 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
             SliverFillRemaining(
               hasScrollBody: false,
               child: ComicAllHiddenView(
-                hiddenCount: _hiddenCount,
                 hasMore: _hasMore,
                 loadingMore: _loadingMore,
                 onLoadMore: _loadMore,
               ),
             )
-          else ...[
-            if (_hiddenCount > 0)
-              SliverToBoxAdapter(
-                child: ComicHiddenNoticeBar(
-                  hiddenCount: _hiddenCount,
-                  horizontalPadding: hp,
-                ),
-              ),
+          else
             SliverPadding(
               padding: EdgeInsets.fromLTRB(hp, 0, hp, 0),
               sliver: SliverGrid(
@@ -423,7 +412,6 @@ class _CopyTopicDetailPageState extends ConsumerState<CopyTopicDetailPage> {
                 }, childCount: _visibleComics.length + (_loadingMore ? 6 : 0)),
               ),
             ),
-          ],
           if (_visibleComics.isNotEmpty && _hasMore)
             SliverToBoxAdapter(
               child: LoadMoreFooter(

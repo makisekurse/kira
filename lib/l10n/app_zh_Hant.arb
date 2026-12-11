@@ -3269,14 +3269,6 @@
       "count": {"type": "int"}
     }
   },
-  "comicFilterButtonLabel": "屏蔽",
-  "comicFilterButtonCountLabel": "屏蔽 {count}",
-  "@comicFilterButtonCountLabel": {
-    "placeholders": {
-      "count": {"type": "int"}
-    }
-  },
-  "comicFilterButtonPausedLabel": "屏蔽(暫停)",
   "comicFilterEnabledTitle": "啟用漫畫內容屏蔽",
   "comicFilterEnabledSubtitle": "在發現、搜尋、首頁與榜單生效，不影響個人書架與閱讀記錄",
   "comicFilterActiveRulesTitle": "已新增的屏蔽規則（{count}）",
@@ -3310,21 +3302,10 @@
       "word": {"type": "String"}
     }
   },
-  "comicFilterHiddenNotice": "已屏蔽 {count} 部漫畫",
-  "@comicFilterHiddenNotice": {
-    "placeholders": {
-      "count": {"type": "int"}
-    }
-  },
   "comicFilterManageAction": "管理",
   "comicFilterPauseAction": "暫時關閉",
   "comicFilterResumeAction": "開啟屏蔽",
-  "comicFilterAllHiddenTitle": "目前已載入的 {count} 部漫畫均被屏蔽規則隱藏",
-  "@comicFilterAllHiddenTitle": {
-    "placeholders": {
-      "count": {"type": "int"}
-    }
-  },
+  "comicFilterAllHiddenTitle": "目前內容均已被屏蔽規則隱藏",
   "comicFilterLoadMoreAction": "繼續載入更多",
   "comicFilterBlockedTagsGroup": "已屏蔽題材（長按取消）",
   "comicFilterToggleTagBlockTitle": "屏蔽題材「{name}」？",

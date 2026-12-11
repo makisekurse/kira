@@ -9333,24 +9333,6 @@ abstract class AppLocalizations {
   /// **'已暂停 · {count} 条规则'**
   String comicFilterGeneralSubtitlePaused(int count);
 
-  /// No description provided for @comicFilterButtonLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'屏蔽'**
-  String get comicFilterButtonLabel;
-
-  /// No description provided for @comicFilterButtonCountLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'屏蔽 {count}'**
-  String comicFilterButtonCountLabel(int count);
-
-  /// No description provided for @comicFilterButtonPausedLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'屏蔽(暂停)'**
-  String get comicFilterButtonPausedLabel;
-
   /// No description provided for @comicFilterEnabledTitle.
   ///
   /// In zh, this message translates to:
@@ -9459,12 +9441,6 @@ abstract class AppLocalizations {
   /// **'词：{word}'**
   String comicFilterKeywordChipPrefix(String word);
 
-  /// No description provided for @comicFilterHiddenNotice.
-  ///
-  /// In zh, this message translates to:
-  /// **'已屏蔽 {count} 部漫画'**
-  String comicFilterHiddenNotice(int count);
-
   /// No description provided for @comicFilterManageAction.
   ///
   /// In zh, this message translates to:
@@ -9486,8 +9462,8 @@ abstract class AppLocalizations {
   /// No description provided for @comicFilterAllHiddenTitle.
   ///
   /// In zh, this message translates to:
-  /// **'当前已加载的 {count} 部漫画均被屏蔽规则隐藏'**
-  String comicFilterAllHiddenTitle(int count);
+  /// **'当前内容均已被屏蔽规则隐藏'**
+  String get comicFilterAllHiddenTitle;
 
   /// No description provided for @comicFilterLoadMoreAction.
   ///

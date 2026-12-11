@@ -372,6 +372,7 @@ class _NovelSearchTabState extends ConsumerState<NovelSearchTab>
             ),
           FilterChipRow(
             options: _orderingOptions(l10n),
+            wrap: true,
             onTap: (option) => unawaited(
               _selectOrdering(
                 _NovelOrdering.values.firstWhere(
