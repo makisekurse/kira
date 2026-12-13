@@ -15,6 +15,8 @@ import '../utils/cover_brightness_filter.dart';
 import '../utils/reading_history.dart';
 import '../utils/screen_layout.dart';
 import '../utils/time_format.dart';
+import '../widgets/app_confirm_dialog.dart';
+import '../widgets/bookmark_group_card.dart';
 import '../widgets/cover_image.dart';
 import 'favorite_images/favorite_bookmark_import_sheet.dart';
 import 'novel_bookmarks_page.dart';
@@ -114,8 +116,8 @@ class _BookmarksPageState extends State<BookmarksPage>
             ? TabBar(
                 controller: _tabs,
                 tabs: [
-                  Tab(text: l10n.historyTabComic),
-                  Tab(text: l10n.historyTabNovel),
+                  Tab(text: l10n.comicTabLabel),
+                  Tab(text: l10n.novelTitle),
                 ],
               )
             : null,
@@ -203,13 +205,25 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
   /// 不用 late final：didChangeDependencies 会多次执行，重复赋值 late final 会抛异常。
   ScaffoldMessengerState? _messenger;
 
-  /// 漫画详情本地缓存（仅用于补充旧书签缺失的封面），key 为 pathWord。
-  final Map<String, ComicDetailData> _details = {};
+  /// 漫画详情本地缓存（含 null 占位表示已查过但缺失），key 为 pathWord。
+  final Map<String, ComicDetailData?> _details = {};
   final Set<String> _fetchingDetails = {};
 
   /// 每部漫画的本地阅读记录（null 表示查过但没有），供组头「继续阅读」。
   final Map<String, ReadingRecord?> _history = {};
   final Set<String> _fetchingHistory = {};
+  final Set<String> _queuedHistoryBatch = {};
+  bool _historyBatchScheduled = false;
+
+  int _detailsRevision = 0;
+  List<ComicBookmark>? _cachedSourceBookmarks;
+  List<ComicBookmarkGroup>? _cachedSourceGroups;
+  int _cachedDetailsRevision = -1;
+  String? _cachedQuery;
+  List<MapEntry<String, List<ComicBookmark>>> _cachedGroups = const [];
+  Map<String, ComicBookmarkGroup> _groupMetaByPath = const {};
+  Map<String, String> _groupNameByPath = const {};
+  Map<String, String> _groupCoverByPath = const {};
 
   @override
   void initState() {
@@ -245,25 +259,49 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
     setState(_history.clear);
   }
 
-  /// 只读本地阅读记录，不发任何请求；查过就记住，含「确实没有记录」。
-  Future<void> _loadHistory(String pathWord) {
-    if (_history.containsKey(pathWord)) return Future.value();
-    if (!_fetchingHistory.add(pathWord)) return Future.value();
-    return ReadingHistory.latestForComic(pathWord)
-        .then((record) {
-          if (!mounted) return;
-          setState(() => _history[pathWord] = record);
-        })
-        .catchError((Object error, StackTrace stack) {
-          unawaited(
-            AppLogger.instance.recordWarning(
-              error,
-              stackTrace: stack,
-              source: 'bookmarks_page.reading_history',
-            ),
-          );
-        })
-        .whenComplete(() => _fetchingHistory.remove(pathWord));
+  /// 合并同一帧内多组缺失的本地阅读记录查询，单次 setState 批量回填，避免 G 次整页重建。
+  void _scheduleHistoryLoad(String pathWord) {
+    if (_history.containsKey(pathWord) || _fetchingHistory.contains(pathWord)) {
+      return;
+    }
+    _queuedHistoryBatch.add(pathWord);
+    if (_historyBatchScheduled) return;
+    _historyBatchScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _historyBatchScheduled = false;
+      if (!mounted || _queuedHistoryBatch.isEmpty) return;
+      final batch = _queuedHistoryBatch
+          .where((p) => !_history.containsKey(p) && _fetchingHistory.add(p))
+          .toList();
+      _queuedHistoryBatch.clear();
+      if (batch.isEmpty) return;
+      unawaited(_loadHistoryBatch(batch));
+    });
+  }
+
+  Future<void> _loadHistoryBatch(List<String> pathWords) async {
+    final results = <String, ReadingRecord?>{};
+    try {
+      await Future.wait(
+        pathWords.map((pathWord) async {
+          try {
+            results[pathWord] = await ReadingHistory.latestForComic(pathWord);
+          } catch (error, stack) {
+            unawaited(
+              AppLogger.instance.recordWarning(
+                error,
+                stackTrace: stack,
+                source: 'bookmarks_page.reading_history',
+              ),
+            );
+          }
+        }),
+      );
+      if (!mounted || results.isEmpty) return;
+      setState(() => _history.addAll(results));
+    } finally {
+      _fetchingHistory.removeAll(pathWords);
+    }
   }
 
   /// 组头「继续阅读」：直接跳到该漫画的本地阅读位置。
@@ -297,21 +335,30 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
 
   Future<void> _refresh() async {
     _details.clear();
+    _detailsRevision++;
     await _store.reload();
   }
 
   /// 仅从漫画详情本地缓存补充封面，绝不发网络请求：
-  /// 缓存缺失或损坏时保持占位图标。
+  /// 缓存缺失或损坏时记住 null，避免后续每次 build 无限重试读盘。
   Future<void> _loadCachedDetail(String pathWord) {
     if (_details.containsKey(pathWord)) return Future.value();
     if (!_fetchingDetails.add(pathWord)) return Future.value();
     return ComicDetailRepository(pathWord)
         .loadFromCache()
         .then((data) {
-          if (!mounted || data == null) return;
-          setState(() => _details[pathWord] = data);
+          if (!mounted) return;
+          if (data == null) {
+            _details[pathWord] = null;
+            return;
+          }
+          setState(() {
+            _details[pathWord] = data;
+            _detailsRevision++;
+          });
         })
         .catchError((Object error, StackTrace stack) {
+          _details[pathWord] = null;
           unawaited(
             AppLogger.instance.recordWarning(
               error,
@@ -324,71 +371,99 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
   }
 
   /// 组元数据（书签删光后仍保留）；没有则返回 null。
-  ComicBookmarkGroup? _groupMetaOf(String pathWord) {
-    for (final group in _store.groups) {
-      if (group.pathWord == pathWord) return group;
-    }
-    return null;
-  }
+  ComicBookmarkGroup? _groupMetaOf(String pathWord) =>
+      _groupMetaByPath[pathWord];
 
   /// 书签自带封面（打书签时从详情缓存读取并持久化）；旧书签缺失时
   /// 依次回退到组元数据、详情本地缓存，均无则为空（显示占位图）。
-  String _groupCoverOf(List<ComicBookmark> group, String pathWord) {
-    for (final bookmark in group) {
-      if (bookmark.cover.isNotEmpty) return bookmark.cover;
-    }
-    final meta = _groupMetaOf(pathWord);
-    if (meta != null && meta.cover.isNotEmpty) return meta.cover;
-    return _details[pathWord]?.comic.cover ?? '';
-  }
+  String _groupCoverOf(String pathWord) => _groupCoverByPath[pathWord] ?? '';
 
   /// 组头书名：优先书签自带，其次组元数据，最后回退详情缓存 / pathWord。
-  String _groupNameOf(String pathWord) {
-    for (final bookmark in _store.bookmarks) {
-      if (bookmark.pathWord == pathWord && bookmark.comicName.isNotEmpty) {
-        return bookmark.comicName;
-      }
-    }
-    final meta = _groupMetaOf(pathWord);
-    if (meta != null && meta.comicName.isNotEmpty) return meta.comicName;
-    return _details[pathWord]?.comic.name ?? pathWord;
-  }
-
-  /// 组排序时间：组内最新书签的时间；空组用组元数据的时间。
-  DateTime _groupUpdatedAt(String pathWord) {
-    // _store.bookmarks 本身按时间倒序，第一条命中即最新。
-    for (final bookmark in _store.bookmarks) {
-      if (bookmark.pathWord == pathWord) {
-        return bookmark.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      }
-    }
-    return _groupMetaOf(pathWord)?.updatedAt ??
-        DateTime.fromMillisecondsSinceEpoch(0);
-  }
+  String _groupNameOf(String pathWord) =>
+      _groupNameByPath[pathWord] ?? pathWord;
 
   /// 按漫画分组；全局列表本身按时间倒序，分组后组与组内均保持倒序。
-  /// 搜索是「组级」的：组内任一条命中，该漫画的全部书签都照常展示，
-  /// 组头上的条数与整组删除因此仍与所见一致。
+  /// 一次 O(B + G log G) 扫描构建全部组元数据，按源列表引用与详情版本号缓存。
   List<MapEntry<String, List<ComicBookmark>>> _grouped() {
     final query = widget.query.trim().toLowerCase();
+    final sourceBookmarks = _store.bookmarks;
+    final sourceGroups = _store.groups;
+    if (identical(_cachedSourceBookmarks, sourceBookmarks) &&
+        identical(_cachedSourceGroups, sourceGroups) &&
+        _cachedDetailsRevision == _detailsRevision &&
+        _cachedQuery == query) {
+      return _cachedGroups;
+    }
+
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     final groups = <String, List<ComicBookmark>>{};
-    for (final bookmark in _store.bookmarks) {
-      groups.putIfAbsent(bookmark.pathWord, () => []).add(bookmark);
+    final metaByPath = <String, ComicBookmarkGroup>{};
+    final updatedAtByPath = <String, DateTime>{};
+    final nameByPath = <String, String>{};
+    final coverByPath = <String, String>{};
+
+    for (final group in sourceGroups) {
+      metaByPath[group.pathWord] = group;
+    }
+    for (final bookmark in sourceBookmarks) {
+      final path = bookmark.pathWord;
+      final list = groups.putIfAbsent(path, () => []);
+      list.add(bookmark);
+      updatedAtByPath.putIfAbsent(path, () => bookmark.updatedAt ?? epoch);
+      if (bookmark.comicName.isNotEmpty) {
+        nameByPath.putIfAbsent(path, () => bookmark.comicName);
+      }
+      if (bookmark.cover.isNotEmpty) {
+        coverByPath.putIfAbsent(path, () => bookmark.cover);
+      }
     }
     // 书签被删光的组仍在：用组元数据补成空组，只显示组头与继续阅读。
-    for (final group in _store.groups) {
-      groups.putIfAbsent(group.pathWord, () => const []);
+    for (final group in sourceGroups) {
+      final path = group.pathWord;
+      groups.putIfAbsent(path, () => const []);
+      updatedAtByPath.putIfAbsent(path, () => group.updatedAt);
+      if (group.comicName.isNotEmpty) {
+        nameByPath.putIfAbsent(path, () => group.comicName);
+      }
+      if (group.cover.isNotEmpty) {
+        coverByPath.putIfAbsent(path, () => group.cover);
+      }
     }
+    for (final path in groups.keys) {
+      final detail = _details[path];
+      if (detail != null) {
+        if (detail.comic.name.isNotEmpty) {
+          nameByPath.putIfAbsent(path, () => detail.comic.name);
+        }
+        if (detail.comic.cover.isNotEmpty) {
+          coverByPath.putIfAbsent(path, () => detail.comic.cover);
+        }
+      }
+      nameByPath.putIfAbsent(path, () => path);
+      coverByPath.putIfAbsent(path, () => '');
+    }
+
     final entries = groups.entries.toList()
       ..sort(
-        (a, b) => _groupUpdatedAt(b.key).compareTo(_groupUpdatedAt(a.key)),
+        (a, b) => (updatedAtByPath[b.key] ?? epoch).compareTo(
+          updatedAtByPath[a.key] ?? epoch,
+        ),
       );
-    if (query.isEmpty) return entries;
-    return entries
+    _groupMetaByPath = metaByPath;
+    _groupNameByPath = nameByPath;
+    _groupCoverByPath = coverByPath;
+    _cachedSourceBookmarks = sourceBookmarks;
+    _cachedSourceGroups = sourceGroups;
+    _cachedDetailsRevision = _detailsRevision;
+    _cachedQuery = query;
+    if (query.isEmpty) return _cachedGroups = entries;
+    return _cachedGroups = entries
         .where(
           (entry) =>
               entry.value.any((b) => _matchesQuery(b, query)) ||
-              _groupNameOf(entry.key).toLowerCase().contains(query),
+              (nameByPath[entry.key] ?? entry.key).toLowerCase().contains(
+                query,
+              ),
         )
         .toList();
   }
@@ -462,24 +537,13 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
 
   Future<void> _clearAll() async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.bookmarksClearTitle),
-        content: Text(l10n.bookmarksTabClearContent(l10n.historyTabComic)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.cacheClearButton),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: l10n.bookmarksClearTitle,
+      content: l10n.bookmarksTabClearContent(l10n.comicTabLabel),
+      confirmLabel: l10n.cacheClearButton,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final removed = await _store.clear();
     if (!mounted || removed.isEmpty) return;
     _showUndoSnackBar(l10n.bookmarksGroupDeleted(removed.length), removed);
@@ -526,7 +590,7 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final groups = _grouped();
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     // 宽屏（横屏 / 桌面窗口）每组书签卡片两列并排，窄屏保持单列。
     final twoColumn =
@@ -543,24 +607,42 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
 
     Widget groupCard(int index) {
       final group = groups[index];
-      if (!_history.containsKey(group.key)) {
-        // build 期间不得同步触发 setState，延迟到帧结束后再查阅读记录。
+      final pathWord = group.key;
+      final bookmarks = group.value;
+      final coverUrl = _groupCoverOf(pathWord);
+      _scheduleHistoryLoad(pathWord);
+      // build 期间不得同步触发 setState，延迟到帧结束后再拉取缓存封面。
+      if (coverUrl.isEmpty) {
         WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _loadHistory(group.key),
+          (_) => _loadCachedDetail(pathWord),
         );
       }
-      return _BookmarkGroupCard(
-        pathWord: group.key,
-        comicName: _groupNameOf(group.key),
-        bookmarks: group.value,
-        coverUrl: _groupCoverOf(group.value, group.key),
-        continueRecord: _history[group.key],
-        onFetchCover: () => _loadCachedDetail(group.key),
-        onOpenComic: () => _openComic(group.key),
-        onOpenBookmark: _openBookmark,
-        onContinue: () => _continueReading(group.key),
-        onRemove: _remove,
-        onClearGroup: () => _clearGroup(group.key),
+      final record = _history[pathWord];
+      return BookmarkGroupCard(
+        groupDismissKey: ValueKey('bookmark_group_$pathWord'),
+        headerTapKey: ValueKey('bookmark_comic_$pathWord'),
+        continueButtonKey: ValueKey('bookmark_continue_$pathWord'),
+        title: _groupNameOf(pathWord),
+        cover: _BookmarkCover(coverUrl: coverUrl),
+        continueLabel: record == null ? null : _continueLabel(record),
+        onContinue: record == null ? null : () => _continueReading(pathWord),
+        onOpenWork: () => _openComic(pathWord),
+        onClearGroup: () => _clearGroup(pathWord),
+        items: [
+          for (final b in bookmarks)
+            BookmarkRowItem(
+              dismissKey: ValueKey('bookmark_${b.id}'),
+              tapKey: ValueKey('bookmark_open_${b.id}'),
+              title: b.chapterName.trim(),
+              meta: [
+                l10n.favoriteImagesPageLabel(b.page),
+                if (b.updatedAt != null)
+                  TimeFormat.relative(b.updatedAt!, l10n),
+              ].where((part) => part.isNotEmpty).join(' · '),
+              onTap: () => _openBookmark(b),
+              onRemove: () => _remove(b),
+            ),
+        ],
       );
     }
 
@@ -597,42 +679,9 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
                       children: [
                         SizedBox(
                           height: constraints.maxHeight,
-                          child: Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    searching
-                                        ? Icons.search_off
-                                        : Icons.bookmark_border,
-                                    size: 64,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(height: AppSpacing.lg),
-                                  Text(
-                                    searching
-                                        ? l10n.bookmarksSearchEmpty
-                                        : l10n.bookmarksEmptyTitle,
-                                    textAlign: TextAlign.center,
-                                    style: tt.titleMedium?.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  if (!searching) ...[
-                                    const SizedBox(height: AppSpacing.sm),
-                                    Text(
-                                      l10n.bookmarksEmptySubtitle,
-                                      textAlign: TextAlign.center,
-                                      style: tt.bodySmall?.copyWith(
-                                        color: cs.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
+                          child: BookmarkEmptyView(
+                            searching: searching,
+                            emptySubtitle: l10n.bookmarksEmptySubtitle,
                           ),
                         ),
                       ],
@@ -667,40 +716,6 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
                   ),
           );
   }
-}
-
-/// 单部漫画的书签组卡片：封面 + 漫画名 header，下方列出全部书签。
-/// 左滑 header 删除该漫画的全部书签，左滑书签条目仅删除单条。
-class _BookmarkGroupCard extends StatelessWidget {
-  final String pathWord;
-
-  /// 组头书名；书签删光后由组元数据提供，因此由父级算好传入。
-  final String comicName;
-  final List<ComicBookmark> bookmarks;
-  final String coverUrl;
-
-  /// 该漫画的本地阅读记录；为空表示没有可继续的进度，此时不显示按钮。
-  final ReadingRecord? continueRecord;
-  final VoidCallback onFetchCover;
-  final VoidCallback onOpenComic;
-  final ValueChanged<ComicBookmark> onOpenBookmark;
-  final VoidCallback onContinue;
-  final Future<void> Function(ComicBookmark) onRemove;
-  final Future<void> Function() onClearGroup;
-
-  const _BookmarkGroupCard({
-    required this.pathWord,
-    required this.comicName,
-    required this.bookmarks,
-    required this.coverUrl,
-    required this.continueRecord,
-    required this.onFetchCover,
-    required this.onOpenComic,
-    required this.onOpenBookmark,
-    required this.onContinue,
-    required this.onRemove,
-    required this.onClearGroup,
-  });
 
   /// 与详情页 FAB 一致：章节名 + 当前页/总页数；只有一页时只显示章节名。
   static String _continueLabel(ReadingRecord record) {
@@ -709,139 +724,6 @@ class _BookmarkGroupCard extends StatelessWidget {
     return chapter.isEmpty
         ? '${record.page}/${record.totalPage}'
         : '$chapter · ${record.page}/${record.totalPage}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final l10n = AppLocalizations.of(context)!;
-
-    // build 期间不得同步触发 setState（会命中 dirty-element 断言），
-    // 延迟到帧结束后再拉取缓存封面。
-    if (coverUrl.isEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => onFetchCover());
-    }
-
-    // 书签删光的组只保留组头（封面 + 书名 + 继续阅读），没有可删的条目。
-    final empty = bookmarks.isEmpty;
-
-    return Card(
-      margin: EdgeInsets.zero,
-      color: cs.surfaceBright,
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          Dismissible(
-            key: ValueKey('bookmark_group_$pathWord'),
-            direction: DismissDirection.endToStart,
-            background: Container(
-              alignment: Alignment.centerRight,
-              padding: const EdgeInsets.only(right: 20),
-              color: cs.errorContainer,
-              child: Icon(Icons.delete_outline, color: cs.onErrorContainer),
-            ),
-            // 等待落盘后由 store 通知刷新；组头即使书签被删光也仍在，
-            // 因此不能用 onDismissed（会命中「已 dismiss 的 Dismissible 仍在树上」断言）。
-            confirmDismiss: (_) async {
-              await onClearGroup();
-              return false;
-            },
-            child: InkWell(
-              key: ValueKey('bookmark_comic_$pathWord'),
-              onTap: onOpenComic,
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 44,
-                      child: AspectRatio(
-                        aspectRatio: 0.72,
-                        child: _BookmarkCover(coverUrl: coverUrl),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            comicName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: tt.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            l10n.bookmarksCount(bookmarks.length),
-                            style: tt.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // 组头「继续阅读」：胶囊按钮，章节 + 页码取自本地阅读记录。
-                    if (continueRecord != null) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      FilledButton.tonalIcon(
-                        key: ValueKey('bookmark_continue_$pathWord'),
-                        onPressed: onContinue,
-                        icon: const Icon(Icons.play_arrow, size: 18),
-                        label: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 160),
-                          child: Text(
-                            _continueLabel(continueRecord!),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: cs.surfaceContainerHighest,
-                          foregroundColor: cs.onSurfaceVariant,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                          ),
-                          // 高度对齐详情页 FAB（48），压扁会显得局促。
-                          minimumSize: const Size(0, 48),
-                          textStyle: tt.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (!empty) ...[
-            const Divider(height: 1, indent: 10, endIndent: 10),
-            ...bookmarks.map(
-              (bookmark) => Dismissible(
-                key: ValueKey('bookmark_${bookmark.id}'),
-                direction: DismissDirection.endToStart,
-                background: Container(
-                  alignment: Alignment.centerRight,
-                  padding: const EdgeInsets.only(right: 20),
-                  color: cs.errorContainer,
-                  child: Icon(Icons.delete_outline, color: cs.onErrorContainer),
-                ),
-                confirmDismiss: (_) async {
-                  await onRemove(bookmark);
-                  return false;
-                },
-                child: _BookmarkTile(
-                  bookmark: bookmark,
-                  onTap: () => onOpenBookmark(bookmark),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
   }
 }
 
@@ -876,61 +758,6 @@ class _BookmarkCover extends StatelessWidget {
           error ? Icons.broken_image : Icons.image,
           color: cs.onSurfaceVariant,
           size: 22,
-        ),
-      ),
-    );
-  }
-}
-
-/// 单个书签条目：单行显示章节名 + 页码 + 时间，点击直达阅读位置。
-class _BookmarkTile extends StatelessWidget {
-  final ComicBookmark bookmark;
-  final VoidCallback onTap;
-
-  const _BookmarkTile({required this.bookmark, required this.onTap});
-
-  /// 页码与相对时间，跟在章节名后以小字号显示。
-  String _metaOf(AppLocalizations l10n) => [
-    l10n.bookmarkPage(bookmark.page),
-    if (bookmark.updatedAt != null)
-      TimeFormat.relative(bookmark.updatedAt!, l10n),
-  ].where((part) => part.isNotEmpty).join(' · ');
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final l10n = AppLocalizations.of(context)!;
-    final chapter = bookmark.chapterName.trim();
-    final meta = _metaOf(l10n);
-
-    return InkWell(
-      key: ValueKey('bookmark_open_${bookmark.id}'),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Icon(Icons.bookmark, size: 16, color: cs.primary),
-            const SizedBox(width: 8),
-            // 章节名过长时先截断，页码/时间右对齐、始终完整可见。
-            Expanded(
-              child: Text(
-                chapter,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: tt.bodyMedium,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Text(
-              meta,
-              maxLines: 1,
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
-          ],
         ),
       ),
     );

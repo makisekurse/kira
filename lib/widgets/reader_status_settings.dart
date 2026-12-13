@@ -67,7 +67,7 @@ class _ReaderStatusSettingsSectionState
         _reader.setStatusOverlayTime,
       ),
       'network' => (
-        l10n.readerStatusNetwork,
+        l10n.networkTitle,
         _reader.statusOverlayNetwork,
         _reader.setStatusOverlayNetwork,
       ),
@@ -301,7 +301,7 @@ class _ReaderStatusSettingsSectionState
                 onReset();
                 _changed();
               },
-              child: Text(l10n.readerStatusOverlayDefaultColor),
+              child: Text(l10n.readerContentsDefaultGroup),
             ),
           ),
         GestureDetector(

@@ -28,7 +28,7 @@ class _BrowseHistoryPageState extends State<_ComicBrowseHistoryPage>
   int _offset = 0;
   int _total = 0;
 
-  String _modeLabel(AppLocalizations l10n) => l10n.comicLabel;
+  String _modeLabel(AppLocalizations l10n) => l10n.comicTabLabel;
   bool get _currentItemsEmpty => _comicItems.isEmpty;
   int get _currentLength => _comicItems.length;
 
@@ -76,24 +76,13 @@ class _BrowseHistoryPageState extends State<_ComicBrowseHistoryPage>
   Future<void> _clearHistory() async {
     final l10n = AppLocalizations.of(context)!;
     final modeLabel = _modeLabel(l10n);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.browseHistoryClearTitle),
-        content: Text(l10n.browseHistoryClearContent(modeLabel)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.cacheClearButton),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: l10n.browseHistoryClearTitle,
+      content: l10n.browseHistoryClearContent(modeLabel),
+      confirmLabel: l10n.cacheClearButton,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     try {
       await _api.user.clearBrowseHistory();
@@ -249,8 +238,9 @@ class _BrowseHistoryPageState extends State<_ComicBrowseHistoryPage>
     final modeLabel = _modeLabel(l10n);
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
+    final wide = (screenWidth - hp * 2) >= ScreenLayout.wideBreakpoint;
 
     // 清空按钮从顶部 AppBar 移到了列表首行:列表头本身就在滚动区里,
     // 用户滚动列表时不会觉得按钮"丢了"。
@@ -298,7 +288,7 @@ class _BrowseHistoryPageState extends State<_ComicBrowseHistoryPage>
                     spacing: 12,
                     runSpacing: 12,
                     children: [
-                      for (var i = 0; i < 20; i++)
+                      for (var i = 0; i < 8; i++)
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 440),
                           child: const _HistoryCardSkeleton(),
@@ -402,31 +392,37 @@ class _BrowseHistoryPageState extends State<_ComicBrowseHistoryPage>
                     ),
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(hp, 0, hp, 24),
-                      sliver: SliverToBoxAdapter(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            // 宽屏：卡片宽度贴合文本内容，一行能容纳几张
-                            // 就排几张，列数随窗口宽度自适应；
-                            // 窄屏：卡片 Expanded 铺满单列。
-                            // 卡片为横向行卡、高度由内容撑起，
-                            // 不能用固定宽高比的 SliverGrid。
-                            final wide =
-                                constraints.maxWidth >=
-                                ScreenLayout.wideBreakpoint;
-                            return Wrap(
-                              spacing: 12,
-                              runSpacing: 12,
-                              children: [
-                                for (var i = 0; i < _currentLength; i++)
-                                  _ComicBrowseHistoryCard(
-                                    item: _comicItems[i],
-                                    hugText: wide,
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      ),
+                      sliver: !wide
+                          ? SliverList.separated(
+                              itemCount: _currentLength,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 12),
+                              itemBuilder: (_, i) =>
+                                  _ComicBrowseHistoryCard(item: _comicItems[i]),
+                            )
+                          : SliverList.separated(
+                              itemCount: (_currentLength + 5) ~/ 6,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 12),
+                              itemBuilder: (_, chunk) {
+                                final start = chunk * 6;
+                                final end = (start + 6).clamp(
+                                  0,
+                                  _currentLength,
+                                );
+                                return Wrap(
+                                  spacing: 12,
+                                  runSpacing: 12,
+                                  children: [
+                                    for (var i = start; i < end; i++)
+                                      _ComicBrowseHistoryCard(
+                                        item: _comicItems[i],
+                                        hugText: true,
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
                     ),
                     if (_offset < _total)
                       SliverToBoxAdapter(
@@ -445,14 +441,6 @@ class _BrowseHistoryPageState extends State<_ComicBrowseHistoryPage>
           );
   }
 
-  static String formatPopular(BuildContext context, int n) {
-    final l10n = AppLocalizations.of(context)!;
-    if (n >= 100000000) {
-      return l10n.hundredMillionUnit((n / 100000000).toStringAsFixed(1));
-    }
-    if (n >= 10000) {
-      return l10n.tenThousandUnit((n / 10000).toStringAsFixed(1));
-    }
-    return n.toString();
-  }
+  static String formatPopular(BuildContext context, int n) =>
+      formatPopularCount(context, n);
 }

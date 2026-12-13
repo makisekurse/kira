@@ -19,6 +19,7 @@ import '../providers/backup_providers.dart';
 import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/error_retry_view.dart';
 import 'backup/backup_content_controls.dart';
 import 'backup/backup_labels.dart';
@@ -271,25 +272,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
   }
 
-  Future<bool> _confirm(String title, String body, String action) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          content: Text(body),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(AppLocalizations.of(context)!.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(action),
-            ),
-          ],
-        ),
-      ) ==
-      true;
+  Future<bool> _confirm(String title, String body, String action) =>
+      showConfirmDialog(
+        context,
+        title: title,
+        content: body,
+        confirmLabel: action,
+      );
 
   Future<void> _export({required bool remote}) async {
     if (_encrypted && _password.isEmpty && !await _editPassword()) return;

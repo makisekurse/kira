@@ -410,8 +410,10 @@ class FontManager {
 
     if (await outFile.exists()) return true;
 
+    final tmpFile = File('$outPath.tmp');
+    final client = HttpClient();
+    IOSink? sink;
     try {
-      final client = HttpClient();
       final request = await client.getUrl(Uri.parse(font.url));
       final response = await request.close();
 
@@ -419,12 +421,15 @@ class FontManager {
         throw Exception('HTTP ${response.statusCode}');
       }
 
-      final bytes = <int>[];
-      await for (final chunk in response) {
-        bytes.addAll(chunk);
+      sink = tmpFile.openWrite();
+      await response.pipe(sink);
+      sink = null;
+      try {
+        await tmpFile.rename(outFile.path);
+      } on FileSystemException {
+        if (await outFile.exists()) await outFile.delete();
+        await tmpFile.rename(outFile.path);
       }
-      await outFile.writeAsBytes(bytes);
-      client.close();
       if (!_downloadedList.any((entry) => entry.name == font.name)) {
         _downloadedList = [
           ..._downloadedList,
@@ -433,14 +438,17 @@ class FontManager {
       }
       return true;
     } catch (e, stack) {
-      if (await outFile.exists()) {
-        try {
-          await outFile.delete();
-        } catch (deleteError, deleteStack) {
-          await AppLogger.instance.recordWarning(
-            deleteError,
-            stackTrace: deleteStack,
-          );
+      await sink?.close();
+      for (final file in [tmpFile, outFile]) {
+        if (await file.exists()) {
+          try {
+            await file.delete();
+          } catch (deleteError, deleteStack) {
+            await AppLogger.instance.recordWarning(
+              deleteError,
+              stackTrace: deleteStack,
+            );
+          }
         }
       }
       await AppLogger.instance.recordError(
@@ -449,6 +457,8 @@ class FontManager {
         source: 'font_download',
       );
       return false;
+    } finally {
+      client.close(force: true);
     }
   }
 

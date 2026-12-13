@@ -284,13 +284,6 @@ class ComicCard extends StatelessWidget {
     return SizedBox(width: heroSize.width, height: heroSize.height);
   }
 
-  static String formatPopular(int n, AppLocalizations l10n) {
-    if (n >= 100000000) {
-      return l10n.hundredMillionUnit((n / 100000000).toStringAsFixed(1));
-    }
-    if (n >= 10000) {
-      return l10n.tenThousandUnit((n / 10000).toStringAsFixed(1));
-    }
-    return n.toString();
-  }
+  static String formatPopular(int n, AppLocalizations l10n) =>
+      formatPopularCountL10n(l10n, n);
 }

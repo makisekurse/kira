@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/novel_reading_progress.dart';
 import 'app_logger.dart';
 import 'json_helpers.dart';
+import 'serial_async_queue.dart';
 
 /// 用户主动标记的轻小说段落，与自动更新的最后阅读进度相互独立。
 @immutable
@@ -34,7 +35,7 @@ class NovelBookmark {
   DateTime get updatedAt => position.updatedAt;
 
   /// 同一段落只有一个书签；浮点对齐值不参与身份，避免滚动微移产生重复项。
-  String get id => positionId(
+  late final String id = positionId(
     pathWord: pathWord,
     volumeId: volumeId,
     entryIndex: entryIndex,
@@ -153,7 +154,10 @@ class NovelBookmarkStore extends ChangeNotifier {
       _prefs ?? SharedPreferences.getInstance();
   List<NovelBookmark> _bookmarks = const [];
   List<NovelBookmarkGroup> _groups = const [];
-  Future<void>? _queue;
+  Set<String> _bookmarkIds = const {};
+  Set<(String, String, int, int)> _bookmarkCoords = const {};
+  Set<String> _groupPathWords = const {};
+  final SerialAsyncQueue _queue = SerialAsyncQueue();
   bool _loaded = false;
   bool _restoring = false;
   int _restoreEpoch = 0;
@@ -163,6 +167,15 @@ class NovelBookmarkStore extends ChangeNotifier {
   /// 曾收藏过的轻小说（含书签已删光的），按最近一次加书签的时间倒序。
   List<NovelBookmarkGroup> get groups => _groups;
 
+  void _syncIndices() {
+    _bookmarkIds = {for (final b in _bookmarks) b.id};
+    _bookmarkCoords = {
+      for (final b in _bookmarks)
+        (b.pathWord, b.volumeId, b.entryIndex, b.paragraphIndex),
+    };
+    _groupPathWords = {for (final g in _groups) g.pathWord};
+  }
+
   Future<void> ensureLoaded() => _enqueue(_load);
 
   bool isBookmarked({
@@ -170,15 +183,14 @@ class NovelBookmarkStore extends ChangeNotifier {
     required String volumeId,
     required int entryIndex,
     required int paragraphIndex,
-  }) {
-    final id = NovelBookmark.positionId(
-      pathWord: pathWord,
-      volumeId: volumeId,
-      entryIndex: entryIndex,
-      paragraphIndex: paragraphIndex,
-    );
-    return _bookmarks.any((bookmark) => bookmark.id == id);
-  }
+  }) =>
+      _bookmarkCoords.isNotEmpty &&
+      _bookmarkCoords.contains((
+        pathWord,
+        volumeId,
+        entryIndex,
+        paragraphIndex,
+      ));
 
   /// 返回 true 表示新增，false 表示取消；Future 完成时已持久化。
   Future<bool> toggle({required NovelReadingProgress progress}) {
@@ -186,9 +198,9 @@ class NovelBookmarkStore extends ChangeNotifier {
       position: progress.copyWith(updatedAt: DateTime.now()),
     );
     return _mutate(
-      blocked: () => _bookmarks.any((item) => item.id == bookmark.id),
+      blocked: () => _bookmarkIds.contains(bookmark.id),
       action: () async {
-        final exists = _bookmarks.any((item) => item.id == bookmark.id);
+        final exists = _bookmarkIds.contains(bookmark.id);
         // 记下组元数据：这之后即使书签被删光，书签页也保留该组。
         if (!exists) {
           _upsertGroup(
@@ -210,6 +222,7 @@ class NovelBookmarkStore extends ChangeNotifier {
   Future<NovelBookmark?> remove(String id) => _mutate(
     blocked: () => null,
     action: () async {
+      if (!_bookmarkIds.contains(id)) return null;
       final index = _bookmarks.indexWhere((item) => item.id == id);
       if (index < 0) return null;
       final removed = _bookmarks[index];
@@ -241,8 +254,7 @@ class NovelBookmarkStore extends ChangeNotifier {
   );
 
   /// 该轻小说是否已在书签页占有一个分组（不论组内是否还有书签）。
-  bool hasGroup(String pathWord) =>
-      _groups.any((group) => group.pathWord == pathWord);
+  bool hasGroup(String pathWord) => _groupPathWords.contains(pathWord);
 
   /// 只登记分组、不加具体书签：详情页的「加入书签」入口。
   Future<void> addGroup({
@@ -375,6 +387,7 @@ class NovelBookmarkStore extends ChangeNotifier {
     final bookmarks = _normalize(items);
     _groups = _withGroupsFromBookmarks(_readGroups(prefs), bookmarks);
     _bookmarks = bookmarks;
+    _syncIndices();
     _loaded = true;
   }
 
@@ -462,26 +475,14 @@ class NovelBookmarkStore extends ChangeNotifier {
     );
     _groups = nextGroups;
     _bookmarks = next;
+    _syncIndices();
     notifyListeners();
   }
 
-  Future<T> _enqueue<T>(FutureOr<T> Function() action) {
-    final operation = (_queue ?? Future<void>.value()).then((_) => action());
-    late final Future<void> tail;
-    void releaseIfIdle() {
-      if (identical(_queue, tail)) _queue = null;
-    }
-
-    tail = operation.then<void>(
-      (_) => releaseIfIdle(),
-      onError: (Object error, StackTrace stack) {
-        releaseIfIdle();
-        _logFailure('operation', error, stack);
-      },
-    );
-    _queue = tail;
-    return operation;
-  }
+  Future<T> _enqueue<T>(FutureOr<T> Function() action) => _queue.enqueue(
+    action,
+    onError: (error, stack) => _logFailure('operation', error, stack),
+  );
 
   static void _logFailure(String action, Object error, StackTrace stack) {
     // 不把损坏 JSON、正文地址或签名查询参数写入日志。
@@ -502,8 +503,8 @@ class NovelBookmarkStore extends ChangeNotifier {
   }
 
   Future<void> flush() async {
-    while (_queue != null) {
-      await _queue;
+    while (!_queue.isIdle) {
+      await _queue.drain();
     }
   }
 
@@ -519,9 +520,12 @@ class NovelBookmarkStore extends ChangeNotifier {
   /// 必须先 await flush()，避免测试间残留未完成写入。
   @visibleForTesting
   void debugReset() {
-    assert(_queue == null, 'Flush pending novel bookmark operations first');
+    assert(_queue.isIdle, 'Flush pending novel bookmark operations first');
     _bookmarks = const [];
     _groups = const [];
+    _bookmarkIds = const {};
+    _bookmarkCoords = const {};
+    _groupPathWords = const {};
     _loaded = false;
     _restoring = false;
     _restoreEpoch++;

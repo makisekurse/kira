@@ -10,7 +10,6 @@ import '../l10n/app_localizations.dart';
 import '../models/novel_reading_progress.dart';
 import '../providers/novel_providers.dart';
 import '../routing/app_router.dart';
-import '../theme/app_icon_sizes.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/app_logger.dart';
@@ -20,6 +19,8 @@ import '../utils/novel_reading_store.dart';
 import '../utils/screen_layout.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
+import '../widgets/bookmark_group_card.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/novel_widgets.dart';
 
@@ -55,6 +56,16 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
   /// 每部轻小说的本地阅读进度（null 表示查过但没有），供组头「继续阅读」。
   final Map<String, NovelReadingProgress?> _history = {};
   final Set<String> _fetchingHistory = {};
+  final Set<String> _queuedHistoryBatch = {};
+  bool _historyBatchScheduled = false;
+
+  List<NovelBookmark>? _cachedSourceBookmarks;
+  List<NovelBookmarkGroup>? _cachedSourceGroups;
+  String? _cachedQuery;
+  List<MapEntry<String, List<NovelBookmark>>> _cachedGroups = const [];
+  Map<String, NovelBookmarkGroup> _groupMetaByPath = const {};
+  Map<String, String> _groupNameByPath = const {};
+  Map<String, String> _groupCoverByPath = const {};
 
   @override
   bool get wantKeepAlive => true;
@@ -93,20 +104,42 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
     setState(_history.clear);
   }
 
-  /// 只读本地阅读进度，不发任何请求；查过就记住，含「确实没有记录」。
-  Future<void> _loadHistory(String pathWord) async {
-    if (_history.containsKey(pathWord)) return;
-    if (!_fetchingHistory.add(pathWord)) return;
+  void _scheduleHistoryLoad(String pathWord) {
+    if (_history.containsKey(pathWord) || _fetchingHistory.contains(pathWord)) {
+      return;
+    }
+    _queuedHistoryBatch.add(pathWord);
+    if (_historyBatchScheduled) return;
+    _historyBatchScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _historyBatchScheduled = false;
+      if (!mounted || _queuedHistoryBatch.isEmpty) return;
+      final batch = _queuedHistoryBatch
+          .where((p) => !_history.containsKey(p) && _fetchingHistory.add(p))
+          .toList();
+      _queuedHistoryBatch.clear();
+      if (batch.isEmpty) return;
+      unawaited(_loadHistoryBatch(batch));
+    });
+  }
+
+  Future<void> _loadHistoryBatch(List<String> pathWords) async {
+    final store = ref.read(novelReadingStoreProvider);
+    final results = <String, NovelReadingProgress?>{};
     try {
-      final progress = await ref
-          .read(novelReadingStoreProvider)
-          .readProgress(pathWord);
-      if (!mounted) return;
-      setState(() => _history[pathWord] = progress);
-    } catch (error, stack) {
-      _logFailure(error, stack);
+      await Future.wait(
+        pathWords.map((pathWord) async {
+          try {
+            results[pathWord] = await store.readProgress(pathWord);
+          } catch (error, stack) {
+            _logFailure(error, stack);
+          }
+        }),
+      );
+      if (!mounted || results.isEmpty) return;
+      setState(() => _history.addAll(results));
     } finally {
-      _fetchingHistory.remove(pathWord);
+      _fetchingHistory.removeAll(pathWords);
     }
   }
 
@@ -219,24 +252,13 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
   Future<void> clearAll() async {
     if (!hasBookmarks) return;
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.bookmarksClearTitle),
-        content: Text(l10n.bookmarksTabClearContent(l10n.historyTabNovel)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.cacheClearButton),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: l10n.bookmarksClearTitle,
+      content: l10n.bookmarksTabClearContent(l10n.novelTitle),
+      confirmLabel: l10n.cacheClearButton,
     );
-    if (confirmed == true && mounted) await _update(_store.clear);
+    if (confirmed && mounted) await _update(_store.clear);
   }
 
   void _showUndo(
@@ -309,43 +331,80 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
   }
 
   /// 组元数据（书签删光后仍保留）；没有则返回 null。
-  NovelBookmarkGroup? _groupMetaOf(String pathWord) {
-    for (final group in _store.groups) {
-      if (group.pathWord == pathWord) return group;
-    }
-    return null;
-  }
+  NovelBookmarkGroup? _groupMetaOf(String pathWord) =>
+      _groupMetaByPath[pathWord];
 
   /// 组头书名：优先书签自带，其次组元数据，最后回退 pathWord。
-  String _groupNameOf(String pathWord) {
-    for (final bookmark in _store.bookmarks) {
-      if (bookmark.pathWord == pathWord && bookmark.name.isNotEmpty) {
-        return bookmark.name;
-      }
-    }
-    final meta = _groupMetaOf(pathWord);
-    if (meta != null && meta.name.isNotEmpty) return meta.name;
-    return pathWord;
-  }
+  String _groupNameOf(String pathWord) =>
+      _groupNameByPath[pathWord] ?? pathWord;
 
   /// 组头封面：优先书签自带，其次组元数据。
-  String _groupCoverOf(String pathWord) {
-    for (final bookmark in _store.bookmarks) {
-      if (bookmark.pathWord == pathWord && bookmark.cover.isNotEmpty) {
-        return bookmark.cover;
+  String _groupCoverOf(String pathWord) => _groupCoverByPath[pathWord] ?? '';
+
+  List<MapEntry<String, List<NovelBookmark>>> _grouped(String query) {
+    final sourceBookmarks = _store.bookmarks;
+    final sourceGroups = _store.groups;
+    if (identical(_cachedSourceBookmarks, sourceBookmarks) &&
+        identical(_cachedSourceGroups, sourceGroups) &&
+        _cachedQuery == query) {
+      return _cachedGroups;
+    }
+
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    final groups = <String, List<NovelBookmark>>{};
+    final metaByPath = <String, NovelBookmarkGroup>{};
+    final updatedAtByPath = <String, DateTime>{};
+    final nameByPath = <String, String>{};
+    final coverByPath = <String, String>{};
+
+    for (final group in sourceGroups) {
+      metaByPath[group.pathWord] = group;
+    }
+    for (final bookmark in sourceBookmarks) {
+      final path = bookmark.pathWord;
+      groups.putIfAbsent(path, () => []).add(bookmark);
+      updatedAtByPath.putIfAbsent(path, () => bookmark.updatedAt);
+      if (bookmark.name.isNotEmpty) {
+        nameByPath.putIfAbsent(path, () => bookmark.name);
+      }
+      if (bookmark.cover.isNotEmpty) {
+        coverByPath.putIfAbsent(path, () => bookmark.cover);
       }
     }
-    return _groupMetaOf(pathWord)?.cover ?? '';
-  }
-
-  /// 组排序时间：组内最新书签的时间；空组用组元数据的时间。
-  DateTime _groupUpdatedAt(String pathWord) {
-    // _store.bookmarks 本身按时间倒序，第一条命中即最新。
-    for (final bookmark in _store.bookmarks) {
-      if (bookmark.pathWord == pathWord) return bookmark.updatedAt;
+    // 书签被删光的组仍在：用组元数据补成空组，只显示组头与继续阅读。
+    for (final group in sourceGroups) {
+      final path = group.pathWord;
+      groups.putIfAbsent(path, () => const []);
+      updatedAtByPath.putIfAbsent(path, () => group.updatedAt);
+      if (group.name.isNotEmpty) {
+        nameByPath.putIfAbsent(path, () => group.name);
+      }
+      if (group.cover.isNotEmpty) {
+        coverByPath.putIfAbsent(path, () => group.cover);
+      }
     }
-    return _groupMetaOf(pathWord)?.updatedAt ??
-        DateTime.fromMillisecondsSinceEpoch(0);
+    final all = groups.entries.toList()
+      ..sort(
+        (a, b) => (updatedAtByPath[b.key] ?? epoch).compareTo(
+          updatedAtByPath[a.key] ?? epoch,
+        ),
+      );
+    _groupMetaByPath = metaByPath;
+    _groupNameByPath = nameByPath;
+    _groupCoverByPath = coverByPath;
+    _cachedSourceBookmarks = sourceBookmarks;
+    _cachedSourceGroups = sourceGroups;
+    _cachedQuery = query;
+    if (query.isEmpty) return _cachedGroups = all;
+    return _cachedGroups = all
+        .where(
+          (entry) =>
+              entry.value.any((b) => _matchesQuery(b, query)) ||
+              (nameByPath[entry.key] ?? entry.key).toLowerCase().contains(
+                query,
+              ),
+        )
+        .toList();
   }
 
   /// 组头点击进入详情；书签删光的组也能进。
@@ -369,31 +428,11 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (_loading) return const Center(child: ExpressiveLoadingIndicator());
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final query = widget.query.trim().toLowerCase();
-    final groups = <String, List<NovelBookmark>>{};
-    for (final bookmark in _store.bookmarks) {
-      groups.putIfAbsent(bookmark.pathWord, () => []).add(bookmark);
-    }
-    // 书签被删光的组仍在：用组元数据补成空组，只显示组头与继续阅读。
-    for (final group in _store.groups) {
-      groups.putIfAbsent(group.pathWord, () => const []);
-    }
-    final all = groups.entries.toList()
-      ..sort(
-        (a, b) => _groupUpdatedAt(b.key).compareTo(_groupUpdatedAt(a.key)),
-      );
-    // 搜索是「组级」的：组内任一条命中，该轻小说的全部书签都照常展示。
-    final entries = query.isEmpty
-        ? all
-        : all
-              .where(
-                (entry) =>
-                    entry.value.any((b) => _matchesQuery(b, query)) ||
-                    _groupNameOf(entry.key).toLowerCase().contains(query),
-              )
-              .toList();
+    final entries = _grouped(query);
     final searching = query.isNotEmpty;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
@@ -410,24 +449,37 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
 
     Widget groupCard(int index) {
       final pathWord = entries[index].key;
-      if (!_history.containsKey(pathWord)) {
-        // build 期间不得同步触发 setState，延迟到帧结束后再查阅读进度。
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _loadHistory(pathWord),
-        );
-      }
-      return _NovelBookmarkGroupCard(
-        pathWord: pathWord,
-        name: _groupNameOf(pathWord),
-        cover: _groupCoverOf(pathWord),
-        bookmarks: entries[index].value,
-        continueProgress: _history[pathWord],
-        updating: _updating,
-        onOpen: _open,
-        onDetails: () => unawaited(_openDetails(pathWord)),
-        onContinue: () => _continueReading(pathWord),
-        onRemove: _remove,
-        onClear: () => _clearGroup(pathWord),
+      final bookmarks = entries[index].value;
+      _scheduleHistoryLoad(pathWord);
+      final progress = _history[pathWord];
+      return BookmarkGroupCard(
+        groupDismissKey: ValueKey('novel_bookmark_group_$pathWord'),
+        headerTapKey: ValueKey('novel_bookmark_details_$pathWord'),
+        continueButtonKey: ValueKey('novel_bookmark_continue_$pathWord'),
+        title: _groupNameOf(pathWord),
+        cover: CardTheme(
+          data: CardTheme.of(context).copyWith(elevation: 0),
+          child: NovelCover(url: _groupCoverOf(pathWord)),
+        ),
+        continueLabel: progress == null ? null : _continueLabel(progress),
+        onContinue: progress == null ? null : () => _continueReading(pathWord),
+        disableDismiss: _updating,
+        dividerIndent: AppSpacing.md,
+        useMetaStyleForRow: true,
+        onOpenWork: () => unawaited(_openDetails(pathWord)),
+        onClearGroup: () => _clearGroup(pathWord),
+        items: [
+          for (final b in bookmarks)
+            BookmarkRowItem(
+              dismissKey: ValueKey('novel_bookmark_${b.id}'),
+              tapKey: ValueKey('novel_bookmark_open_${b.id}'),
+              title: _chapterLabel(b),
+              meta:
+                  '${_percentLabel(b.progress)}% · ${TimeFormat.relative(b.updatedAt, l10n)}',
+              onTap: () => unawaited(_open(b)),
+              onRemove: () => _remove(b),
+            ),
+        ],
       );
     }
 
@@ -443,7 +495,6 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
       ],
     );
 
-    if (_loading) return const Center(child: ExpressiveLoadingIndicator());
     return RefreshIndicator(
       onRefresh: () => _load(refresh: true),
       child: CustomScrollView(
@@ -461,40 +512,9 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
           else if (entries.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.xxl),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        searching ? Icons.search_off : Icons.bookmark_border,
-                        size: AppIconSize.display,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      Text(
-                        searching
-                            ? l10n.bookmarksSearchEmpty
-                            : l10n.bookmarksEmptyTitle,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      if (!searching) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          l10n.novelBookmarksEmptySubtitle,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+              child: BookmarkEmptyView(
+                searching: searching,
+                emptySubtitle: l10n.novelBookmarksEmptySubtitle,
               ),
             )
           else ...[
@@ -541,38 +561,6 @@ class NovelBookmarksPageState extends ConsumerState<NovelBookmarksPage>
       ),
     );
   }
-}
-
-class _NovelBookmarkGroupCard extends StatelessWidget {
-  const _NovelBookmarkGroupCard({
-    required this.pathWord,
-    required this.name,
-    required this.cover,
-    required this.bookmarks,
-    required this.continueProgress,
-    required this.updating,
-    required this.onOpen,
-    required this.onDetails,
-    required this.onContinue,
-    required this.onRemove,
-    required this.onClear,
-  });
-
-  final String pathWord;
-
-  /// 组头书名与封面；书签删光后由组元数据提供，因此由父级算好传入。
-  final String name;
-  final String cover;
-  final List<NovelBookmark> bookmarks;
-
-  /// 该轻小说的本地阅读进度；为空表示没有可继续的进度，此时不显示按钮。
-  final NovelReadingProgress? continueProgress;
-  final bool updating;
-  final Future<void> Function(NovelBookmark) onOpen;
-  final VoidCallback onDetails;
-  final VoidCallback onContinue;
-  final Future<void> Function(NovelBookmark) onRemove;
-  final Future<void> Function() onClear;
 
   /// 与本地小说页 FAB 一致：卷名 + 卷内百分比。
   static String _continueLabel(NovelReadingProgress progress) => [
@@ -591,175 +579,5 @@ class _NovelBookmarkGroupCard extends StatelessWidget {
     if (progress >= 1) return '100.00';
     final percent = progress * 100;
     return (percent > 99.99 ? 99.99 : percent).toStringAsFixed(2);
-  }
-
-  Widget _dismissible({
-    required String id,
-    required Widget child,
-    required Future<void> Function() remove,
-    required ColorScheme cs,
-  }) => Dismissible(
-    key: ValueKey(id),
-    direction: updating ? DismissDirection.none : DismissDirection.endToStart,
-    background: Container(
-      alignment: Alignment.centerRight,
-      padding: const EdgeInsets.only(right: AppSpacing.xl),
-      color: cs.errorContainer,
-      child: Icon(Icons.delete_outline, color: cs.onErrorContainer),
-    ),
-    // 等待落盘后由 store 通知移除条目；失败时保留，不留下已滑走的假删除。
-    confirmDismiss: (_) async {
-      await remove();
-      return false;
-    },
-    child: child,
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    // 书签删光的组只保留组头（封面 + 书名 + 继续阅读），没有可删的条目。
-    final empty = bookmarks.isEmpty;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: cs.surfaceBright,
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          _dismissible(
-            id: 'novel_bookmark_group_$pathWord',
-            cs: cs,
-            remove: onClear,
-            child: InkWell(
-              key: ValueKey('novel_bookmark_details_$pathWord'),
-              onTap: onDetails,
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 44,
-                      child: AspectRatio(
-                        aspectRatio: 0.72,
-                        child: CardTheme(
-                          data: CardTheme.of(context).copyWith(elevation: 0),
-                          child: NovelCover(url: cover),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            l10n.bookmarksCount(bookmarks.length),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // 组头「继续阅读」：胶囊按钮，章节 + 卷内百分比取自本地进度。
-                    if (continueProgress != null) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      FilledButton.tonalIcon(
-                        key: ValueKey('novel_bookmark_continue_$pathWord'),
-                        onPressed: onContinue,
-                        icon: const Icon(Icons.play_arrow, size: 18),
-                        label: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 160),
-                          child: Text(
-                            _continueLabel(continueProgress!),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: cs.surfaceContainerHighest,
-                          foregroundColor: cs.onSurfaceVariant,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                          ),
-                          // 高度对齐详情页 FAB（48），压扁会显得局促。
-                          minimumSize: const Size(0, 48),
-                          textStyle: theme.textTheme.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (!empty) ...[
-            const Divider(
-              height: 1,
-              indent: AppSpacing.md,
-              endIndent: AppSpacing.md,
-            ),
-            for (final bookmark in bookmarks)
-              _dismissible(
-                id: 'novel_bookmark_${bookmark.id}',
-                cs: cs,
-                remove: () => onRemove(bookmark),
-                child: ListTile(
-                  key: ValueKey('novel_bookmark_open_${bookmark.id}'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                  ),
-                  horizontalTitleGap: AppSpacing.sm,
-                  minLeadingWidth: AppIconSize.sm,
-                  leading: Icon(
-                    Icons.bookmark,
-                    size: AppIconSize.sm,
-                    color: cs.primary,
-                  ),
-                  // 章节名过长时先截断，百分比/时间右对齐、始终完整可见。
-                  title: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _chapterLabel(bookmark),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Text(
-                        '${_percentLabel(bookmark.progress)}%'
-                        ' · ${TimeFormat.relative(bookmark.updatedAt, l10n)}',
-                        maxLines: 1,
-                        style: AppTypography.meta(
-                          theme.textTheme,
-                        )?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                  onTap: () => onOpen(bookmark),
-                  // 与漫画书签条目一致：尾部只放导航箭头，删除走左滑。
-                  trailing: Icon(
-                    Icons.chevron_right,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ),
-          ],
-        ],
-      ),
-    );
   }
 }

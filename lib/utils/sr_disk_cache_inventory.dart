@@ -172,122 +172,153 @@ extension SrDiskCacheInventoryOps on SrDiskCache {
     if (root == null) return SrCacheInventory.empty;
     final rootDir = Directory(root);
     if (!await rootDir.exists()) return SrCacheInventory.empty;
-
-    final comics = <SrCacheComicEntry>[];
-    var totalBytes = 0;
-    var totalPages = 0;
-
     try {
-      await for (final comicEntity in rootDir.list(followLinks: false)) {
-        if (comicEntity is! Directory) continue;
-        final comicMeta = await SrDiskCache._readMeta(comicEntity.path);
-        final comicPathWord =
-            SrDiskCache._readMetaString(comicMeta, 'comicPathWord') ??
-            p.basename(comicEntity.path);
-        final comicName =
-            SrDiskCache._readMetaString(comicMeta, 'comicName') ??
-            comicPathWord;
-
-        final chapters = <SrCacheChapterEntry>[];
-        var comicBytes = 0;
-        var comicPages = 0;
-
-        await for (final chapterEntity in comicEntity.list(
-          followLinks: false,
-        )) {
-          if (chapterEntity is! Directory) continue;
-          final chapterMeta = await SrDiskCache._readMeta(chapterEntity.path);
-          final chapterUuid =
-              SrDiskCache._readMetaString(chapterMeta, 'chapterUuid') ??
-              p.basename(chapterEntity.path);
-          final chapterName =
-              SrDiskCache._readMetaString(chapterMeta, 'chapterName') ??
-              chapterUuid;
-          final chapterTotalPages = (chapterMeta?['totalPages'] as num?)
-              ?.toInt();
-          final imported = chapterMeta?['imported'] == true;
-
-          final profiles = <SrCacheProfileEntry>[];
-          var chapterBytes = 0;
-          var chapterPages = 0;
-          var latest = DateTime.fromMillisecondsSinceEpoch(0);
-
-          await for (final profileEntity in chapterEntity.list(
-            followLinks: false,
-          )) {
-            if (profileEntity is! Directory) continue;
-            final profileMeta = await SrDiskCache._readMeta(profileEntity.path);
-            final profileId =
-                SrDiskCache._readMetaString(profileMeta, 'profileId') ??
-                p.basename(profileEntity.path);
-            final displayName =
-                SrDiskCache._readMetaString(profileMeta, 'displayName') ??
-                SrProfile.labelForProfileId(profileId);
-            final measure = await _measureDir(profileEntity);
-            if (measure.webpCount == 0 && measure.bytes == 0) continue;
-            if (measure.latestModified.isAfter(latest)) {
-              latest = measure.latestModified;
-            }
-            chapterBytes += measure.bytes;
-            chapterPages += measure.webpCount;
-            profiles.add(
-              SrCacheProfileEntry(
-                comicPathWord: comicPathWord,
-                chapterUuid: chapterUuid,
-                profileId: profileId,
-                displayName: displayName,
-                pageCount: measure.webpCount,
-                bytes: measure.bytes,
-                dirPath: profileEntity.path,
-              ),
-            );
-          }
-
-          if (profiles.isEmpty) continue;
-          profiles.sort((a, b) => b.bytes.compareTo(a.bytes));
-          final metaUpdated = (chapterMeta?['updatedAt'] as num?)?.toInt();
-          final updatedAt = metaUpdated != null
-              ? DateTime.fromMillisecondsSinceEpoch(metaUpdated)
-              : latest;
-          comicBytes += chapterBytes;
-          comicPages += chapterPages;
-          chapters.add(
-            SrCacheChapterEntry(
-              comicPathWord: comicPathWord,
-              chapterUuid: chapterUuid,
-              chapterName: chapterName,
-              totalPages: chapterTotalPages,
-              pageCount: chapterPages,
-              bytes: chapterBytes,
-              updatedAt: updatedAt,
-              dirPath: chapterEntity.path,
-              imported: imported,
-              profiles: profiles,
-            ),
-          );
-        }
-
-        if (chapters.isEmpty) continue;
-        chapters.sort((a, b) => b.bytes.compareTo(a.bytes));
-        totalBytes += comicBytes;
-        totalPages += comicPages;
-        comics.add(
-          SrCacheComicEntry(
-            comicPathWord: comicPathWord,
-            comicName: comicName,
-            pageCount: comicPages,
-            bytes: comicBytes,
-            dirPath: comicEntity.path,
-            chapters: chapters,
-          ),
-        );
-      }
+      return await Isolate.run(() => _inspectInventorySync(root));
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
           e,
           stackTrace: stack,
           source: 'sr_disk_cache.inspect_inventory',
+        ),
+      );
+      return SrCacheInventory.empty;
+    }
+  }
+
+  static Map<String, dynamic>? _readMetaSync(String dirPath) {
+    try {
+      final file = File(p.join(dirPath, SrDiskCache._metaFileName));
+      if (!file.existsSync()) return null;
+      final decoded = jsonDecode(file.readAsStringSync());
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static SrCacheInventory _inspectInventorySync(String rootPath) {
+    final rootDir = Directory(rootPath);
+    if (!rootDir.existsSync()) return SrCacheInventory.empty;
+    final comics = <SrCacheComicEntry>[];
+    var totalBytes = 0;
+    var totalPages = 0;
+
+    for (final comicEntity in rootDir.listSync(followLinks: false)) {
+      if (comicEntity is! Directory) continue;
+      final comicMeta = _readMetaSync(comicEntity.path);
+      final comicPathWord =
+          SrDiskCache._readMetaString(comicMeta, 'comicPathWord') ??
+          p.basename(comicEntity.path);
+      final comicName =
+          SrDiskCache._readMetaString(comicMeta, 'comicName') ?? comicPathWord;
+
+      final chapters = <SrCacheChapterEntry>[];
+      var comicBytes = 0;
+      var comicPages = 0;
+
+      for (final chapterEntity in comicEntity.listSync(followLinks: false)) {
+        if (chapterEntity is! Directory) continue;
+        final chapterMeta = _readMetaSync(chapterEntity.path);
+        final chapterUuid =
+            SrDiskCache._readMetaString(chapterMeta, 'chapterUuid') ??
+            p.basename(chapterEntity.path);
+        final chapterName =
+            SrDiskCache._readMetaString(chapterMeta, 'chapterName') ??
+            chapterUuid;
+        final chapterTotalPages = (chapterMeta?['totalPages'] as num?)?.toInt();
+        final imported = chapterMeta?['imported'] == true;
+
+        final profiles = <SrCacheProfileEntry>[];
+        var chapterBytes = 0;
+        var chapterPages = 0;
+        var latest = DateTime.fromMillisecondsSinceEpoch(0);
+
+        for (final profileEntity in chapterEntity.listSync(
+          followLinks: false,
+        )) {
+          if (profileEntity is! Directory) continue;
+          final profileMeta = _readMetaSync(profileEntity.path);
+          final profileId =
+              SrDiskCache._readMetaString(profileMeta, 'profileId') ??
+              p.basename(profileEntity.path);
+          final displayName =
+              SrDiskCache._readMetaString(profileMeta, 'displayName') ??
+              SrProfile.labelForProfileId(profileId);
+          var bytes = 0;
+          var webpCount = 0;
+          var profileLatest = DateTime.fromMillisecondsSinceEpoch(0);
+          try {
+            for (final entity in profileEntity.listSync(
+              recursive: true,
+              followLinks: false,
+            )) {
+              if (entity is! File) continue;
+              try {
+                final stat = entity.statSync();
+                bytes += stat.size;
+                if (SrDiskCache.isCachedPageFileName(p.basename(entity.path))) {
+                  webpCount++;
+                }
+                if (stat.modified.isAfter(profileLatest)) {
+                  profileLatest = stat.modified;
+                }
+              } catch (_) {}
+            }
+          } catch (_) {}
+          if (webpCount == 0 && bytes == 0) continue;
+          if (profileLatest.isAfter(latest)) latest = profileLatest;
+          chapterBytes += bytes;
+          chapterPages += webpCount;
+          profiles.add(
+            SrCacheProfileEntry(
+              comicPathWord: comicPathWord,
+              chapterUuid: chapterUuid,
+              profileId: profileId,
+              displayName: displayName,
+              pageCount: webpCount,
+              bytes: bytes,
+              dirPath: profileEntity.path,
+            ),
+          );
+        }
+
+        if (profiles.isEmpty) continue;
+        profiles.sort((a, b) => b.bytes.compareTo(a.bytes));
+        final metaUpdated = (chapterMeta?['updatedAt'] as num?)?.toInt();
+        final updatedAt = metaUpdated != null
+            ? DateTime.fromMillisecondsSinceEpoch(metaUpdated)
+            : latest;
+        comicBytes += chapterBytes;
+        comicPages += chapterPages;
+        chapters.add(
+          SrCacheChapterEntry(
+            comicPathWord: comicPathWord,
+            chapterUuid: chapterUuid,
+            chapterName: chapterName,
+            totalPages: chapterTotalPages,
+            pageCount: chapterPages,
+            bytes: chapterBytes,
+            updatedAt: updatedAt,
+            dirPath: chapterEntity.path,
+            imported: imported,
+            profiles: profiles,
+          ),
+        );
+      }
+
+      if (chapters.isEmpty) continue;
+      chapters.sort((a, b) => b.bytes.compareTo(a.bytes));
+      totalBytes += comicBytes;
+      totalPages += comicPages;
+      comics.add(
+        SrCacheComicEntry(
+          comicPathWord: comicPathWord,
+          comicName: comicName,
+          pageCount: comicPages,
+          bytes: comicBytes,
+          dirPath: comicEntity.path,
+          chapters: chapters,
         ),
       );
     }

@@ -77,6 +77,8 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
   /// Matches the manga reader's scroll-mode zoom limit.
   static const _scrollZoomMaxScale = 3.0;
   static const _preloadRadius = 2;
+  static const _maxCachedBytes = 48 * 1024 * 1024;
+  int _cachedBytes = 0;
 
   final _user = UserManager();
   final _favoriteImages = FavoriteImageStore();
@@ -117,7 +119,9 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
 
   /// Completed data must also be available synchronously when lazy rows are
   /// recreated: a cached Future still starts FutureBuilder in a waiting frame.
+  /// Bounded by [_maxCachedBytes] LRU so giant volumes never OOM.
   final _loadedImages = <String, _IllustrationResult>{};
+  final _aspectRatios = <String, double>{};
 
   @override
   void initState() {
@@ -210,8 +214,9 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
       final viewport = MediaQuery.sizeOf(context);
       _lastScrollOffset = 0;
       for (var i = 0; i < _currentIndex; i++) {
+        final url = widget.illustrations[i].content;
         final ratio =
-            _loadedImages[widget.illustrations[i].content]?.aspectRatio ?? 1;
+            _aspectRatios[url] ?? _loadedImages[url]?.aspectRatio ?? 1;
         _lastScrollOffset +=
             (_vertical ? viewport.width / ratio : viewport.height * ratio) +
             _user.readerImageGap;
@@ -444,7 +449,8 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
         bytes: bytes,
         aspectRatio: aspectRatio,
       );
-      _loadedImages[url] = result;
+      _aspectRatios[url] = aspectRatio;
+      _cacheLoadedImage(url, result);
       return result;
     } catch (error, stack) {
       unawaited(
@@ -455,15 +461,29 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
         ),
       );
       final result = _IllustrationResult(error: error);
-      _loadedImages[url] = result;
+      _cacheLoadedImage(url, result);
       return result;
+    }
+  }
+
+  void _cacheLoadedImage(String url, _IllustrationResult result) {
+    final prev = _loadedImages.remove(url);
+    if (prev?.bytes != null) _cachedBytes -= prev!.bytes!.length;
+    _loadedImages[url] = result;
+    if (result.bytes != null) _cachedBytes += result.bytes!.length;
+    while (_cachedBytes > _maxCachedBytes && _loadedImages.length > 4) {
+      final oldestKey = _loadedImages.keys.first;
+      final evicted = _loadedImages.remove(oldestKey);
+      if (evicted?.bytes != null) _cachedBytes -= evicted!.bytes!.length;
+      _images.remove(oldestKey);
     }
   }
 
   void _retry(String url) {
     setState(() {
       _images.remove(url);
-      _loadedImages.remove(url);
+      final removed = _loadedImages.remove(url);
+      if (removed?.bytes != null) _cachedBytes -= removed!.bytes!.length;
     });
   }
 
@@ -558,7 +578,7 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
     );
     if (!mounted) return;
     // Returning from the viewer preserves this gallery's chrome visibility.
-    if (!_closed) _systemUi.setToolbarVisible(_toolbarVisible);
+    if (!_closed) _systemUi.setToolbarVisible(_toolbarVisible, force: true);
   }
 
   void _handleScrollPointerPan(PointerMoveEvent event) {
@@ -892,6 +912,14 @@ class _IllustrationImageState extends State<_IllustrationImage> {
         if (result == null) return _placeholder(context);
         final bytes = result.bytes;
         if (bytes == null) return _error(context, result.error);
+        final viewport = MediaQuery.sizeOf(context);
+        final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 4.0);
+        final int? cacheW = widget.horizontalScroll
+            ? null
+            : (viewport.width * dpr * 1.5).round().clamp(1080, 2600);
+        final int? cacheH = widget.fitPage || widget.horizontalScroll
+            ? (viewport.height * dpr * 1.5).round().clamp(1080, 2600)
+            : null;
         Offset? tapPosition;
         final image = GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -906,6 +934,8 @@ class _IllustrationImageState extends State<_IllustrationImage> {
           onDoubleTap: widget.onDoubleTap,
           child: Image.memory(
             bytes,
+            cacheWidth: cacheW,
+            cacheHeight: cacheH,
             width: widget.horizontalScroll ? null : double.infinity,
             height: widget.fitPage || widget.horizontalScroll
                 ? double.infinity

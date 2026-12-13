@@ -23,7 +23,7 @@ class UpdateBadge extends StatelessWidget {
           ),
         ),
         child: Text(
-          AppLocalizations.of(context)!.updateBadge,
+          AppLocalizations.of(context)!.updateOrder,
           style: AppTypography.meta(Theme.of(context).textTheme)?.copyWith(
             color: AppStatusColors.onUpdateAccent,
             fontWeight: FontWeight.bold,

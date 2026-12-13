@@ -16,76 +16,12 @@ extension _ComicMerged on _ComicCommentsSheetState {
         return tb.compareTo(ta);
       });
 
-    final selected = await showModalBottomSheet<ComicComment>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        minHeight: MediaQuery.sizeOf(context).height / 3,
-        maxHeight:
-            MediaQuery.sizeOf(context).height *
-            _ComicCommentsSheetState._mergedCommentSheetMaxHeightFactor,
-      ),
-      builder: (sheetContext) {
-        final cs = Theme.of(sheetContext).colorScheme;
-        final tt = Theme.of(sheetContext).textTheme;
-        final earliest = comments.isEmpty
-            ? null
-            : TimeFormat.relativeOf(comments.last.createAt, l10n);
-        final latest = comments.isEmpty
-            ? null
-            : TimeFormat.relativeOf(comments.first.createAt, l10n);
-        final timeStyle = tt.labelSmall?.copyWith(
-          color: cs.onSurfaceVariant.withValues(alpha: 0.72),
-        );
-        return AppSheet(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (earliest != null && latest != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Text(
-                    '$earliest ~ $latest',
-                    textAlign: TextAlign.center,
-                    style: timeStyle,
-                  ),
-                ),
-              Flexible(
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  shrinkWrap: true,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          return Wrap(
-                            spacing:
-                                _ComicCommentsSheetState._commentRowSpacing,
-                            runSpacing:
-                                _ComicCommentsSheetState._commentRowSpacing,
-                            children: [
-                              for (final c in comments)
-                                _buildMergedUserCard(
-                                  context,
-                                  c,
-                                  l10n,
-                                  constraints.maxWidth,
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+    final selected = await showMergedCommentUsersSheet<ComicComment>(
+      context,
+      comments: comments,
+      createAtOf: (c) => c.createAt,
+      itemBuilder: (ctx, c, maxWidth) =>
+          _buildMergedUserCard(ctx, c, l10n, maxWidth),
     );
     if (!mounted || selected == null) return;
     await _showPostCommentDialog(replyTo: selected);

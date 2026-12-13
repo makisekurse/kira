@@ -290,8 +290,9 @@ class ComicThemeIndex extends ChangeNotifier {
     var allCompleted = true;
     var hasError = false;
     var totalKnown = 0;
-    final unionComics = <String>{};
     var count = 0;
+    Set<String>? singleBucketSet;
+    Set<String>? unionComics;
 
     for (final raw in blockedThemes) {
       final theme = GeneralSettings.normalizeThemePathWord(raw);
@@ -307,19 +308,24 @@ class ComicThemeIndex extends ChangeNotifier {
       if (!bucket.hotCompleted || !bucket.copyCompleted) {
         allCompleted = false;
       }
-      unionComics.addAll(bucket.comicPathWords);
+      if (unionComics != null) {
+        unionComics.addAll(bucket.comicPathWords);
+      } else if (singleBucketSet == null) {
+        singleBucketSet = bucket.comicPathWords;
+      } else {
+        unionComics = <String>{...singleBucketSet, ...bucket.comicPathWords};
+      }
       final estimate = bucket.copyTotal > bucket.hotTotal
           ? bucket.copyTotal
           : bucket.hotTotal;
       totalKnown += estimate;
     }
 
+    final indexedCount = unionComics?.length ?? singleBucketSet?.length ?? 0;
     return ComicBlockedThemeSyncStatus(
       syncing: syncing,
-      indexedComicCount: unionComics.length,
-      totalKnownCount: totalKnown > unionComics.length
-          ? totalKnown
-          : unionComics.length,
+      indexedComicCount: indexedCount,
+      totalKnownCount: totalKnown > indexedCount ? totalKnown : indexedCount,
       allCompleted: count > 0 && allCompleted,
       hasError: hasError,
     );

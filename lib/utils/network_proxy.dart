@@ -34,6 +34,26 @@ class NetworkProxy {
   static final _user = UserManager();
   static bool _initialized = false;
   static NetworkProxyEndpoint? _systemProxy;
+  static bool? _hasEnvProxy;
+  static NetworkProxyEndpoint? _cachedManualProxy;
+  static String? _cachedManualHost;
+  static int? _cachedManualPort;
+  static NetworkProxyType? _cachedManualType;
+
+  static bool get _envHasProxy {
+    final cached = _hasEnvProxy;
+    if (cached != null) return cached;
+    final env = Platform.environment;
+    final has =
+        (env['http_proxy']?.isNotEmpty ?? false) ||
+        (env['HTTP_PROXY']?.isNotEmpty ?? false) ||
+        (env['https_proxy']?.isNotEmpty ?? false) ||
+        (env['HTTPS_PROXY']?.isNotEmpty ?? false) ||
+        (env['all_proxy']?.isNotEmpty ?? false) ||
+        (env['ALL_PROXY']?.isNotEmpty ?? false);
+    _hasEnvProxy = has;
+    return has;
+  }
 
   static NetworkProxyEndpoint? get systemProxy => _systemProxy;
 
@@ -61,10 +81,13 @@ class NetworkProxy {
   }
 
   static Future<NetworkProxyEndpoint?> refreshSystemProxy() async {
+    _hasEnvProxy = null;
     final proxy =
         await _readNativeSystemProxy() ??
         await _readWindowsSystemProxy() ??
-        _readEnvironmentProxy(Uri.parse('https://www.google.com/'));
+        (_envHasProxy
+            ? _readEnvironmentProxy(Uri.parse('https://www.google.com/'))
+            : null);
     _systemProxy = proxy;
     return proxy;
   }
@@ -84,18 +107,22 @@ class NetworkProxy {
   static String directFindProxy(Uri uri) => 'DIRECT';
 
   static String findProxy(Uri uri) {
-    if (_isLocalUri(uri) || _isUpdateMirrorUri(uri)) return 'DIRECT';
-
-    switch (_user.networkProxyMode) {
-      case NetworkProxyMode.system:
-        return _systemProxy?.findProxyRule ??
-            _readEnvironmentProxy(uri)?.findProxyRule ??
-            'DIRECT';
-      case NetworkProxyMode.manual:
-        return _manualProxy?.findProxyRule ?? 'DIRECT';
-      case NetworkProxyMode.direct:
-        return 'DIRECT';
+    final mode = _user.networkProxyMode;
+    if (mode == NetworkProxyMode.direct) return 'DIRECT';
+    if (mode == NetworkProxyMode.system) {
+      final sys = _systemProxy;
+      if (sys == null && !_envHasProxy) return 'DIRECT';
+      final host = uri.host.toLowerCase();
+      if (_isLocalHost(host) || _isUpdateMirrorUri(uri, host)) return 'DIRECT';
+      return sys?.findProxyRule ??
+          _readEnvironmentProxy(uri)?.findProxyRule ??
+          'DIRECT';
     }
+    final manual = _manualProxy;
+    if (manual == null) return 'DIRECT';
+    final host = uri.host.toLowerCase();
+    if (_isLocalHost(host) || _isUpdateMirrorUri(uri, host)) return 'DIRECT';
+    return manual.findProxyRule;
   }
 
   static NetworkProxyEndpoint? parseManualProxy({
@@ -112,10 +139,22 @@ class NetworkProxy {
 
   static NetworkProxyEndpoint? get _manualProxy {
     if (!_user.hasManualProxy) return null;
-    return NetworkProxyEndpoint(
-      host: _user.networkProxyHost,
-      port: _user.networkProxyPort,
-      type: _user.networkProxyType,
+    final host = _user.networkProxyHost;
+    final port = _user.networkProxyPort;
+    final type = _user.networkProxyType;
+    if (_cachedManualProxy != null &&
+        _cachedManualHost == host &&
+        _cachedManualPort == port &&
+        _cachedManualType == type) {
+      return _cachedManualProxy;
+    }
+    _cachedManualHost = host;
+    _cachedManualPort = port;
+    _cachedManualType = type;
+    return _cachedManualProxy = NetworkProxyEndpoint(
+      host: host,
+      port: port,
+      type: type,
     );
   }
 
@@ -337,22 +376,23 @@ class NetworkProxy {
     return NetworkProxyEndpoint(host: host, port: port!, type: type);
   }
 
-  static bool _isLocalUri(Uri uri) {
-    final host = uri.host.toLowerCase();
-    return host == 'localhost' ||
-        host == '::1' ||
-        host.startsWith('127.') ||
-        host.startsWith('10.') ||
-        host.startsWith('192.168.') ||
-        RegExp(r'^172\.(1[6-9]|2\d|3[0-1])\.').hasMatch(host);
-  }
+  static String? _cachedMirrorSelected;
+  static List<String>? _cachedMirrorCustom;
+  static List<({String scheme, String host, int port})> _cachedMirrors =
+      const [];
 
-  /// 镜像下载直连：候选镜像（当前选中 + 其余内置/自定义）都按直连处理，
-  /// 否则兜底切换到备用镜像时会被代理再绕一层。
-  static bool _isUpdateMirrorUri(Uri uri) {
+  static List<({String scheme, String host, int port})> _resolveMirrors() {
+    final selected = _user.updateMirrorPrefix;
+    final custom = _user.customUpdateMirrorPrefixes;
+    if (_cachedMirrorSelected == selected &&
+        _cachedMirrorCustom != null &&
+        _sameStringList(_cachedMirrorCustom!, custom)) {
+      return _cachedMirrors;
+    }
+    final parsed = <({String scheme, String host, int port})>[];
     for (final prefix in UserManager.updateMirrorFallbackChain(
-      _user.updateMirrorPrefix,
-      _user.customUpdateMirrorPrefixes,
+      selected,
+      custom,
     )) {
       final mirrorUri = Uri.tryParse(prefix);
       if (mirrorUri == null ||
@@ -360,9 +400,55 @@ class NetworkProxy {
           !mirrorUri.hasAuthority) {
         continue;
       }
-      if (uri.scheme == mirrorUri.scheme &&
-          uri.host.toLowerCase() == mirrorUri.host.toLowerCase() &&
-          _effectivePort(uri) == _effectivePort(mirrorUri)) {
+      parsed.add((
+        scheme: mirrorUri.scheme,
+        host: mirrorUri.host.toLowerCase(),
+        port: _effectivePort(mirrorUri),
+      ));
+    }
+    _cachedMirrorSelected = selected;
+    _cachedMirrorCustom = List<String>.of(custom);
+    _cachedMirrors = parsed;
+    return parsed;
+  }
+
+  static bool _sameStringList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _isLocalHost(String host) {
+    if (host == 'localhost' ||
+        host == '::1' ||
+        host.startsWith('127.') ||
+        host.startsWith('10.') ||
+        host.startsWith('192.168.')) {
+      return true;
+    }
+    if (host.length > 7 &&
+        host.startsWith('172.') &&
+        host.codeUnitAt(6) == 46) {
+      final d1 = host.codeUnitAt(4) - 48;
+      final d2 = host.codeUnitAt(5) - 48;
+      if (d1 >= 1 && d1 <= 3 && d2 >= 0 && d2 <= 9) {
+        final octet = d1 * 10 + d2;
+        return octet >= 16 && octet <= 31;
+      }
+    }
+    return false;
+  }
+
+  /// 镜像下载直连：候选镜像（当前选中 + 其余内置/自定义）都按直连处理，
+  /// 否则兜底切换到备用镜像时会被代理再绕一层。
+  static bool _isUpdateMirrorUri(Uri uri, String host) {
+    final port = _effectivePort(uri);
+    for (final mirror in _resolveMirrors()) {
+      if (uri.scheme == mirror.scheme &&
+          host == mirror.host &&
+          port == mirror.port) {
         return true;
       }
     }

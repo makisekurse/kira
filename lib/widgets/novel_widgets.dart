@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/novel.dart';
-import '../models/novel_reading_progress.dart';
 import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
@@ -44,6 +43,9 @@ class NovelCover extends StatelessWidget {
               width: double.infinity,
               height: double.infinity,
               fit: BoxFit.cover,
+              cacheWidth: (240 * MediaQuery.devicePixelRatioOf(context))
+                  .round()
+                  .clamp(200, 720),
               errorBuilder: (_, _, _) => const CoverPlaceholder.error(),
             );
     } else {
@@ -140,99 +142,6 @@ class NovelBookCard extends StatelessWidget {
               ],
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// A compact, responsive card which always resumes from local progress.
-class NovelProgressCard extends StatelessWidget {
-  const NovelProgressCard({
-    super.key,
-    required this.progress,
-    required this.onRead,
-    this.onDetails,
-    this.onRemove,
-  });
-
-  final NovelReadingProgress progress;
-  final VoidCallback onRead;
-  final VoidCallback? onDetails;
-  final VoidCallback? onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final location = [
-      progress.volumeName,
-      progress.chapterName,
-    ].where((part) => part.isNotEmpty).join(' · ');
-    return ComicCardSurface(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 66,
-              height: 90,
-              child: NovelCover(url: progress.cover),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    progress.name.isEmpty ? progress.pathWord : progress.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  if (location.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      location,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.meta(
-                        theme.textTheme,
-                      )?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                    ),
-                  ],
-                  const SizedBox(height: AppSpacing.sm),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      FilledButton.tonalIcon(
-                        onPressed: onRead,
-                        icon: const Icon(
-                          Icons.menu_book_rounded,
-                          size: AppIconSize.md,
-                        ),
-                        label: Text(l10n.novelContinueReading),
-                      ),
-                      if (onDetails != null)
-                        IconButton(
-                          tooltip: l10n.novelBookDetails,
-                          onPressed: onDetails,
-                          icon: const Icon(Icons.info_outline),
-                        ),
-                      if (onRemove != null)
-                        IconButton(
-                          tooltip: l10n.novelRemoveHistory,
-                          onPressed: onRemove,
-                          icon: const Icon(Icons.delete_outline),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

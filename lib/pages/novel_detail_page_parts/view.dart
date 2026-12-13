@@ -42,7 +42,7 @@ extension _NovelDetailViewPart on _NovelDetailPageState {
     final l10n = AppLocalizations.of(context)!;
     if (book.statusDisplay.isNotEmpty) return book.statusDisplay;
     if (book.status == 0) return l10n.novelSerializing;
-    if (book.status == 1) return l10n.novelCompleted;
+    if (book.status == 1) return l10n.copyFinished;
     return '';
   }
 

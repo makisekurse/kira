@@ -13,6 +13,51 @@ extension SrQueueManagerBatchOps on SrQueueManager {
       )
       .length;
 
+  bool _upsertP2Task({
+    required Map<String, SrChapterTask> existingById,
+    required String comicPathWord,
+    required String comicName,
+    required String chapterUuid,
+    required String chapterName,
+    required SrProfile profile,
+    required bool onlyLowRes,
+    required bool preferDownloaded,
+    required SrChapterTaskStatus targetStatus,
+    required int now,
+  }) {
+    final taskId = SrChapterTask.idFor(comicPathWord, chapterUuid, profile.id);
+    final existing = existingById[taskId];
+    if (existing != null) {
+      if (existing.isRunnable ||
+          existing.status == SrChapterTaskStatus.waitingDownload) {
+        return false;
+      }
+      // 已暂停或失败或已完成后重新点击入队：重置尝试集并重新排队（保留已落盘 WebP 断点续算）。
+      existing.status = targetStatus;
+      existing.lastError = null;
+      existing.failedPages = 0;
+      existing.failedPageIndices.clear();
+      existing.updatedAtMs = now;
+      return true;
+    }
+    final created = SrChapterTask(
+      taskId: taskId,
+      comicPathWord: comicPathWord,
+      comicName: comicName,
+      chapterUuid: chapterUuid,
+      chapterName: chapterName,
+      profile: profile,
+      onlyLowRes: onlyLowRes,
+      preferDownloaded: preferDownloaded,
+      status: targetStatus,
+      createdAtMs: now,
+      updatedAtMs: now,
+    );
+    _p2Tasks.add(created);
+    existingById[taskId] = created;
+    return true;
+  }
+
   /// 将一批章节加入 P2 离线/后台超分队列；返回实际新增或重新激活的任务数。
   Future<int> enqueueChapters({
     required Iterable<SrChapterTarget> targets,
@@ -23,48 +68,25 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     await init();
     final lowRes = onlyLowRes ?? _readerSettings.srOnlyLowRes;
     final now = DateTime.now().millisecondsSinceEpoch;
+    final existingById = {for (final t in _p2Tasks) t.taskId: t};
     var added = 0;
 
     for (final target in targets) {
       if (target.comicPathWord.isEmpty || target.chapterUuid.isEmpty) continue;
-      final taskId = SrChapterTask.idFor(
-        target.comicPathWord,
-        target.chapterUuid,
-        profile.id,
-      );
-      final existingIdx = _p2Tasks.indexWhere((t) => t.taskId == taskId);
-      if (existingIdx >= 0) {
-        final existing = _p2Tasks[existingIdx];
-        if (existing.isRunnable ||
-            existing.status == SrChapterTaskStatus.waitingDownload) {
-          continue;
-        }
-        // 已暂停或失败或已完成后重新点击入队：重置尝试集并重新排队（保留已落盘 WebP 断点续算）。
-        existing.status = SrChapterTaskStatus.queued;
-        existing.lastError = null;
-        existing.failedPages = 0;
-        existing.failedPageIndices.clear();
-        existing.updatedAtMs = now;
+      if (_upsertP2Task(
+        existingById: existingById,
+        comicPathWord: target.comicPathWord,
+        comicName: target.comicName,
+        chapterUuid: target.chapterUuid,
+        chapterName: target.chapterName,
+        profile: profile,
+        onlyLowRes: lowRes,
+        preferDownloaded: preferDownloaded,
+        targetStatus: SrChapterTaskStatus.queued,
+        now: now,
+      )) {
         added++;
-        continue;
       }
-
-      _p2Tasks.add(
-        SrChapterTask(
-          taskId: taskId,
-          comicPathWord: target.comicPathWord,
-          comicName: target.comicName,
-          chapterUuid: target.chapterUuid,
-          chapterName: target.chapterName,
-          profile: profile,
-          onlyLowRes: lowRes,
-          preferDownloaded: preferDownloaded,
-          status: SrChapterTaskStatus.queued,
-          createdAtMs: now,
-          updatedAtMs: now,
-        ),
-      );
-      added++;
     }
 
     if (added > 0) {
@@ -104,45 +126,29 @@ extension SrQueueManagerBatchOps on SrQueueManager {
 
     final lowRes = onlyLowRes ?? _readerSettings.srOnlyLowRes;
     final now = DateTime.now().millisecondsSinceEpoch;
+    final existingById = {for (final t in _p2Tasks) t.taskId: t};
+    final comicName = comic.name.isNotEmpty ? comic.name : pathWord;
     var srAdded = 0;
 
     for (final ch in ordered) {
       if (ch.uuid.isEmpty) continue;
       final isDownloaded = _downloadManager.isDownloaded(pathWord, ch.uuid);
-      final targetStatus = isDownloaded
-          ? SrChapterTaskStatus.queued
-          : SrChapterTaskStatus.waitingDownload;
-      final taskId = SrChapterTask.idFor(pathWord, ch.uuid, profile.id);
-      final existingIdx = _p2Tasks.indexWhere((t) => t.taskId == taskId);
-      if (existingIdx >= 0) {
-        final existing = _p2Tasks[existingIdx];
-        if (existing.isRunnable ||
-            existing.status == SrChapterTaskStatus.waitingDownload) {
-          continue;
-        }
-        existing.status = targetStatus;
-        existing.lastError = null;
-        existing.failedPages = 0;
-        existing.failedPageIndices.clear();
-        existing.updatedAtMs = now;
+      if (_upsertP2Task(
+        existingById: existingById,
+        comicPathWord: pathWord,
+        comicName: comicName,
+        chapterUuid: ch.uuid,
+        chapterName: ch.name.isNotEmpty ? ch.name : ch.uuid,
+        profile: profile,
+        onlyLowRes: lowRes,
+        preferDownloaded: true,
+        targetStatus: isDownloaded
+            ? SrChapterTaskStatus.queued
+            : SrChapterTaskStatus.waitingDownload,
+        now: now,
+      )) {
         srAdded++;
-        continue;
       }
-      _p2Tasks.add(
-        SrChapterTask(
-          taskId: taskId,
-          comicPathWord: pathWord,
-          comicName: comic.name.isNotEmpty ? comic.name : pathWord,
-          chapterUuid: ch.uuid,
-          chapterName: ch.name.isNotEmpty ? ch.name : ch.uuid,
-          profile: profile,
-          onlyLowRes: lowRes,
-          status: targetStatus,
-          createdAtMs: now,
-          updatedAtMs: now,
-        ),
-      );
-      srAdded++;
     }
 
     if (srAdded > 0) {
@@ -312,10 +318,13 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     var hitCount = 0;
     int? nextPageIndex;
     int? followingPageIndex;
+    final hasPendingEncodes = _encodingPageKeys.isNotEmpty;
     for (var i = 0; i < detail.contents.length; i++) {
-      final pageKey =
-          '${task.comicPathWord}|${task.chapterUuid}|$i|${task.profile.id}';
-      if (cachedPages.contains(i) || _encodingPageKeys.contains(pageKey)) {
+      if (cachedPages.contains(i) ||
+          (hasPendingEncodes &&
+              _encodingPageKeys.contains(
+                '${task.comicPathWord}|${task.chapterUuid}|$i|${task.profile.id}',
+              ))) {
         hitCount++;
         continue;
       }
@@ -343,26 +352,7 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     task.failedPages = task.failedPageIndices.length;
 
     if (nextPageIndex == null) {
-      // 等待本话最后 1~2 页异步编码全部落盘后再标记完成。
-      await _drainPendingEncodes();
-      if (_disposed || !_p2Tasks.contains(task)) return;
-      _chapterDetailCache.remove(task.chapterScopeKey);
-      task.status =
-          (task.failedPages > 0 &&
-              task.readyPages == 0 &&
-              task.skippedHighResPages == 0)
-          ? SrChapterTaskStatus.failed
-          : SrChapterTaskStatus.completed;
-      if (task.status == SrChapterTaskStatus.completed &&
-          task.failedPages == 0 &&
-          task.readyPages > 0) {
-        await diskCache.markChapterBatchCompleted(
-          comicPathWord: task.comicPathWord,
-          chapterUuid: task.chapterUuid,
-          chapterName: task.chapterName,
-          totalPages: task.totalPages,
-        );
-      }
+      if (!await _finalizeP2Task(task)) return;
       task.updatedAtMs = DateTime.now().millisecondsSinceEpoch;
       _notifyAndPersist();
       return;
@@ -432,28 +422,33 @@ extension SrQueueManagerBatchOps on SrQueueManager {
 
     if (task.status == SrChapterTaskStatus.running &&
         task.processedPages >= task.totalPages) {
-      await _drainPendingEncodes();
-      if (_disposed || !_p2Tasks.contains(task)) return;
-      _chapterDetailCache.remove(task.chapterScopeKey);
-      task.status =
-          (task.failedPages > 0 &&
-              task.readyPages == 0 &&
-              task.skippedHighResPages == 0)
-          ? SrChapterTaskStatus.failed
-          : SrChapterTaskStatus.completed;
-      if (task.status == SrChapterTaskStatus.completed &&
-          task.failedPages == 0 &&
-          task.readyPages > 0) {
-        await diskCache.markChapterBatchCompleted(
-          comicPathWord: task.comicPathWord,
-          chapterUuid: task.chapterUuid,
-          chapterName: task.chapterName,
-          totalPages: task.totalPages,
-        );
-      }
+      if (!await _finalizeP2Task(task)) return;
     }
 
     _notifyAndPersist();
+  }
+
+  Future<bool> _finalizeP2Task(SrChapterTask task) async {
+    await _drainPendingEncodes();
+    if (_disposed || !_p2Tasks.contains(task)) return false;
+    _chapterDetailCache.remove(task.chapterScopeKey);
+    task.status =
+        (task.failedPages > 0 &&
+            task.readyPages == 0 &&
+            task.skippedHighResPages == 0)
+        ? SrChapterTaskStatus.failed
+        : SrChapterTaskStatus.completed;
+    if (task.status == SrChapterTaskStatus.completed &&
+        task.failedPages == 0 &&
+        task.readyPages > 0) {
+      await diskCache.markChapterBatchCompleted(
+        comicPathWord: task.comicPathWord,
+        chapterUuid: task.chapterUuid,
+        chapterName: task.chapterName,
+        totalPages: task.totalPages,
+      );
+    }
+    return true;
   }
 
   Future<ChapterDetail?> _resolveChapterDetailForTask(

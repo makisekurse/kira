@@ -1,20 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/comic.dart' hide Theme;
-import '../models/general_settings.dart';
-import '../routing/app_router.dart';
 import '../theme/app_spacing.dart';
-import '../utils/comic_blocked_theme_syncer.dart';
-import '../utils/comic_content_filter.dart';
-import '../utils/comic_theme_enricher.dart';
-import '../utils/comic_theme_index.dart';
 import '../utils/cover_brightness_filter.dart';
-import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';
 import '../utils/time_format.dart';
 import '../widgets/app_hero.dart';
@@ -23,6 +13,8 @@ import '../widgets/comic_card_skeleton.dart';
 import '../widgets/comic_card_surface.dart';
 import '../widgets/comic_filter_widgets.dart';
 import '../widgets/comic_hero_tags.dart';
+import '../widgets/comic_info_chips.dart';
+import '../widgets/comic_paged_list_mixin.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/load_more_footer.dart';
@@ -49,306 +41,99 @@ class CopyMangaListPage extends StatefulWidget {
   State<CopyMangaListPage> createState() => _CopyMangaListPageState();
 }
 
-class _CopyMangaListPageState extends State<CopyMangaListPage> {
+class _CopyMangaListPageState extends State<CopyMangaListPage>
+    with ComicPagedListMixin<CopyMangaListPage> {
   static const _pageSize = 21;
 
   final _api = ApiClient();
-  final _settings = GeneralSettings();
-  final _themeIndex = ComicThemeIndex.instance;
-  final List<Comic> _comics = [];
-  List<Comic> _visibleComics = const [];
-  bool _loading = true;
-  bool _loadingMore = false;
-  int _offset = 0;
-  int _total = 0;
-  String? _error;
-  String? _loadMoreError;
-  int _loadEpoch = 0;
   String _rankDateType = 'day';
   String _rankAudienceType = 'male';
 
-  final _scrollController = ScrollController();
-  bool _showBackToTop = false;
+  @override
+  ApiClient? get filterApi => _api;
 
-  String _title(AppLocalizations l10n) {
-    switch (widget.kind) {
-      case CopyMangaListKind.recommendations:
-        return l10n.copyRecommend;
-      case CopyMangaListKind.ranking:
-        return l10n.copyRanking;
-      case CopyMangaListKind.newest:
-        return l10n.copyNewArrival;
-      case CopyMangaListKind.finished:
-        return l10n.copyFinished;
-    }
-  }
+  @override
+  String get filterScope => switch (widget.kind) {
+    CopyMangaListKind.recommendations => 'copy-more-rec',
+    CopyMangaListKind.ranking =>
+      'copy-more-rank-$_rankDateType-$_rankAudienceType',
+    CopyMangaListKind.newest => 'copy-more-new',
+    CopyMangaListKind.finished => 'copy-more-finish',
+  };
 
-  String get _scope {
-    switch (widget.kind) {
-      case CopyMangaListKind.recommendations:
-        return 'copy-more-rec';
-      case CopyMangaListKind.ranking:
-        return 'copy-more-rank-$_rankDateType-$_rankAudienceType';
-      case CopyMangaListKind.newest:
-        return 'copy-more-new';
-      case CopyMangaListKind.finished:
-        return 'copy-more-finish';
-    }
-  }
-
-  void _recomputeFiltered() {
-    final filtered = ComicContentFilter.filterComics(
-      _comics,
-      settings: _settings,
-      themeIndex: _themeIndex,
-    );
-    _visibleComics = filtered.visible;
-  }
-
-  void _kickFilterIndexing() {
-    if (!_settings.isComicFilterActive ||
-        _settings.comicBlockedThemes.isEmpty) {
-      return;
-    }
-    unawaited(
-      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
-        _settings.comicBlockedThemes,
-        api: _api,
-        settings: _settings,
-        themeIndex: _themeIndex,
-      ),
-    );
-    if (_visibleComics.isEmpty) return;
-    ComicThemeEnricher.instance.enqueue(
-      _visibleComics,
-      scope: _scope,
-      alwaysEnrich: false,
-      api: _api,
-      settings: _settings,
-      themeIndex: _themeIndex,
-    );
-  }
-
-  void _onFilterChanged() {
-    if (!mounted) return;
-    setState(_recomputeFiltered);
-    _kickFilterIndexing();
-  }
+  String _title(AppLocalizations l10n) => switch (widget.kind) {
+    CopyMangaListKind.recommendations => l10n.copyRecommend,
+    CopyMangaListKind.ranking => l10n.copyRanking,
+    CopyMangaListKind.newest => l10n.copyNewArrival,
+    CopyMangaListKind.finished => l10n.copyFinished,
+  };
 
   @override
   void initState() {
     super.initState();
-    _settings.addListener(_onFilterChanged);
-    _themeIndex.addListener(_onFilterChanged);
-    unawaited(_themeIndex.ensureLoaded());
-    _kickFilterIndexing();
-    _load();
+    initComicPagedList();
+    loadInitialComicPage();
   }
 
   @override
   void dispose() {
-    _themeIndex.removeListener(_onFilterChanged);
-    _settings.removeListener(_onFilterChanged);
-    _scrollController.dispose();
+    disposeComicPagedList();
     super.dispose();
   }
 
-  Future<void> _scrollToTop() async {
-    if (!_scrollController.hasClients) return;
-    await _scrollController.animateTo(
-      0,
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  Future<({List<Comic> list, int total})> _fetch(int offset) {
-    switch (widget.kind) {
-      case CopyMangaListKind.recommendations:
-        return _api.manga.getCopyRecommendations(offset: offset);
-      case CopyMangaListKind.ranking:
-        return _api.manga.getCopyRankComics(
-          dateType: _rankDateType,
-          audienceType: _rankAudienceType,
-          offset: offset,
-        );
-      case CopyMangaListKind.newest:
-        return _api.manga.getCopyNewestComics(offset: offset);
-      case CopyMangaListKind.finished:
-        return _api.manga.getCopyFinishedComics(offset: offset);
-    }
-  }
-
-  Future<void> _autoFillRemaining({
-    required int epoch,
-    required int targetVisibleCount,
-  }) async {
-    if (!_settings.isComicFilterActive) return;
-    var extraPages = 0;
-    while (extraPages < ComicContentFilter.maxAutoFillPages &&
-        _offset < _total &&
-        _visibleComics.length < targetVisibleCount) {
-      if (ComicContentFilter.autoFillDelay > Duration.zero) {
-        await Future<void>.delayed(ComicContentFilter.autoFillDelay);
-      }
-      if (!mounted || epoch != _loadEpoch) return;
-      extraPages++;
-      try {
-        final data = await _fetch(_offset);
-        if (!mounted || epoch != _loadEpoch) return;
-        if (data.list.isEmpty) {
-          setState(() => _total = _offset);
-          return;
-        }
-        _themeIndex.recordComics(data.list);
-        setState(() {
-          _comics.addAll(data.list);
-          _offset += data.list.length;
-          _total = data.total;
-          _recomputeFiltered();
-        });
-        _kickFilterIndexing();
-      } catch (e) {
-        if (mounted && epoch == _loadEpoch) {
-          setState(() => _loadMoreError = NetworkError.message(e));
-        }
-        return;
-      }
-    }
-  }
-
-  Future<void> _load() async {
-    final epoch = ++_loadEpoch;
-    setState(() {
-      _loading = true;
-      _error = null;
-      _loadMoreError = null;
-      _comics.clear();
-      _visibleComics = const [];
-      _offset = 0;
-      _total = 0;
-    });
-    try {
-      final data = await _fetch(0);
-      if (!mounted || epoch != _loadEpoch) return;
-      _themeIndex.recordComics(data.list);
-      setState(() {
-        _comics.addAll(data.list);
-        _offset = data.list.length;
-        _total = data.total;
-        _loading = false;
-        _recomputeFiltered();
-      });
-      _kickFilterIndexing();
-      await _autoFillRemaining(
-        epoch: epoch,
-        targetVisibleCount: ComicContentFilter.minInitialVisibleCount,
-      );
-    } catch (e) {
-      if (!mounted || epoch != _loadEpoch) return;
-      setState(() {
-        _error = NetworkError.message(e);
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _loadMore() async {
-    if (_loading || _loadingMore || _offset >= _total) return;
-    final epoch = _loadEpoch;
-    final visibleBefore = _visibleComics.length;
-    setState(() {
-      _loadingMore = true;
-      _loadMoreError = null;
-    });
-    try {
-      final data = await _fetch(_offset);
-      if (!mounted || epoch != _loadEpoch) return;
-      _themeIndex.recordComics(data.list);
-      setState(() {
-        _comics.addAll(data.list);
-        _offset += data.list.length;
-        _total = data.list.isEmpty ? _offset : data.total;
-        _recomputeFiltered();
-      });
-      _kickFilterIndexing();
-      if (_visibleComics.length <= visibleBefore) {
-        await _autoFillRemaining(
-          epoch: epoch,
-          targetVisibleCount: visibleBefore + 1,
-        );
-      }
-    } catch (e) {
-      // Keep the current list visible; the next scroll can retry.
-      if (mounted && epoch == _loadEpoch) {
-        setState(() => _loadMoreError = NetworkError.message(e));
-      }
-    }
-    if (mounted) {
-      setState(() => _loadingMore = false);
-    } else {
-      _loadingMore = false;
-    }
+  @override
+  Future<({List<Comic> list, int? total})> fetchComicPage(int offset) async {
+    final data = await switch (widget.kind) {
+      CopyMangaListKind.recommendations => _api.manga.getCopyRecommendations(
+        offset: offset,
+      ),
+      CopyMangaListKind.ranking => _api.manga.getCopyRankComics(
+        dateType: _rankDateType,
+        audienceType: _rankAudienceType,
+        offset: offset,
+      ),
+      CopyMangaListKind.newest => _api.manga.getCopyNewestComics(
+        offset: offset,
+      ),
+      CopyMangaListKind.finished => _api.manga.getCopyFinishedComics(
+        offset: offset,
+      ),
+    };
+    return (list: data.list, total: data.total);
   }
 
   void _setRankDateType(String value) {
     if (_rankDateType == value) return;
     _rankDateType = value;
-    _load();
+    loadInitialComicPage();
   }
 
   void _setRankAudienceType(String value) {
     if (_rankAudienceType == value) return;
     _rankAudienceType = value;
-    _load();
-  }
-
-  void _openComic(Comic comic, String heroTagBase) {
-    context.pushNamed(
-      AppRoutes.comicDetail,
-      pathParameters: {'pathWord': comic.pathWord},
-      extra: ComicDetailExtra(initialComic: comic, heroTagBase: heroTagBase),
-    );
+    loadInitialComicPage();
   }
 
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
-    final cardExtent = ScreenLayout.cardExtent(screenWidth);
-
-    final gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
-      maxCrossAxisExtent: cardExtent,
-      childAspectRatio: 0.55,
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
+    final gridDelegate = comicGridDelegate(
+      ScreenLayout.cardExtent(screenWidth),
     );
 
     return Scaffold(
       appBar: AppBar(title: Text(_title(AppLocalizations.of(context)!))),
-      floatingActionButton: _showBackToTop
+      floatingActionButton: showBackToTop
           ? BackToTopButton(
-              onPressed: _scrollToTop,
+              onPressed: scrollComicListToTop,
               tooltip: AppLocalizations.of(context)!.backToTop,
             )
           : null,
       body: NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          if (notification.metrics.axis != Axis.vertical) return false;
-          final shouldShow = notification.metrics.pixels > 400;
-          if (shouldShow != _showBackToTop) {
-            setState(() => _showBackToTop = shouldShow);
-          }
-          // pixels > 0：只在用户确实滚动过后才自动翻页，
-          // 否则宽屏首屏不满一页时会立刻连发第二页。
-          if (notification.metrics.pixels > 0 &&
-              notification.metrics.extentAfter < 300) {
-            _loadMore();
-          }
-          return false;
-        },
+        onNotification: handleComicListScroll,
         child: CustomScrollView(
-          controller: _scrollController,
+          controller: listScrollController,
           slivers: [
             if (widget.kind == CopyMangaListKind.ranking)
               SliverToBoxAdapter(
@@ -360,7 +145,7 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
                   onAudienceTypeChanged: _setRankAudienceType,
                 ),
               ),
-            if (_loading)
+            if (listLoading)
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hp, 12, hp, 0),
                 sliver: SliverGrid(
@@ -371,55 +156,42 @@ class _CopyMangaListPageState extends State<CopyMangaListPage> {
                   ),
                 ),
               )
-            else if (_error != null && _comics.isEmpty)
+            else if (listError != null && rawComics.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: _CopyListError(message: _error, onRetry: _load),
+                child: _CopyListError(
+                  message: listError,
+                  onRetry: loadInitialComicPage,
+                ),
               )
-            else if (_comics.isNotEmpty && _visibleComics.isEmpty)
+            else if (rawComics.isNotEmpty && visibleComics.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: ComicAllHiddenView(
-                  hasMore: _offset < _total,
-                  loadingMore: _loadingMore,
-                  onLoadMore: _loadMore,
+                  hasMore: hasMorePages,
+                  loadingMore: loadingMore,
+                  onLoadMore: loadMoreComicPage,
                 ),
               )
             else ...[
-              SliverPadding(
+              buildComicGridSliver(
                 padding: EdgeInsets.fromLTRB(hp, 12, hp, 0),
-                sliver: SliverGrid(
-                  gridDelegate: gridDelegate,
-                  delegate: SliverChildBuilderDelegate(
-                    (_, i) {
-                      if (i >= _visibleComics.length) {
-                        return const ComicCardSkeleton();
-                      }
-                      final comic = _visibleComics[i];
-                      final heroTagBase = ComicHeroTags.base(
-                        scope: _scope,
-                        pathWord: comic.pathWord,
-                        index: i,
-                      );
-                      return _CopyListComicCard(
-                        comic: comic,
-                        heroTagBase: heroTagBase,
-                        onTap: () => _openComic(comic, heroTagBase),
-                      );
-                    },
-                    childCount: _visibleComics.length + (_loadingMore ? 6 : 0),
-                  ),
+                gridDelegate: gridDelegate,
+                cardBuilder: (comic, heroTagBase) => _CopyListComicCard(
+                  comic: comic,
+                  heroTagBase: heroTagBase,
+                  onTap: () => openComicDetail(comic, heroTagBase),
                 ),
               ),
-              if (_visibleComics.isNotEmpty && _offset < _total)
+              if (visibleComics.isNotEmpty && hasMorePages)
                 SliverToBoxAdapter(
                   child: LoadMoreFooter(
-                    loading: _loadingMore,
-                    onPressed: _loadMore,
+                    loading: loadingMore,
+                    onPressed: loadMoreComicPage,
                     label: AppLocalizations.of(
                       context,
-                    )!.loadMoreProgress(_offset, _total),
-                    detail: _loadMoreError,
+                    )!.loadMoreProgress(listOffset, listTotal),
+                    detail: loadMoreError,
                     horizontalPadding: hp,
                   ),
                 ),
@@ -601,14 +373,6 @@ class _CopyListComicCard extends StatelessWidget {
     );
   }
 
-  static String _formatPopular(BuildContext context, int n) {
-    final l10n = AppLocalizations.of(context)!;
-    if (n >= 100000000) {
-      return l10n.hundredMillionUnit((n / 100000000).toStringAsFixed(1));
-    }
-    if (n >= 10000) {
-      return l10n.tenThousandUnit((n / 10000).toStringAsFixed(1));
-    }
-    return n.toString();
-  }
+  static String _formatPopular(BuildContext context, int n) =>
+      formatPopularCount(context, n);
 }

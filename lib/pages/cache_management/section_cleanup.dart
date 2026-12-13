@@ -156,26 +156,14 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
           _formatBytes(srModels.sizeBytes),
         ),
     ];
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.cacheDeleteSelectedTitle),
-        content: Text(
-          l10n.cacheDeleteSelectedContent(deleteTargets.join(', ')),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.cacheDeleteSelectedTitle,
+      content: l10n.cacheDeleteSelectedContent(deleteTargets.join(', ')),
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
 
     try {
       await _deletePreferenceKeys(keys);
@@ -225,30 +213,18 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
       return;
     }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.cacheClearImageCacheTitle),
-        content: Text(
-          l10n.cacheClearImageCacheContent(
-            section.label,
-            section.fileCount,
-            _formatBytes(section.sizeBytes),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.cacheClearButton),
-          ),
-        ],
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.cacheClearImageCacheTitle,
+      content: l10n.cacheClearImageCacheContent(
+        section.label,
+        section.fileCount,
+        _formatBytes(section.sizeBytes),
       ),
-    );
-    if (confirmed != true) return;
+      confirmLabel: l10n.cacheClearButton,
+    )) {
+      return;
+    }
 
     try {
       await _clearImageCacheSection(section);
@@ -270,24 +246,14 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
       return;
     }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.cacheNovelTextLabel),
-        content: Text(l10n.cacheNovelTextClearConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.cacheClearButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.cacheNovelTextLabel,
+      content: l10n.cacheNovelTextClearConfirm,
+      confirmLabel: l10n.cacheClearButton,
+    )) {
+      return;
+    }
 
     try {
       await _clearNovelTextSection(section);
@@ -304,29 +270,17 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
 
   Future<void> _deleteFontSection(_FontCacheSection section) async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.cacheClearFontTitle),
-        content: Text(
-          l10n.cacheClearFontContent(
-            section.fonts.length,
-            _formatBytes(section.sizeBytes),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.cacheClearFontTitle,
+      content: l10n.cacheClearFontContent(
+        section.fonts.length,
+        _formatBytes(section.sizeBytes),
       ),
-    );
-    if (confirmed != true) return;
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
 
     try {
       for (final f in section.fonts) {
@@ -348,29 +302,17 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
 
   Future<void> _deleteSrModelSection(_SrModelCacheSection section) async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.cacheClearSrModelTitle),
-        content: Text(
-          l10n.cacheClearSrModelContent(
-            section.models.length,
-            _formatBytes(section.sizeBytes),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.cacheClearSrModelTitle,
+      content: l10n.cacheClearSrModelContent(
+        section.models.length,
+        _formatBytes(section.sizeBytes),
       ),
-    );
-    if (confirmed != true) return;
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
 
     try {
       await ReaderSrModelManager.instance.deleteAllModels();
@@ -393,24 +335,14 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
 
   Future<void> _deleteCacheSection(_CacheSection section) async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.deleteButton),
-        content: Text(l10n.cacheClearDataSectionContent(section.label(l10n))),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.deleteButton,
+      content: l10n.cacheClearDataSectionContent(section.label(l10n)),
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
 
     try {
       final keys = section.entries.map((e) => e.key).toSet();

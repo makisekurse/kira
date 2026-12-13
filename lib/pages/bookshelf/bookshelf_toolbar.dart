@@ -204,8 +204,8 @@ extension _BookshelfToolbar on _BookshelfPageState {
                   key: const ValueKey('bookshelf-filter-all'),
                   label: Text(
                     totalDisplay > 0
-                        ? '${l10n.bookshelfFilterAll} ($totalDisplay)'
-                        : l10n.bookshelfFilterAll,
+                        ? '${l10n.searchFilterAll} ($totalDisplay)'
+                        : l10n.searchFilterAll,
                   ),
                   selected: _filter == _BookshelfFilter.all,
                   visualDensity: VisualDensity.compact,
@@ -232,8 +232,8 @@ extension _BookshelfToolbar on _BookshelfPageState {
                   key: const ValueKey('bookshelf-filter-unread'),
                   label: Text(
                     unreadCount > 0
-                        ? '${l10n.bookshelfFilterUnread} ($unreadCount)'
-                        : l10n.bookshelfFilterUnread,
+                        ? '${l10n.bookshelfUnreadLabel} ($unreadCount)'
+                        : l10n.bookshelfUnreadLabel,
                   ),
                   selected: _filter == _BookshelfFilter.unread,
                   visualDensity: VisualDensity.compact,
@@ -287,24 +287,13 @@ extension _BookshelfToolbar on _BookshelfPageState {
     final message = isIncomplete
         ? l10n.bookshelfMarkAllSeenConfirmSyncing(_items.length, _total, count)
         : l10n.bookshelfMarkAllSeenConfirm(count);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.bookshelfMarkAllSeenTitle),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.confirmButton),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: l10n.bookshelfMarkAllSeenTitle,
+      content: message,
+      confirmLabel: l10n.confirmButton,
     );
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       await _markAllUpdatesSeen();
     }
   }
@@ -331,7 +320,7 @@ extension _BookshelfToolbar on _BookshelfPageState {
               OrderingTile(
                 icon: Icons.update,
                 title: l10n.sortByUpdateTime,
-                subtitle: l10n.sortByUpdateTimeDesc(l10n.comicLabel),
+                subtitle: l10n.sortByUpdateTimeDesc(l10n.comicTabLabel),
                 selected: _ordering == ApiOrdering.datetimeUpdated,
                 onTap: () =>
                     _setOrdering(sheetContext, ApiOrdering.datetimeUpdated),

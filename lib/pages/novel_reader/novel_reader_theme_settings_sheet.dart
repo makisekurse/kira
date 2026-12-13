@@ -114,24 +114,13 @@ class _NovelThemeSettingsSheetState extends State<_NovelThemeSettingsSheet> {
 
   Future<void> _removeCustomTheme(NovelReaderCustomTheme theme) async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.novelReaderThemeDeleteTitle),
-        content: Text(l10n.novelReaderThemeDeleteContent(theme.name)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: l10n.novelReaderThemeDeleteTitle,
+      content: l10n.novelReaderThemeDeleteContent(theme.name),
+      confirmLabel: l10n.deleteButton,
     );
-    if (!mounted || confirmed != true) return;
+    if (!mounted || !confirmed) return;
     _change(_settings.removeCustomTheme(theme.id));
   }
 

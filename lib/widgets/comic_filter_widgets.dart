@@ -14,6 +14,7 @@ import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/toast.dart';
+import 'app_confirm_dialog.dart';
 import 'app_sheet.dart';
 
 /// 打开漫画内容屏蔽底部弹层（找漫页面现场直达，不打断当前浏览滚动位置）。
@@ -83,32 +84,17 @@ Future<bool> confirmToggleComicThemeBlock(
     settings: settings,
   );
 
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(
-        currentlyBlocked
-            ? l10n.comicFilterToggleTagUnblockTitle(name)
-            : l10n.comicFilterToggleTagBlockTitle(name),
-      ),
-      content: Text(
-        currentlyBlocked
-            ? l10n.comicFilterToggleTagUnblockContent
-            : l10n.comicFilterToggleTagBlockContent,
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: Text(l10n.cancelButton),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: Text(l10n.confirmButton),
-        ),
-      ],
-    ),
+  final confirmed = await showConfirmDialog(
+    context,
+    title: currentlyBlocked
+        ? l10n.comicFilterToggleTagUnblockTitle(name)
+        : l10n.comicFilterToggleTagBlockTitle(name),
+    content: currentlyBlocked
+        ? l10n.comicFilterToggleTagUnblockContent
+        : l10n.comicFilterToggleTagBlockContent,
+    confirmLabel: l10n.confirmButton,
   );
-  if (confirmed != true) return false;
+  if (!confirmed) return false;
 
   // 顺手记入题材中文名，便于规则页展示中文名而不是 pathWord。
   ComicThemeIndex.instance.recordKnownThemes([

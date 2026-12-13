@@ -7,6 +7,9 @@ extension DownloadManagerQueriesPart on DownloadManager {
   /// 当前生效的下载根目录路径；初始化完成前为 null。
   String? get rootPath => _rootDirectory?.path;
 
+  bool hasDownloadedChapters(String pathWord) =>
+      _manifest[pathWord]?.isNotEmpty ?? false;
+
   Set<String> downloadedChapterIds(String pathWord) =>
       _manifest[pathWord]?.keys.toSet() ?? const <String>{};
 

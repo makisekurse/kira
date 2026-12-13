@@ -30,6 +30,7 @@ import '../utils/screen_layout.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
 import '../utils/zh_search_normalizer.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_hero.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/back_to_top_button.dart';
@@ -213,10 +214,18 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   int _lastDownloadedSignature = -1;
 
   List<BookshelfItem> _items = [];
-  Map<String, String> _searchIndex = const {};
-  Set<String> _updatedPathWords = const <String>{};
-  Map<String, Set<String>> _localReadChapterIds = const {};
-  Map<String, String> _localLatestChapters = const {};
+  Map<String, String> _searchIndex = {};
+  Set<String> _updatedPathWords = <String>{};
+  Map<String, Set<String>> _localReadChapterIds = {};
+  Map<String, String> _localLatestChapters = {};
+
+  int _dataRevision = 0;
+  int _countsRevision = -1;
+  int _cachedUpdatedCount = 0;
+  int _cachedUnreadCount = 0;
+  int _cachedDownloadedCount = 0;
+  Object? _visibleCacheKey;
+  List<BookshelfItem> _cachedVisibleItems = const [];
 
   int _historyGeneration = 0;
   int _syncGeneration = 0;
@@ -249,10 +258,13 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
 
   void _setState(VoidCallback fn) => setState(fn);
 
+  void _markDataDirty() => _dataRevision++;
+
   int _computeDownloadedSignature() {
     final downloads = DownloadManager();
     var hash = 0;
     for (final item in _items) {
+      if (!downloads.hasDownloadedChapters(item.comic.pathWord)) continue;
       final count = downloads.downloadedChapterIds(item.comic.pathWord).length;
       if (count > 0) {
         hash = Object.hash(hash, item.comic.pathWord, count);
@@ -401,10 +413,11 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
         ++_syncGeneration;
         setState(() {
           _items = [];
-          _searchIndex = const {};
-          _updatedPathWords = const <String>{};
-          _localReadChapterIds = const {};
-          _localLatestChapters = const {};
+          _searchIndex = {};
+          _updatedPathWords = <String>{};
+          _localReadChapterIds = {};
+          _localLatestChapters = {};
+          _markDataDirty();
           ++_historyGeneration;
           _total = 0;
           _offset = 0;
@@ -530,10 +543,15 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     if (!mounted) return false;
     _rebuildSearchIndex(comicCached.items);
     setState(() {
-      _items = comicCached.items;
-      _updatedPathWords = localState.updatedPathWords;
-      _localReadChapterIds = localState.readChapterIds;
-      _localLatestChapters = localState.latestChapterNames;
+      _items = List<BookshelfItem>.of(comicCached.items);
+      _updatedPathWords = Set<String>.of(localState.updatedPathWords);
+      _localReadChapterIds = Map<String, Set<String>>.of(
+        localState.readChapterIds,
+      );
+      _localLatestChapters = Map<String, String>.of(
+        localState.latestChapterNames,
+      );
+      _markDataDirty();
       ++_historyGeneration;
       _total = comicCached.total < comicCached.items.length
           ? comicCached.items.length
@@ -602,9 +620,14 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
       _rebuildSearchIndex(firstPage);
       setState(() {
         _items = firstPage;
-        _updatedPathWords = localState.updatedPathWords;
-        _localReadChapterIds = localState.readChapterIds;
-        _localLatestChapters = localState.latestChapterNames;
+        _updatedPathWords = Set<String>.of(localState.updatedPathWords);
+        _localReadChapterIds = Map<String, Set<String>>.of(
+          localState.readChapterIds,
+        );
+        _localLatestChapters = Map<String, String>.of(
+          localState.latestChapterNames,
+        );
+        _markDataDirty();
         ++_historyGeneration;
         _total = nextTotal;
         _offset = nextOffset;

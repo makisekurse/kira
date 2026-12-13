@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_logger.dart';
+import 'serial_async_queue.dart';
 
 /// 书架单条目的增量更新比对快照。
 class BookshelfUpdateEntry {
@@ -42,52 +43,46 @@ class BookshelfUpdateStore {
   /// 当外部主动推进已看基准（例如点进详情页、一键全部已看或备份恢复）时递增。
   final ValueNotifier<int> changes = ValueNotifier<int>(0);
 
-  Future<void>? _queue;
+  final SerialAsyncQueue _queue = SerialAsyncQueue();
+  SharedPreferences? _cachePrefs;
+  Map<String, String>? _cache;
 
   BookshelfUpdateStore._(this.storageKey);
 
-  Future<T> _enqueue<T>(FutureOr<T> Function(SharedPreferences prefs) action) {
-    final operation = (_queue ?? Future<void>.value()).then(
-      (_) async => action(await SharedPreferences.getInstance()),
-    );
-    late final Future<void> tail;
-    void releaseIfIdle() {
-      if (identical(_queue, tail)) _queue = null;
-    }
-
-    tail = operation.then<void>(
-      (_) => releaseIfIdle(),
-      onError: (Object error, StackTrace stack) => releaseIfIdle(),
-    );
-    _queue = tail;
-    return operation;
-  }
+  Future<T> _enqueue<T>(FutureOr<T> Function(SharedPreferences prefs) action) =>
+      _queue.enqueue(() async => action(await SharedPreferences.getInstance()));
 
   Map<String, String> _readMap(SharedPreferences prefs) {
-    final raw = prefs.getString(storageKey);
-    if (raw == null || raw.isEmpty) return <String, String>{};
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return <String, String>{};
-      final result = <String, String>{};
-      decoded.forEach((key, value) {
-        final k = key?.toString().trim() ?? '';
-        final v = value?.toString().trim() ?? '';
-        if (k.isNotEmpty && v.isNotEmpty) {
-          result[k] = v;
-        }
-      });
-      return result;
-    } catch (error, stack) {
-      unawaited(
-        AppLogger.instance.recordWarning(
-          error,
-          stackTrace: stack,
-          source: 'bookshelf_update_store.decode.$storageKey',
-        ),
-      );
-      return <String, String>{};
+    if (_cache != null && identical(_cachePrefs, prefs)) {
+      return _cache!;
     }
+    final raw = prefs.getString(storageKey);
+    final result = <String, String>{};
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          decoded.forEach((key, value) {
+            final k = key?.toString().trim() ?? '';
+            final v = value?.toString().trim() ?? '';
+            if (k.isNotEmpty && v.isNotEmpty) {
+              result[k] = v;
+            }
+          });
+        }
+      } catch (error, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            error,
+            stackTrace: stack,
+            source: 'bookshelf_update_store.decode.$storageKey',
+          ),
+        );
+      }
+    }
+    _cachePrefs = prefs;
+    _cache = result;
+    return result;
   }
 
   Future<void> _writeMap(
@@ -95,6 +90,8 @@ class BookshelfUpdateStore {
     Map<String, String> map,
   ) async {
     await prefs.setString(storageKey, jsonEncode(map));
+    _cachePrefs = prefs;
+    _cache = map;
   }
 
   /// 将本次书架数据与本地已看基准比对，返回确实产生新更新的 `pathWord` 集合。
@@ -181,5 +178,9 @@ class BookshelfUpdateStore {
     });
   }
 
-  void notifyRestored() => changes.value++;
+  void notifyRestored() {
+    _cache = null;
+    _cachePrefs = null;
+    changes.value++;
+  }
 }

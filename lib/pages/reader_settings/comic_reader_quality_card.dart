@@ -112,11 +112,11 @@ class _ComicReaderQualityCardState extends State<_ComicReaderQualityCard> {
         ReaderFastUpscaleMode.artcnn => l10n.readerFastUpscaleArtcnn,
         ReaderFastUpscaleMode.anime4kM => l10n.readerFastUpscaleAnime4kM,
         ReaderFastUpscaleMode.anime4kL => l10n.readerFastUpscaleAnime4kL,
-        ReaderFastUpscaleMode.off => l10n.readerOfflineScaleOff,
+        ReaderFastUpscaleMode.off => l10n.closeButton,
       };
 
   String _limitChipLabel(AppLocalizations l10n, int mb) {
-    if (mb <= 0) return l10n.cacheSrDiskLimitUnlimited;
+    if (mb <= 0) return l10n.backupRetentionUnlimited;
     if (mb >= 1024 && mb % 1024 == 0) return '${mb ~/ 1024} GB';
     return '$mb MB';
   }
@@ -203,7 +203,7 @@ class _ComicReaderQualityCardState extends State<_ComicReaderQualityCard> {
               ButtonSegment(
                 value: _SettingsOfflineScale.off,
                 enabled: offlineInteractive,
-                label: Text(l10n.readerOfflineScaleOff),
+                label: Text(l10n.closeButton),
               ),
               ButtonSegment(
                 value: _SettingsOfflineScale.x1,

@@ -336,11 +336,12 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
     _pendingAnchor = anchor;
     setState(() => _paginationPending = true);
     final clock = Stopwatch()..start();
-    while (paginator.pageForAnchor(anchor) == null && !paginator.complete) {
-      paginator.buildMore(maxItems: 1);
+    final targetItem = widget.document.itemFor(anchor);
+    while (paginator.builtItems <= targetItem && !paginator.complete) {
+      paginator.buildMore();
       // 卷中改字重也要分片，不能同步分页整卷前缀。
-      if (clock.elapsedMicroseconds >= 8000) {
-        await Future<void>.delayed(const Duration(milliseconds: 16));
+      if (clock.elapsedMicroseconds >= 12000) {
+        await Future<void>.delayed(const Duration(milliseconds: 4));
         if (!_isCurrent(generation)) return;
         clock.reset();
       }
@@ -351,10 +352,10 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
     var page = target.clamp(0, math.max(0, paginator.pages.length - 1)).toInt();
     // 当前尾页仍在填充：把它封页后再展示，后台续建才不会让正文跳动。
     while (!paginator.complete && page == paginator.pages.length - 1) {
-      paginator.buildMore(maxItems: 1);
+      paginator.buildMore(maxItems: 4);
       page = page.clamp(0, paginator.pages.length - 1);
-      if (clock.elapsedMicroseconds >= 8000) {
-        await Future<void>.delayed(const Duration(milliseconds: 16));
+      if (clock.elapsedMicroseconds >= 12000) {
+        await Future<void>.delayed(const Duration(milliseconds: 4));
         if (!_isCurrent(generation)) return;
         clock.reset();
       }

@@ -7,7 +7,21 @@ extension _ReaderImagePipeline on _ReaderPageState {
         _ReaderPageState._cachedImageManagerTimeout != seconds) {
       _ReaderPageState._cachedImageManager = SharedReaderImageCache.obtain(
         timeoutSeconds: seconds,
-        readerFileService: _ReaderImageFileService(Duration(seconds: seconds)),
+        onLoadCompleted: (url, elapsed) {
+          ImageLoadStats().record(elapsed);
+          final owner = _statsImageOwnerByUrl[url];
+          if (owner != null) {
+            final meta = _statsComicMetaByPath[owner.pathWord];
+            unawaited(
+              ReadingStats.recordImageLoad(
+                pathWord: owner.pathWord,
+                chapterUuid: owner.chapterUuid,
+                comicName: meta?.name,
+                tags: meta?.tags,
+              ),
+            );
+          }
+        },
       );
       _ReaderPageState._cachedImageManagerTimeout = seconds;
     }
@@ -163,7 +177,6 @@ extension _ReaderImagePipeline on _ReaderPageState {
   /// 记录单张图片的原始尺寸，供占位符/错误 Widget 估算高度及双页横图判定。
   void _recordImageNaturalSize(String source, Size size) {
     if (size.isEmpty) return;
-    final hadSize = _imageNaturalSizes.containsKey(source);
     final wasWide = isWideMangaImage(_imageNaturalSizes[source]);
     // 重新插入可刷新插入序，避免活跃图片被 LRU 误淘汰。
     _imageNaturalSizes.remove(source);
@@ -174,7 +187,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
       _imageNaturalSizes.remove(_imageNaturalSizes.keys.first);
     }
     final isWide = isWideMangaImage(size);
-    if (_isPageMode && _lastSpreadActive && (!hadSize || wasWide != isWide)) {
+    if (_isPageMode && _lastSpreadActive && (wasWide != isWide)) {
       _scheduleSpreadRelayout();
     }
   }
@@ -476,41 +489,49 @@ extension _ReaderImagePipeline on _ReaderPageState {
     );
   }
 
+  ({ChapterDetail leftChap, int leftLi, ChapterDetail rightChap, int rightLi})?
+  _currentPairedSpread() {
+    if (!_isPageMode || !_lastSpreadActive || _spreads.isEmpty) return null;
+    final spreadIdx = _currentSpreadIndex;
+    if (spreadIdx < 0 || spreadIdx >= _spreads.length) return null;
+    final spread = _spreads[spreadIdx];
+    if (!spread.isPaired) return null;
+    final isRtl = _user.readerScrollDirection == 1;
+    final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
+    final (leftCi, leftLi) = _resolveChainImage(visualGlobals[0]);
+    final (rightCi, rightLi) = _resolveChainImage(visualGlobals[1]);
+    return (
+      leftChap: _chain[leftCi],
+      leftLi: leftLi,
+      rightChap: _chain[rightCi],
+      rightLi: rightLi,
+    );
+  }
+
   /// 当前视图是否包含已收藏的图片（双页配对时任一单页或跨页拼图已收即高亮）。
   bool get _isCurrentPageImageFavorited {
     final detail = _detail;
     if (detail == null || detail.contents.isEmpty) return false;
     if (_isPageMode && _activeChapterEndUuid != null) return false;
-    if (_isPageMode && _lastSpreadActive && _spreads.isNotEmpty) {
-      final spreadIdx = _currentSpreadIndex;
-      if (spreadIdx >= 0 && spreadIdx < _spreads.length) {
-        final spread = _spreads[spreadIdx];
-        if (spread.isPaired) {
-          final isRtl = _user.readerScrollDirection == 1;
-          final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
-          final (leftCi, leftLi) = _resolveChainImage(visualGlobals[0]);
-          final (rightCi, rightLi) = _resolveChainImage(visualGlobals[1]);
-          final leftChap = _chain[leftCi];
-          final rightChap = _chain[rightCi];
-          if (_favoriteImages.isComicPageCollected(leftChap.uuid, leftLi + 1) ||
-              _favoriteImages.isComicPageCollected(
-                rightChap.uuid,
-                rightLi + 1,
-              )) {
-            return true;
-          }
-          if (leftChap.uuid == rightChap.uuid &&
-              _favoriteImages.findComicSpread(
-                    leftChap.uuid,
-                    leftLi + 1,
-                    rightLi + 1,
-                  ) !=
-                  null) {
-            return true;
-          }
-          return false;
-        }
+    final pair = _currentPairedSpread();
+    if (pair != null) {
+      if (_favoriteImages.isComicPageCollected(
+            pair.leftChap.uuid,
+            pair.leftLi + 1,
+          ) ||
+          _favoriteImages.isComicPageCollected(
+            pair.rightChap.uuid,
+            pair.rightLi + 1,
+          )) {
+        return true;
       }
+      return pair.leftChap.uuid == pair.rightChap.uuid &&
+          _favoriteImages.findComicSpread(
+                pair.leftChap.uuid,
+                pair.leftLi + 1,
+                pair.rightLi + 1,
+              ) !=
+              null;
     }
     return _favoriteImages.isComicPageCollected(_currentUuid, _currentPage);
   }
@@ -663,112 +684,102 @@ extension _ReaderImagePipeline on _ReaderPageState {
     if (_detail == null || _activeChapterEndUuid != null || _favoritingImage) {
       return;
     }
-    if (_isPageMode && _lastSpreadActive && _spreads.isNotEmpty) {
-      final spreadIdx = _currentSpreadIndex;
-      if (spreadIdx >= 0 && spreadIdx < _spreads.length) {
-        final spread = _spreads[spreadIdx];
-        if (spread.isPaired) {
-          final isRtl = _user.readerScrollDirection == 1;
-          final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
-          final (leftCi, leftLi) = _resolveChainImage(visualGlobals[0]);
-          final (rightCi, rightLi) = _resolveChainImage(visualGlobals[1]);
-          final leftChap = _chain[leftCi];
-          final rightChap = _chain[rightCi];
-          await _favoriteImages.ensureLoaded();
-          if (!mounted) return;
-          final spreadCollected =
-              _favoriteImages.findComicSpread(
-                leftChap.uuid,
-                leftLi + 1,
-                rightLi + 1,
-              ) !=
-              null;
-          final leftCollected = _favoriteImages.isComicPageCollected(
-            leftChap.uuid,
-            leftLi + 1,
-          );
-          final rightCollected = _favoriteImages.isComicPageCollected(
-            rightChap.uuid,
-            rightLi + 1,
-          );
-          final l10n = AppLocalizations.of(context)!;
-          final picked = await showModalBottomSheet<int>(
-            context: context,
-            backgroundColor: Colors.transparent,
-            builder: (sheetContext) => AppSheet(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    l10n.readerFavoritePickSpreadTitle,
-                    style: Theme.of(sheetContext).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  ListTile(
-                    key: const ValueKey('reader-favorite-pick-stitch'),
-                    leading: Icon(
-                      spreadCollected
-                          ? Icons.favorite
-                          : Icons.panorama_horizontal_outlined,
-                      color: spreadCollected ? const Color(0xFFFF6B8B) : null,
-                    ),
-                    title: Text(l10n.readerFavoriteSpreadStitch),
-                    subtitle: Text(
-                      spreadCollected
-                          ? l10n.readerFavoriteSpreadStitchedAlready
-                          : l10n.readerFavoriteSpreadStitchSubtitle,
-                    ),
-                    onTap: () => Navigator.of(sheetContext).pop(2),
-                  ),
-                  ListTile(
-                    key: const ValueKey('reader-favorite-pick-left'),
-                    leading: Icon(
-                      leftCollected ? Icons.favorite : Icons.west,
-                      color: leftCollected ? const Color(0xFFFF6B8B) : null,
-                    ),
-                    title: Text(l10n.readerFavoriteSpreadLeftPage(leftLi + 1)),
-                    subtitle: leftCollected
-                        ? Text(l10n.readerFavoriteSpreadPageCollected)
-                        : null,
-                    onTap: () => Navigator.of(sheetContext).pop(0),
-                  ),
-                  ListTile(
-                    key: const ValueKey('reader-favorite-pick-right'),
-                    leading: Icon(
-                      rightCollected ? Icons.favorite : Icons.east,
-                      color: rightCollected ? const Color(0xFFFF6B8B) : null,
-                    ),
-                    title: Text(
-                      l10n.readerFavoriteSpreadRightPage(rightLi + 1),
-                    ),
-                    subtitle: rightCollected
-                        ? Text(l10n.readerFavoriteSpreadPageCollected)
-                        : null,
-                    onTap: () => Navigator.of(sheetContext).pop(1),
-                  ),
-                ],
+    final pair = _currentPairedSpread();
+    if (pair != null) {
+      await _favoriteImages.ensureLoaded();
+      if (!mounted) return;
+      final spreadCollected =
+          _favoriteImages.findComicSpread(
+            pair.leftChap.uuid,
+            pair.leftLi + 1,
+            pair.rightLi + 1,
+          ) !=
+          null;
+      final leftCollected = _favoriteImages.isComicPageCollected(
+        pair.leftChap.uuid,
+        pair.leftLi + 1,
+      );
+      final rightCollected = _favoriteImages.isComicPageCollected(
+        pair.rightChap.uuid,
+        pair.rightLi + 1,
+      );
+      final l10n = AppLocalizations.of(context)!;
+      final picked = await showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) => AppSheet(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                l10n.readerFavoritePickSpreadTitle,
+                style: Theme.of(
+                  sheetContext,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
-            ),
-          );
-          if (!mounted || picked == null) return;
-          if (picked == 2) {
-            await _toggleFavoriteStitchedSpread(
-              leftChapter: leftChap,
-              leftLocalIndex: leftLi,
-              rightChapter: rightChap,
-              rightLocalIndex: rightLi,
-            );
-          } else if (picked == 0) {
-            await _toggleFavoriteSinglePage(leftChap, leftLi);
-          } else {
-            await _toggleFavoriteSinglePage(rightChap, rightLi);
-          }
-          return;
-        }
+              const SizedBox(height: AppSpacing.md),
+              ListTile(
+                key: const ValueKey('reader-favorite-pick-stitch'),
+                leading: Icon(
+                  spreadCollected
+                      ? Icons.favorite
+                      : Icons.panorama_horizontal_outlined,
+                  color: spreadCollected ? const Color(0xFFFF6B8B) : null,
+                ),
+                title: Text(l10n.readerFavoriteSpreadStitch),
+                subtitle: Text(
+                  spreadCollected
+                      ? l10n.readerFavoriteSpreadStitchedAlready
+                      : l10n.readerFavoriteSpreadStitchSubtitle,
+                ),
+                onTap: () => Navigator.of(sheetContext).pop(2),
+              ),
+              ListTile(
+                key: const ValueKey('reader-favorite-pick-left'),
+                leading: Icon(
+                  leftCollected ? Icons.favorite : Icons.west,
+                  color: leftCollected ? const Color(0xFFFF6B8B) : null,
+                ),
+                title: Text(l10n.readerFavoriteSpreadLeftPage(pair.leftLi + 1)),
+                subtitle: leftCollected
+                    ? Text(l10n.readerFavoriteSpreadPageCollected)
+                    : null,
+                onTap: () => Navigator.of(sheetContext).pop(0),
+              ),
+              ListTile(
+                key: const ValueKey('reader-favorite-pick-right'),
+                leading: Icon(
+                  rightCollected ? Icons.favorite : Icons.east,
+                  color: rightCollected ? const Color(0xFFFF6B8B) : null,
+                ),
+                title: Text(
+                  l10n.readerFavoriteSpreadRightPage(pair.rightLi + 1),
+                ),
+                subtitle: rightCollected
+                    ? Text(l10n.readerFavoriteSpreadPageCollected)
+                    : null,
+                onTap: () => Navigator.of(sheetContext).pop(1),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || picked == null) return;
+      if (picked == 2) {
+        await _toggleFavoriteStitchedSpread(
+          leftChapter: pair.leftChap,
+          leftLocalIndex: pair.leftLi,
+          rightChapter: pair.rightChap,
+          rightLocalIndex: pair.rightLi,
+        );
+      } else if (picked == 0) {
+        await _toggleFavoriteSinglePage(pair.leftChap, pair.leftLi);
+      } else {
+        await _toggleFavoriteSinglePage(pair.rightChap, pair.rightLi);
       }
+      return;
     }
     final localIndex = (_currentPage - 1).clamp(
       0,
@@ -779,56 +790,48 @@ extension _ReaderImagePipeline on _ReaderPageState {
 
   Future<void> _openCurrentImageViewer() async {
     if (_detail == null || _activeChapterEndUuid != null) return;
-    if (_isPageMode && _lastSpreadActive && _spreads.isNotEmpty) {
-      final spreadIdx = _currentSpreadIndex;
-      if (spreadIdx >= 0 && spreadIdx < _spreads.length) {
-        final spread = _spreads[spreadIdx];
-        if (spread.isPaired) {
-          final isRtl = _user.readerScrollDirection == 1;
-          final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
-          final (leftCi, leftLi) = _resolveChainImage(visualGlobals[0]);
-          final (rightCi, rightLi) = _resolveChainImage(visualGlobals[1]);
-          final l10n = AppLocalizations.of(context)!;
-          final picked = await showModalBottomSheet<int>(
-            context: context,
-            backgroundColor: Colors.transparent,
-            builder: (sheetContext) => AppSheet(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    l10n.readerPickSpreadPageForViewer,
-                    style: Theme.of(sheetContext).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  ListTile(
-                    key: const ValueKey('reader-viewer-pick-left'),
-                    leading: const Icon(Icons.west),
-                    title: Text(l10n.readerSpreadLeftPage(leftLi + 1)),
-                    onTap: () => Navigator.of(sheetContext).pop(0),
-                  ),
-                  ListTile(
-                    key: const ValueKey('reader-viewer-pick-right'),
-                    leading: const Icon(Icons.east),
-                    title: Text(l10n.readerSpreadRightPage(rightLi + 1)),
-                    onTap: () => Navigator.of(sheetContext).pop(1),
-                  ),
-                ],
+    final pair = _currentPairedSpread();
+    if (pair != null) {
+      final l10n = AppLocalizations.of(context)!;
+      final picked = await showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) => AppSheet(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                l10n.readerPickSpreadPageForViewer,
+                style: Theme.of(
+                  sheetContext,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
-            ),
-          );
-          if (!mounted || picked == null) return;
-          if (picked == 0) {
-            await _openImageViewer(_chain[leftCi], leftLi);
-          } else {
-            await _openImageViewer(_chain[rightCi], rightLi);
-          }
-          return;
-        }
+              const SizedBox(height: AppSpacing.md),
+              ListTile(
+                key: const ValueKey('reader-viewer-pick-left'),
+                leading: const Icon(Icons.west),
+                title: Text(l10n.readerSpreadLeftPage(pair.leftLi + 1)),
+                onTap: () => Navigator.of(sheetContext).pop(0),
+              ),
+              ListTile(
+                key: const ValueKey('reader-viewer-pick-right'),
+                leading: const Icon(Icons.east),
+                title: Text(l10n.readerSpreadRightPage(pair.rightLi + 1)),
+                onTap: () => Navigator.of(sheetContext).pop(1),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || picked == null) return;
+      if (picked == 0) {
+        await _openImageViewer(pair.leftChap, pair.leftLi);
+      } else {
+        await _openImageViewer(pair.rightChap, pair.rightLi);
       }
+      return;
     }
     final localIndex = (_currentPage - 1).clamp(
       0,

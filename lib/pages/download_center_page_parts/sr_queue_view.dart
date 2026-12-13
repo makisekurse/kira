@@ -213,205 +213,208 @@ class _SrQueueViewState extends State<_SrQueueView> {
       (t) => t.isRunnable || t.status == SrChapterTaskStatus.waitingDownload,
     );
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
-      children: [
-        // 实时吞吐与三阶段耗时诊断条
-        ListenableBuilder(
-          listenable: SrDiagnostics.instance,
-          builder: (context, _) {
-            final diag = SrDiagnostics.instance;
-            final hasCrumb = diag.previousInterruptedBreadcrumb != null;
-            final summary = diag.avgTotalMs > 0
-                ? '${diag.pagesPerSecond.toStringAsFixed(2)} 页/秒 · '
-                      '解${diag.avgDecodeMs}/GPU${diag.avgGpuMs}/编${diag.avgEncodeMs}ms'
-                      '${diag.lastTileSize > 0 ? ' · T${diag.lastTileSize}' : ''}'
-                : (hasCrumb ? '检测到上次原生推理中断，点击查看详情' : '超分三阶段流水线就绪，点击查看耗时诊断');
-            return Card(
-              margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: InkWell(
-                key: const ValueKey('sr-queue-diagnostics-card'),
-                borderRadius: AppRadius.lgR,
-                onTap: () => showSrDiagnosticsSheet(context),
-                child: Padding(
+    final headerItems = <Widget>[
+      // 实时吞吐与三阶段耗时诊断条
+      ListenableBuilder(
+        listenable: SrDiagnostics.instance,
+        builder: (context, _) {
+          final diag = SrDiagnostics.instance;
+          final hasCrumb = diag.previousInterruptedBreadcrumb != null;
+          final summary = diag.avgTotalMs > 0
+              ? '${diag.pagesPerSecond.toStringAsFixed(2)} 页/秒 · '
+                    '解${diag.avgDecodeMs}/GPU${diag.avgGpuMs}/编${diag.avgEncodeMs}ms'
+                    '${diag.lastTileSize > 0 ? ' · T${diag.lastTileSize}' : ''}'
+              : (hasCrumb ? '检测到上次原生推理中断，点击查看详情' : '超分三阶段流水线就绪，点击查看耗时诊断');
+          return Card(
+            margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: InkWell(
+              key: const ValueKey('sr-queue-diagnostics-card'),
+              borderRadius: AppRadius.lgR,
+              onTap: () => showSrDiagnosticsSheet(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      hasCrumb
+                          ? Icons.warning_amber_rounded
+                          : Icons.speed_rounded,
+                      size: AppIconSize.md,
+                      color: hasCrumb
+                          ? AppStatusColors.warning(cs)
+                          : cs.primary,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.meta(tt)?.copyWith(
+                          color: hasCrumb
+                              ? AppStatusColors.warning(cs)
+                              : cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Text(
+                      '诊断',
+                      style: tt.labelMedium?.copyWith(color: cs.primary),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: AppIconSize.md,
+                      color: cs.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      // 护机与电量约束卡（仅约束 P2 后台批处理，不影响前台阅读）
+      Card(
+        margin: const EdgeInsets.only(bottom: AppSpacing.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (guardReason != SrGuardPauseReason.none) ...[
+                Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm,
+                    horizontal: AppSpacing.sm,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.tertiaryContainer,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        hasCrumb
-                            ? Icons.warning_amber_rounded
-                            : Icons.speed_rounded,
-                        size: AppIconSize.md,
-                        color: hasCrumb
-                            ? AppStatusColors.warning(cs)
-                            : cs.primary,
+                        guardReason == SrGuardPauseReason.lowBattery
+                            ? Icons.battery_alert_rounded
+                            : Icons.power_off_rounded,
+                        size: 16,
+                        color: cs.onTertiaryContainer,
                       ),
-                      const SizedBox(width: AppSpacing.sm),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.meta(tt)?.copyWith(
-                            color: hasCrumb
-                                ? AppStatusColors.warning(cs)
-                                : cs.onSurfaceVariant,
+                          guardReason == SrGuardPauseReason.lowBattery
+                              ? '电量低于 20%，后台批量超分已自动暂停（充电后自动恢复）'
+                              : '已开启「仅充电时运行」，接通电源后自动恢复后台超分',
+                          style: tt.bodySmall?.copyWith(
+                            color: cs.onTertiaryContainer,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        '诊断',
-                        style: tt.labelMedium?.copyWith(color: cs.primary),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: AppIconSize.md,
-                        color: cs.primary,
                       ),
                     ],
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-        // 护机与电量约束卡（仅约束 P2 后台批处理，不影响前台阅读）
-        Card(
-          margin: const EdgeInsets.only(bottom: AppSpacing.md),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (guardReason != SrGuardPauseReason.none) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.tertiaryContainer,
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          guardReason == SrGuardPauseReason.lowBattery
-                              ? Icons.battery_alert_rounded
-                              : Icons.power_off_rounded,
-                          size: 16,
-                          color: cs.onTertiaryContainer,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            guardReason == SrGuardPauseReason.lowBattery
-                                ? '电量低于 20%，后台批量超分已自动暂停（充电后自动恢复）'
-                                : '已开启「仅充电时运行」，接通电源后自动恢复后台超分',
-                            style: tt.bodySmall?.copyWith(
-                              color: cs.onTertiaryContainer,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                ],
-                SwitchListTile(
-                  key: const ValueKey('sr-queue-charging-only-switch'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('仅充电时运行后台超分'),
-                  subtitle: const Text('仅限制后台多话队列，不影响阅读器内实时超分'),
-                  value: reader.srBgChargingOnly,
-                  onChanged: (v) => reader.setSrBgChargingOnly(v),
-                ),
-                SwitchListTile(
-                  key: const ValueKey('sr-queue-low-battery-switch'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('电量低于 20% 自动暂停后台超分'),
-                  value: reader.srBgPauseLowBattery,
-                  onChanged: (v) => reader.setSrBgPauseLowBattery(v),
-                ),
-                SwitchListTile(
-                  key: const ValueKey('sr-queue-keep-screen-on-switch'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('停留此页时保持屏幕常亮'),
-                  subtitle: const Text('离开队列页后自动恢复熄屏'),
-                  value: _keepScreenOn,
-                  onChanged: _toggleKeepScreenOn,
-                ),
+                const SizedBox(height: AppSpacing.xs),
               ],
-            ),
-          ),
-        ),
-        if (tasks.isNotEmpty) ...[
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            children: [
-              if (srQueue.isGlobalPaused)
-                FilledButton.tonalIcon(
-                  key: const ValueKey('sr-queue-resume-all-btn'),
-                  onPressed: srQueue.resumeAll,
-                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                  label: const Text('恢复全部'),
-                )
-              else if (hasActiveOrQueued)
-                FilledButton.tonalIcon(
-                  key: const ValueKey('sr-queue-pause-all-btn'),
-                  onPressed: srQueue.pauseAll,
-                  icon: const Icon(Icons.pause_rounded, size: 18),
-                  label: const Text('全部暂停'),
-                ),
-              if (hasCompleted)
-                OutlinedButton.icon(
-                  key: const ValueKey('sr-queue-clear-completed-btn'),
-                  onPressed: srQueue.clearCompleted,
-                  icon: const Icon(Icons.cleaning_services_outlined, size: 16),
-                  label: const Text('清理已完成'),
-                ),
+              SwitchListTile(
+                key: const ValueKey('sr-queue-charging-only-switch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('仅充电时运行后台超分'),
+                subtitle: const Text('仅限制后台多话队列，不影响阅读器内实时超分'),
+                value: reader.srBgChargingOnly,
+                onChanged: (v) => reader.setSrBgChargingOnly(v),
+              ),
+              SwitchListTile(
+                key: const ValueKey('sr-queue-low-battery-switch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('电量低于 20% 自动暂停后台超分'),
+                value: reader.srBgPauseLowBattery,
+                onChanged: (v) => reader.setSrBgPauseLowBattery(v),
+              ),
+              SwitchListTile(
+                key: const ValueKey('sr-queue-keep-screen-on-switch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('停留此页时保持屏幕常亮'),
+                subtitle: const Text('离开队列页后自动恢复熄屏'),
+                value: _keepScreenOn,
+                onChanged: _toggleKeepScreenOn,
+              ),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
-        ],
-        if (tasks.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 48),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.auto_awesome_outlined,
-                  size: 48,
-                  color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  '暂无后台超分任务',
-                  style: tt.titleMedium?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  '可在漫画详情页多选「下载并超分」、本地漫画页「批量离线超分」或阅读器画质面板加入',
-                  textAlign: TextAlign.center,
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
-            ),
-          )
-        else
-          for (final task in tasks) _buildTaskCard(context, task),
+        ),
+      ),
+      if (tasks.isNotEmpty) ...[
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            if (srQueue.isGlobalPaused)
+              FilledButton.tonalIcon(
+                key: const ValueKey('sr-queue-resume-all-btn'),
+                onPressed: srQueue.resumeAll,
+                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                label: const Text('恢复全部'),
+              )
+            else if (hasActiveOrQueued)
+              FilledButton.tonalIcon(
+                key: const ValueKey('sr-queue-pause-all-btn'),
+                onPressed: srQueue.pauseAll,
+                icon: const Icon(Icons.pause_rounded, size: 18),
+                label: const Text('全部暂停'),
+              ),
+            if (hasCompleted)
+              OutlinedButton.icon(
+                key: const ValueKey('sr-queue-clear-completed-btn'),
+                onPressed: srQueue.clearCompleted,
+                icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                label: const Text('清理已完成'),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
       ],
+      if (tasks.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 48),
+          child: Column(
+            children: [
+              Icon(
+                Icons.auto_awesome_outlined,
+                size: 48,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                '暂无后台超分任务',
+                style: tt.titleMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '可在漫画详情页多选「下载并超分」、本地漫画页「批量离线超分」或阅读器画质面板加入',
+                textAlign: TextAlign.center,
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+    ];
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 88),
+      itemCount: headerItems.length + tasks.length,
+      itemBuilder: (context, index) => index < headerItems.length
+          ? headerItems[index]
+          : _buildTaskCard(context, tasks[index - headerItems.length]),
     );
   }
 

@@ -10,8 +10,8 @@ String backupCategoryLabel(BackupCategory category, AppLocalizations l10n) =>
     switch (category) {
       BackupCategory.settings => l10n.backupCategorySettings,
       BackupCategory.readingHistory => l10n.backupCategoryHistory,
-      BackupCategory.readingStatistics => l10n.backupCategoryStatistics,
-      BackupCategory.bookmarks => l10n.backupCategoryBookmarks,
+      BackupCategory.readingStatistics => l10n.statsTitle,
+      BackupCategory.bookmarks => l10n.bookmarksTitle,
       BackupCategory.account => l10n.backupCategoryAccount,
     };
 

@@ -72,12 +72,47 @@ abstract final class ComicContentFilter {
     'ntr': ['ntr', '绿帽', '牛头人'],
   };
 
+  static final Map<String, List<String>> _normalizedTagSearchSynonyms = {
+    for (final entry in _tagSearchSynonyms.entries)
+      entry.key: [
+        for (final alias in entry.value) ZhSearchNormalizer.normalize(alias),
+      ],
+  };
+
   /// 判断单个题材 `pathWord` 当前是否已加入屏蔽列表（忽略总开关，供管理/芯片状态用）。
   static bool isThemeInBlocklist(String pathWord, {GeneralSettings? settings}) {
     final normalized = GeneralSettings.normalizeThemePathWord(pathWord);
     if (normalized.isEmpty) return false;
     final store = settings ?? GeneralSettings();
     return store.comicBlockedThemeSet.contains(normalized);
+  }
+
+  static List<({String kw, bool isAscii, String display})> _compileKeywords(
+    GeneralSettings store,
+  ) {
+    final normalizedKeywords = store.comicBlockedNormalizedKeywords;
+    if (normalizedKeywords.isEmpty) return const [];
+    final rawKeywords = store.comicBlockedKeywords;
+    return [
+      for (var i = 0; i < normalizedKeywords.length; i++)
+        if (normalizedKeywords[i].isNotEmpty)
+          (
+            kw: normalizedKeywords[i],
+            isAscii: _pureAsciiWord.hasMatch(normalizedKeywords[i]),
+            display: i < rawKeywords.length
+                ? rawKeywords[i]
+                : normalizedKeywords[i],
+          ),
+    ];
+  }
+
+  static Set<String> _normalizeExempt(Set<String> exemptThemePathWords) {
+    if (exemptThemePathWords.isEmpty) return const <String>{};
+    return {
+      for (final raw in exemptThemePathWords)
+        if (GeneralSettings.normalizeThemePathWord(raw).isNotEmpty)
+          GeneralSettings.normalizeThemePathWord(raw),
+    };
   }
 
   /// 判断单部漫画是否命中当前启用中的屏蔽规则；未命中返回 `null`。
@@ -92,16 +127,22 @@ abstract final class ComicContentFilter {
   }) {
     final store = settings ?? GeneralSettings();
     if (!store.isComicFilterActive) return null;
+    return _matchComicPrepared(
+      comic,
+      blockedThemes: store.comicBlockedThemeSet,
+      compiledKeywords: _compileKeywords(store),
+      index: themeIndex ?? ComicThemeIndex.instance,
+      normalizedExempt: _normalizeExempt(exemptThemePathWords),
+    );
+  }
 
-    final index = themeIndex ?? ComicThemeIndex.instance;
-    final blockedThemes = store.comicBlockedThemeSet;
-    final normalizedExempt = exemptThemePathWords.isEmpty
-        ? const <String>{}
-        : exemptThemePathWords
-              .map(GeneralSettings.normalizeThemePathWord)
-              .where((s) => s.isNotEmpty)
-              .toSet();
-
+  static ComicFilterMatch? _matchComicPrepared(
+    comic_model.Comic comic, {
+    required Set<String> blockedThemes,
+    required List<({String kw, bool isAscii, String display})> compiledKeywords,
+    required ComicThemeIndex index,
+    required Set<String> normalizedExempt,
+  }) {
     // 1. 收集漫画题材 pathWord（接口自带 + 单本标签缓存 + 已屏蔽题材反向索引合并）。
     final comicThemePathWords = <String>[];
     final seenPathWords = <String>{};
@@ -131,40 +172,47 @@ abstract final class ComicContentFilter {
 
     // 2. 官方题材标签匹配（O(1) 哈希查找）。
     if (blockedThemes.isNotEmpty && comicThemePathWords.isNotEmpty) {
-      final matched = <String>[];
+      List<String>? matched;
       for (final pw in comicThemePathWords) {
         if (blockedThemes.contains(pw) && !normalizedExempt.contains(pw)) {
-          matched.add(pw);
+          (matched ??= <String>[]).add(pw);
         }
       }
-      if (matched.isNotEmpty) {
+      if (matched != null) {
         return ComicFilterMatch(matchedThemePathWords: matched);
       }
     }
 
     // 3. 自定义关键词匹配（标题 + 题材名）。
-    final rawKeywords = store.comicBlockedKeywords;
-    final normalizedKeywords = store.comicBlockedNormalizedKeywords;
-    if (normalizedKeywords.isEmpty) return null;
+    if (compiledKeywords.isEmpty) return null;
 
-    final haystackParts = <String>[
-      if (comic.name.isNotEmpty) comic.name,
-      for (final t in comic.themes)
-        if (t.name.isNotEmpty) t.name,
-      for (final pw in comicThemePathWords) ?index.displayNameForTheme(pw),
-    ];
-    if (haystackParts.isEmpty) return null;
+    final haystackBuf = StringBuffer();
+    if (comic.name.isNotEmpty) haystackBuf.write(comic.name);
+    for (final t in comic.themes) {
+      if (t.name.isNotEmpty) {
+        if (haystackBuf.isNotEmpty) haystackBuf.write(' ');
+        haystackBuf.write(t.name);
+      }
+    }
+    for (final pw in comicThemePathWords) {
+      final name = index.displayNameForTheme(pw);
+      if (name != null && name.isNotEmpty) {
+        if (haystackBuf.isNotEmpty) haystackBuf.write(' ');
+        haystackBuf.write(name);
+      }
+    }
+    if (haystackBuf.isEmpty) return null;
     final normalizedHaystack = ZhSearchNormalizer.normalize(
-      haystackParts.join(' '),
+      haystackBuf.toString(),
     );
     if (normalizedHaystack.isEmpty) return null;
 
-    for (var i = 0; i < normalizedKeywords.length; i++) {
-      final kw = normalizedKeywords[i];
-      if (kw.isEmpty) continue;
-      if (_matchesKeyword(normalizedHaystack, kw)) {
-        final display = i < rawKeywords.length ? rawKeywords[i] : kw;
-        return ComicFilterMatch(matchedKeyword: display);
+    for (final entry in compiledKeywords) {
+      final hit = entry.isAscii
+          ? _containsAsciiBounded(normalizedHaystack, entry.kw)
+          : normalizedHaystack.contains(entry.kw);
+      if (hit) {
+        return ComicFilterMatch(matchedKeyword: entry.display);
       }
     }
     return null;
@@ -181,14 +229,19 @@ abstract final class ComicContentFilter {
     if (!store.isComicFilterActive || comics.isEmpty) {
       return (visible: comics, hiddenCount: 0);
     }
+    final index = themeIndex ?? ComicThemeIndex.instance;
+    final blockedThemes = store.comicBlockedThemeSet;
+    final compiledKeywords = _compileKeywords(store);
+    final normalizedExempt = _normalizeExempt(exemptThemePathWords);
     final visible = <comic_model.Comic>[];
     var hiddenCount = 0;
     for (final comic in comics) {
-      if (matchComic(
+      if (_matchComicPrepared(
             comic,
-            settings: store,
-            themeIndex: themeIndex,
-            exemptThemePathWords: exemptThemePathWords,
+            blockedThemes: blockedThemes,
+            compiledKeywords: compiledKeywords,
+            index: index,
+            normalizedExempt: normalizedExempt,
           ) !=
           null) {
         hiddenCount++;
@@ -213,12 +266,22 @@ abstract final class ComicContentFilter {
     if (!store.isComicFilterActive || banners.isEmpty) {
       return (visible: banners, hiddenCount: 0);
     }
+    final index = themeIndex ?? ComicThemeIndex.instance;
+    final blockedThemes = store.comicBlockedThemeSet;
+    final compiledKeywords = _compileKeywords(store);
     final visible = <comic_model.MangaBanner>[];
     var hiddenCount = 0;
     for (final banner in banners) {
       final comic = banner.comic;
       if (comic != null &&
-          matchComic(comic, settings: store, themeIndex: themeIndex) != null) {
+          _matchComicPrepared(
+                comic,
+                blockedThemes: blockedThemes,
+                compiledKeywords: compiledKeywords,
+                index: index,
+                normalizedExempt: const {},
+              ) !=
+              null) {
         hiddenCount++;
       } else {
         visible.add(banner);
@@ -242,23 +305,15 @@ abstract final class ComicContentFilter {
       return true;
     }
 
-    final synonyms = _tagSearchSynonyms[normalizedQuery];
+    final synonyms = _normalizedTagSearchSynonyms[normalizedQuery];
     if (synonyms == null) return false;
-    for (final alias in synonyms) {
-      final normAlias = ZhSearchNormalizer.normalize(alias);
+    for (final normAlias in synonyms) {
       if (normalizedName.contains(normAlias) ||
           normalizedPw.contains(normAlias)) {
         return true;
       }
     }
     return false;
-  }
-
-  static bool _matchesKeyword(String normalizedHaystack, String normalizedKw) {
-    if (_pureAsciiWord.hasMatch(normalizedKw)) {
-      return _containsAsciiBounded(normalizedHaystack, normalizedKw);
-    }
-    return normalizedHaystack.contains(normalizedKw);
   }
 
   /// 在不使用动态正则分配的前提下，对纯 ASCII 关键词做字母数字边界匹配：

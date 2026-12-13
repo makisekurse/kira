@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/novel_reading_progress.dart';
 import 'app_logger.dart';
+import 'serial_async_queue.dart';
 
 /// 按书保存轻小说阅读位置，每次读取当前 prefs，不保留一次性加载的副本。
 class NovelReadingStore {
@@ -24,7 +25,7 @@ class NovelReadingStore {
 
   // 默认 prefs 在实例间共享，因此队列也在实例间共享。读取和删除同样排队，
   // 避免慢写完成前读出旧位置，或删除后又被此前的异步写入恢复。
-  static Future<void>? _queue;
+  static final SerialAsyncQueue _queue = SerialAsyncQueue();
   final Future<SharedPreferences> _prefs;
 
   Future<NovelReadingProgress?> readProgress(String pathWord) =>
@@ -111,34 +112,19 @@ class NovelReadingStore {
     notifyChanged();
   });
 
-  Future<T> _enqueue<T>(FutureOr<T> Function(SharedPreferences prefs) action) {
-    final operation = (_queue ?? Future<void>.value()).then(
-      (_) async => action(await _prefs),
-    );
-    late final Future<void> tail;
-    void releaseIfIdle() {
-      // 只释放自己仍是队尾的空闲队列，不能清掉后来排入的任务。
-      // 不长期持有已完成 Future 及其 Zone，下一批从调用方上下文开始。
-      if (identical(_queue, tail)) _queue = null;
-    }
-
-    // 单次失败返回给调用方，同时恢复队列，不能阻断下一次保存。
-    tail = operation.then<void>(
-      (_) => releaseIfIdle(),
-      onError: (Object error, StackTrace stack) {
-        releaseIfIdle();
-        unawaited(
-          AppLogger.instance.recordWarning(
-            error,
-            stackTrace: stack,
-            source: 'novel_reading_store',
-          ),
-        );
-      },
-    );
-    _queue = tail;
-    return operation;
-  }
+  Future<T> _enqueue<T>(FutureOr<T> Function(SharedPreferences prefs) action) =>
+      _queue.enqueue(
+        () async => action(await _prefs),
+        onError: (error, stack) {
+          unawaited(
+            AppLogger.instance.recordWarning(
+              error,
+              stackTrace: stack,
+              source: 'novel_reading_store',
+            ),
+          );
+        },
+      );
 
   static NovelReadingProgress? _read(SharedPreferences prefs, String key) {
     try {

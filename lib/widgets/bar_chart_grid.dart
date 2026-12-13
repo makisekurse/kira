@@ -280,15 +280,15 @@ class _BarChartGridState extends State<BarChartGrid> {
     // 每天都显示星期（一~日），便于一周内横向定位；今天用主题色高亮。
     switch (d.weekday) {
       case 1:
-        return l10n.statsBarChartWeekdayMon;
+        return l10n.statsHeatmapWeekdayMon;
       case 2:
         return l10n.statsBarChartWeekdayTue;
       case 3:
-        return l10n.statsBarChartWeekdayWed;
+        return l10n.statsHeatmapWeekdayWed;
       case 4:
         return l10n.statsBarChartWeekdayThu;
       case 5:
-        return l10n.statsBarChartWeekdayFri;
+        return l10n.statsHeatmapWeekdayFri;
       case 6:
         return l10n.statsBarChartWeekdaySat;
       case 7:

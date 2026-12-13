@@ -21,6 +21,7 @@ import '../../utils/network_error.dart';
 import '../../utils/reader_image_saver.dart';
 import '../../utils/share_origin.dart';
 import '../../utils/toast.dart';
+import '../../widgets/app_confirm_dialog.dart';
 import '../../widgets/app_hero.dart';
 import 'favorite_album_sheets.dart';
 
@@ -219,24 +220,13 @@ class _FavoriteImageGalleryViewerState
     final img = _currentImage;
     if (img == null) return;
     final l10n = AppLocalizations.of(context)!;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.favoriteImagesDeleteTitle),
-        content: Text(l10n.favoriteImagesDeleteSingleConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
+    final ok = await showConfirmDialog(
+      context,
+      title: l10n.favoriteImagesDeleteTitle,
+      content: l10n.favoriteImagesDeleteSingleConfirm,
+      confirmLabel: l10n.deleteButton,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await widget.store.removeById(img.id);
     if (mounted) showToast(context, l10n.favoriteImagesDeletedToast(1));
   }

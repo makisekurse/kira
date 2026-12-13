@@ -1,9 +1,5 @@
 import '../../models/novel.dart';
 
-extension<T> on Iterable<T> {
-  T? get _lastOrNull => isEmpty ? null : last;
-}
-
 /// Logical position, independent of widgets and pixel heights. Alignment is the
 /// paragraph's leading edge in viewport units; negative values are intentional.
 class NovelReaderAnchor {
@@ -186,12 +182,24 @@ class NovelReaderDocument implements NovelTextDocument {
     }
     // 旧锚点可能落在被隐藏的空行上（如开启开关前的书签）：向前找第一个
     // 可见段，没有则退回该章最后一个可见段；整章占位时退到首行。
-    final index = visible.indexOf(anchor.paragraphIndex);
-    if (index >= 0) return offset + index;
-    final fallback = visible
-        .where((candidate) => candidate < anchor.paragraphIndex)
-        ._lastOrNull;
-    return offset + visible.indexOf(fallback ?? visible.last);
+    // visible 严格升序，二分查找 O(log P) 直接定位精确命中或前驱可见段。
+    final target = anchor.paragraphIndex;
+    var low = 0;
+    var high = visible.length - 1;
+    var lastLessOrEqual = -1;
+    while (low <= high) {
+      final mid = (low + high) >>> 1;
+      final value = visible[mid];
+      if (value == target) return offset + mid;
+      if (value < target) {
+        lastLessOrEqual = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return offset +
+        (lastLessOrEqual >= 0 ? lastLessOrEqual : visible.length - 1);
   }
 
   @override

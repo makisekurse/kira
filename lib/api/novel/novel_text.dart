@@ -189,9 +189,11 @@ class NovelText {
     });
   }
 
+  static final RegExp _lineBreakPattern = RegExp(r'\r\n|\n|\r');
+
   static NovelVolumeContent parse(NovelVolumeDetail detail, String text) {
     // split (unlike LineSplitter) preserves leading/trailing empty lines.
-    final lines = text.split(RegExp(r'\r\n|\n|\r'));
+    final lines = text.split(_lineBreakPattern);
     final entries = <NovelReaderEntry>[];
     for (final (index, entry) in detail.volume.contents.indexed) {
       var paragraphs = const <String>[];

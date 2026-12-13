@@ -66,7 +66,7 @@ class _WebDavRetentionDialogState extends State<WebDavRetentionDialog> {
         ),
         FilledButton(
           onPressed: valid ? () => Navigator.pop(context, limit) : null,
-          child: Text(l10n.backupSaveConfiguration),
+          child: Text(l10n.commentSettingsSaveButton),
         ),
       ],
     );

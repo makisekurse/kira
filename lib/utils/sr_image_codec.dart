@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../pages/reader/reader_ncnn_sr_engine.dart';
 import '../pages/reader/reader_restore_engine.dart';
+import 'serial_async_queue.dart';
 
 enum SrDecodeStatus { ok, skippedHighRes, tooLarge, tooSmall, error }
 
@@ -47,7 +48,9 @@ class SrEncodeResult {
 /// Android 生产环境走独立解码/编码线程池 `MethodChannel('io.github.caolib.kira/sr_image_codec')`，
 /// 直接在磁盘原图、临时 raw RGBA 与落盘 JPEG/WebP 间转换，完全不占用 UI Isolate 内存。
 /// 非 Android 平台与主机侧单测使用纯 Dart 回退实现。
-abstract interface class SrImageCodec {
+abstract class SrImageCodec {
+  const SrImageCodec();
+
   Future<SrDecodeResult> decodeToRawFile({
     required String inputPath,
     required String rawOutPath,
@@ -87,7 +90,7 @@ abstract interface class SrImageCodec {
   );
 }
 
-class PlatformSrImageCodec implements SrImageCodec {
+class PlatformSrImageCodec extends SrImageCodec {
   static const MethodChannel _channel = MethodChannel(
     'io.github.caolib.kira/sr_image_codec',
   );
@@ -114,18 +117,18 @@ class PlatformSrImageCodec implements SrImageCodec {
         maxOutputPixels ??
         (scale > 1 ? kReaderUpscaleMaxOutputPixels : kReaderRestoreMaxPixels);
 
-    if (!Platform.isAndroid) {
-      return _fallback.decodeToRawFile(
-        inputPath: inputPath,
-        rawOutPath: rawOutPath,
-        scale: scale,
-        onlyLowRes: onlyLowRes,
-        lowResThreshold: lowResThreshold,
-        maxInputPixels: resolvedMaxIn,
-        maxOutputPixels: resolvedMaxOut,
-        maxDimension: maxDimension,
-      );
-    }
+    Future<SrDecodeResult> fallback() => _fallback.decodeToRawFile(
+      inputPath: inputPath,
+      rawOutPath: rawOutPath,
+      scale: scale,
+      onlyLowRes: onlyLowRes,
+      lowResThreshold: lowResThreshold,
+      maxInputPixels: resolvedMaxIn,
+      maxOutputPixels: resolvedMaxOut,
+      maxDimension: maxDimension,
+    );
+
+    if (!Platform.isAndroid) return fallback();
 
     try {
       final raw = await _channel.invokeMapMethod<String, dynamic>(
@@ -161,16 +164,7 @@ class PlatformSrImageCodec implements SrImageCodec {
         error: raw['error'] as String?,
       );
     } on MissingPluginException {
-      return _fallback.decodeToRawFile(
-        inputPath: inputPath,
-        rawOutPath: rawOutPath,
-        scale: scale,
-        onlyLowRes: onlyLowRes,
-        lowResThreshold: lowResThreshold,
-        maxInputPixels: resolvedMaxIn,
-        maxOutputPixels: resolvedMaxOut,
-        maxDimension: maxDimension,
-      );
+      return fallback();
     } catch (e) {
       return SrDecodeResult(status: SrDecodeStatus.error, error: '$e');
     }
@@ -186,17 +180,17 @@ class PlatformSrImageCodec implements SrImageCodec {
     int quality = 92,
     bool deleteRawAfter = true,
   }) async {
-    if (!Platform.isAndroid) {
-      return _fallback.encodeRawFile(
-        rawInPath: rawInPath,
-        outputPath: outputPath,
-        width: width,
-        height: height,
-        format: format,
-        quality: quality,
-        deleteRawAfter: deleteRawAfter,
-      );
-    }
+    Future<SrEncodeResult> fallback() => _fallback.encodeRawFile(
+      rawInPath: rawInPath,
+      outputPath: outputPath,
+      width: width,
+      height: height,
+      format: format,
+      quality: quality,
+      deleteRawAfter: deleteRawAfter,
+    );
+
+    if (!Platform.isAndroid) return fallback();
 
     try {
       final raw = await _channel
@@ -212,50 +206,23 @@ class PlatformSrImageCodec implements SrImageCodec {
       if (raw == null) {
         return const SrEncodeResult(ok: false, error: '原生编码返回空结果');
       }
-      final ok = raw['status'] == 'ok';
       return SrEncodeResult(
-        ok: ok,
+        ok: raw['status'] == 'ok',
         bytes: (raw['bytes'] as num?)?.toInt() ?? 0,
         format: (raw['format'] as String?) ?? format,
         outputPath: (raw['outputPath'] as String?) ?? outputPath,
         error: raw['error'] as String?,
       );
     } on MissingPluginException {
-      return _fallback.encodeRawFile(
-        rawInPath: rawInPath,
-        outputPath: outputPath,
-        width: width,
-        height: height,
-        format: format,
-        quality: quality,
-        deleteRawAfter: deleteRawAfter,
-      );
+      return fallback();
     } catch (e) {
       return SrEncodeResult(ok: false, error: '$e');
     }
   }
-
-  @override
-  Future<SrEncodeResult> encodeRawFileToWebp({
-    required String rawInPath,
-    required String outputPath,
-    required int width,
-    required int height,
-    int quality = 90,
-    bool deleteRawAfter = true,
-  }) => encodeRawFile(
-    rawInPath: rawInPath,
-    outputPath: outputPath,
-    width: width,
-    height: height,
-    format: 'webp',
-    quality: quality,
-    deleteRawAfter: deleteRawAfter,
-  );
 }
 
 /// 非 Android 平台与测试环境回退编解码器。
-class DartSrImageCodec implements SrImageCodec {
+class DartSrImageCodec extends SrImageCodec {
   const DartSrImageCodec();
 
   @override
@@ -306,7 +273,6 @@ class DartSrImageCodec implements SrImageCodec {
           height: h,
         );
       }
-
       if (onlyLowRes && scale > 1 && math.min(w, h) >= lowResThreshold) {
         return SrDecodeResult(
           status: SrDecodeStatus.skippedHighRes,
@@ -338,15 +304,10 @@ class DartSrImageCodec implements SrImageCodec {
           error: 'Failed to read RGBA pixels',
         );
       }
-      final outFile = File(rawOutPath);
-      await outFile.parent.create(recursive: true);
-      final tmp = File(
-        '$rawOutPath.${DateTime.now().microsecondsSinceEpoch}.tmp',
-      );
-      await tmp.writeAsBytes(
+      await atomicWriteBytes(
+        File(rawOutPath),
         rgba.buffer.asUint8List(rgba.offsetInBytes, rgba.lengthInBytes),
       );
-      await _replaceAtomically(tmp, outFile);
       return SrDecodeResult(status: SrDecodeStatus.ok, width: w, height: h);
     } catch (e) {
       return SrDecodeResult(status: SrDecodeStatus.error, error: '$e');
@@ -373,8 +334,7 @@ class DartSrImageCodec implements SrImageCodec {
         return const SrEncodeResult(ok: false, error: 'Raw RGBA file missing');
       }
       final rgba = await rawFile.readAsBytes();
-      final expected = width * height * 4;
-      if (rgba.length != expected) {
+      if (rgba.length != width * height * 4) {
         return const SrEncodeResult(
           ok: false,
           error: 'Raw RGBA file size mismatch',
@@ -398,12 +358,7 @@ class DartSrImageCodec implements SrImageCodec {
         png.lengthInBytes,
       );
       final outFile = File(outputPath);
-      await outFile.parent.create(recursive: true);
-      final tmp = File(
-        '$outputPath.${DateTime.now().microsecondsSinceEpoch}.tmp',
-      );
-      await tmp.writeAsBytes(bytes);
-      await _replaceAtomically(tmp, outFile);
+      await atomicWriteBytes(outFile, bytes);
       return SrEncodeResult(
         ok: true,
         bytes: bytes.length,
@@ -418,42 +373,6 @@ class DartSrImageCodec implements SrImageCodec {
         try {
           if (await rawFile.exists()) await rawFile.delete();
         } catch (_) {}
-      }
-    }
-  }
-
-  @override
-  Future<SrEncodeResult> encodeRawFileToWebp({
-    required String rawInPath,
-    required String outputPath,
-    required int width,
-    required int height,
-    int quality = 90,
-    bool deleteRawAfter = true,
-  }) => encodeRawFile(
-    rawInPath: rawInPath,
-    outputPath: outputPath,
-    width: width,
-    height: height,
-    format: 'webp',
-    quality: quality,
-    deleteRawAfter: deleteRawAfter,
-  );
-
-  static Future<void> _replaceAtomically(File src, File dst) async {
-    try {
-      await src.rename(dst.path);
-    } catch (_) {
-      if (await dst.exists()) {
-        try {
-          await dst.delete();
-        } catch (_) {}
-      }
-      try {
-        await src.rename(dst.path);
-      } catch (_) {
-        await src.copy(dst.path);
-        await src.delete();
       }
     }
   }

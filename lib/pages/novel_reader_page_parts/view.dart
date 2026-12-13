@@ -391,7 +391,7 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
                     ),
                     IconButton(
                       key: const ValueKey('novel-reader-contents'),
-                      tooltip: l10n.novelReaderContents,
+                      tooltip: l10n.chapterCommentsCatalog,
                       onPressed: _showContents,
                       icon: const Icon(Icons.format_list_bulleted),
                     ),
@@ -413,7 +413,7 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
                     ),
                     IconButton(
                       key: const ValueKey('novel-reader-settings'),
-                      tooltip: l10n.novelReaderSettings,
+                      tooltip: l10n.readerSettingsTitle,
                       onPressed: _loading ? null : _showSettings,
                       icon: const Icon(Icons.settings_outlined),
                     ),

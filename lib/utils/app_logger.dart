@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
 import 'log_sanitizer.dart';
+import 'serial_async_queue.dart';
 
 typedef AppLogDirectoryProvider = Future<Directory> Function();
 
@@ -170,9 +172,10 @@ class AppLogger {
   Object? _initError;
 
   /// 写入、读取、清空共用的串行队列：文件操作彼此不交错。
-  Future<void> _queue = Future<void>.value();
+  final SerialAsyncQueue _queue = SerialAsyncQueue();
 
   bool _disabled = false;
+  bool _settingsLoaded = false;
   bool _loggingEnabled = defaultLoggingEnabled;
   AppLogLevel _minimumLevel = defaultMinimumLevel;
 
@@ -286,6 +289,8 @@ class AppLogger {
     );
   }
 
+  static final Future<void> _noopFuture = Future<void>.value();
+
   Future<void> record(
     Object message, {
     required AppLogLevel level,
@@ -293,6 +298,9 @@ class AppLogger {
     String source = 'app',
     Map<String, Object?>? context,
   }) {
+    if (_settingsLoaded && !_shouldRecord(level)) {
+      return _noopFuture;
+    }
     // 在调用点就固定事件内容：入队后调用方可能继续修改传入的对象，记录的
     // 应该是「当时发生了什么」，而不是「出队时它变成了什么」。
     final entry = AppLogEntry(
@@ -384,11 +392,7 @@ class AppLogger {
   ///
   /// 队列尾部单独吸收错误，避免一次失败卡死后续所有读写；调用方拿到的
   /// Future 仍然会抛出，读取/清空的失败因此可观察。
-  Future<T> _enqueue<T>(Future<T> Function() action) {
-    final result = _queue.then((_) => action());
-    _queue = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    return result;
-  }
+  Future<T> _enqueue<T>(Future<T> Function() action) => _queue.enqueue(action);
 
   Future<void> _init() async {
     await _loadSettings();
@@ -430,12 +434,18 @@ class AppLogger {
       return const [];
     }
 
+    final paths = [for (final file in _logFiles(directory)) file.path];
+    return Isolate.run(() => _readEntriesSync(paths, limit));
+  }
+
+  static List<AppLogEntry> _readEntriesSync(List<String> paths, int? limit) {
     final entries = <AppLogEntry>[];
-    for (final file in _logFiles(directory)) {
-      if (!await file.exists()) continue;
-      final lines = await file.readAsLines();
-      for (final line in lines.reversed) {
-        final trimmed = line.trim();
+    for (final path in paths) {
+      final file = File(path);
+      if (!file.existsSync()) continue;
+      final lines = file.readAsLinesSync();
+      for (var i = lines.length - 1; i >= 0; i--) {
+        final trimmed = lines[i].trim();
         if (trimmed.isEmpty) continue;
         try {
           final json = jsonDecode(trimmed);
@@ -448,7 +458,6 @@ class AppLogger {
         }
       }
     }
-
     return entries;
   }
 
@@ -481,6 +490,7 @@ class AppLogger {
         prefs.getString(_keyMinimumLevel),
         fallback: defaultMinimumLevel,
       );
+      _settingsLoaded = true;
     } catch (error) {
       debugPrint(
         'AppLogger load settings failed: '

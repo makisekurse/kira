@@ -17,12 +17,14 @@ import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/app_logger.dart';
 import '../utils/app_update.dart';
+import '../utils/dir_stats.dart';
 import '../utils/favorite_image_store.dart';
 import '../utils/novel_illustration_cache.dart';
 import '../utils/novel_reading_store.dart';
 import '../utils/reading_history.dart';
 import '../utils/remote_notice_service.dart';
 import '../utils/screen_layout.dart';
+import '../utils/settings_rebuild_guard.dart';
 import '../utils/sr_disk_cache.dart';
 
 import '../widgets/account_avatar.dart';
@@ -40,7 +42,8 @@ class ProfilePage extends StatefulWidget {
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _ProfilePageState extends State<ProfilePage> {
+class _ProfilePageState extends State<ProfilePage>
+    with SettingsRebuildGuard<ProfilePage> {
   final _user = UserManager();
   final _favoriteImages = FavoriteImageStore();
 
@@ -56,12 +59,12 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   void initState() {
     super.initState();
-    _user.addListener(_onUserChanged);
+    _user.addListener(handleSettingsChanged);
     _favoriteImages.addListener(_onFavoriteImagesChanged);
     // 页面常驻于底部导航分支，initState 只在首次进入时跑一次；
-    // 阅读别处产生的新记录后回到本页，需要靠变更通知刷新「继续阅读」。
-    ReadingHistory.changes.addListener(_onReadingHistoryChanged);
-    NovelReadingStore.changes.addListener(_onReadingHistoryChanged);
+    // 漫画与轻小说进度监听解耦，避免翻一页漫画触发轻小说进度重查。
+    ReadingHistory.changes.addListener(_onComicHistoryChanged);
+    NovelReadingStore.changes.addListener(_onNovelHistoryChanged);
     // 只读本地存储:首帧就带上两个「继续阅读」入口,避免加载完成后列表跳动。
     unawaited(_loadContinueRecord());
     unawaited(_loadContinueNovel());
@@ -71,58 +74,56 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   void dispose() {
-    NovelReadingStore.changes.removeListener(_onReadingHistoryChanged);
-    ReadingHistory.changes.removeListener(_onReadingHistoryChanged);
+    NovelReadingStore.changes.removeListener(_onNovelHistoryChanged);
+    ReadingHistory.changes.removeListener(_onComicHistoryChanged);
     _favoriteImages.removeListener(_onFavoriteImagesChanged);
-    _user.removeListener(_onUserChanged);
+    _user.removeListener(handleSettingsChanged);
     super.dispose();
+  }
+
+  @override
+  Object watchedSettings() => (
+    _user.isLoggedIn,
+    _user.username,
+    _user.nickname,
+    _user.avatar,
+    _user.showNovel,
+  );
+
+  @override
+  void onWatchedSettingsChanged() {
+    setState(() {});
+    // 开关重新打开时补一次进度加载，避免入口一直空缺。
+    if (_user.showNovel) unawaited(_loadContinueNovel());
   }
 
   void _onFavoriteImagesChanged() {
     if (mounted) setState(() {});
   }
 
-  void _onReadingHistoryChanged() {
-    unawaited(_loadContinueRecord());
-    unawaited(_loadContinueNovel());
-  }
+  void _onComicHistoryChanged() => unawaited(_loadContinueRecord());
 
-  void _onUserChanged() {
-    if (!mounted) return;
-    setState(() {});
-    // 开关重新打开时补一次进度加载，避免入口一直空缺。
-    if (_user.showNovel) unawaited(_loadContinueNovel());
-  }
+  void _onNovelHistoryChanged() => unawaited(_loadContinueNovel());
 
   Future<void> _loadCacheSizeSummary() async {
     try {
       final tempDir = await getTemporaryDirectory();
       final supportDir = await getApplicationSupportDirectory();
       final sep = Platform.pathSeparator;
-      final dirs = <Directory>[
-        Directory('${tempDir.path}${sep}readerImageCache'),
-        Directory('${tempDir.path}$sep${NovelIllustrationCache.cacheKey}'),
-        Directory('${tempDir.path}$sep${DefaultCacheManager.key}'),
-        Directory('${tempDir.path}$sep${ReaderSrDiskCache.dirName}'),
-        Directory('${tempDir.path}${sep}kira_ncnn_cache'),
-        Directory('${tempDir.path}${sep}kira_exports'),
-        Directory('${supportDir.path}$sep${FileNovelCacheStore.directoryName}'),
-        Directory('${supportDir.path}$sep${SrDiskCache.rootDirName}'),
-        Directory('${supportDir.path}${sep}logs'),
-      ];
-      var bytes = 0;
-      for (final dir in dirs) {
-        bytes += await _sumDirectoryBytes(dir);
-      }
-      if (await tempDir.exists()) {
-        await for (final entity in tempDir.list(followLinks: false)) {
-          if (entity is File && entity.path.toLowerCase().endsWith('.apk')) {
-            try {
-              bytes += await entity.length();
-            } catch (_) {}
-          }
-        }
-      }
+      final bytes = await sumCacheDirectoriesAndApks(
+        directoryPaths: <String>[
+          '${tempDir.path}${sep}readerImageCache',
+          '${tempDir.path}$sep${NovelIllustrationCache.cacheKey}',
+          '${tempDir.path}$sep${DefaultCacheManager.key}',
+          '${tempDir.path}$sep${ReaderSrDiskCache.dirName}',
+          '${tempDir.path}${sep}kira_ncnn_cache',
+          '${tempDir.path}${sep}kira_exports',
+          '${supportDir.path}$sep${FileNovelCacheStore.directoryName}',
+          '${supportDir.path}$sep${SrDiskCache.rootDirName}',
+          '${supportDir.path}${sep}logs',
+        ],
+        apkRootDirPath: tempDir.path,
+      );
       if (!mounted) return;
       setState(() => _totalCacheBytes = bytes);
     } catch (_) {
@@ -130,32 +131,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  static Future<int> _sumDirectoryBytes(Directory dir) async {
-    if (!await dir.exists()) return 0;
-    var total = 0;
-    try {
-      await for (final entity in dir.list(
-        recursive: true,
-        followLinks: false,
-      )) {
-        if (entity is! File) continue;
-        try {
-          total += await entity.length();
-        } catch (_) {}
-      }
-    } catch (_) {}
-    return total;
-  }
-
-  static String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    final kb = bytes / 1024;
-    if (kb < 1024) return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
-    final mb = kb / 1024;
-    if (mb < 1024) return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
-    final gb = mb / 1024;
-    return '${gb.toStringAsFixed(2)} GB';
-  }
+  static String _formatBytes(int bytes) => formatStorageBytes(bytes);
 
   /// 载入最近一条本地阅读记录。记录里的漫画名可能为空(旧记录),
   /// 此时回退到详情本地缓存取一次名字——避免「继续阅读」副标题缺名字。
@@ -216,7 +192,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final isWide =
         ScreenLayout.contentWidth(screenWidth) >= ScreenLayout.wideBreakpoint;
@@ -225,7 +201,7 @@ class _ProfilePageState extends State<ProfilePage> {
       body: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
-            child: SizedBox(height: MediaQuery.of(context).padding.top),
+            child: SizedBox(height: MediaQuery.paddingOf(context).top),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
           SliverToBoxAdapter(

@@ -171,7 +171,7 @@ class ReaderQualityPanel extends StatelessWidget {
         ReaderFastUpscaleMode.artcnn => l10n.readerFastUpscaleArtcnn,
         ReaderFastUpscaleMode.anime4kM => l10n.readerFastUpscaleAnime4kM,
         ReaderFastUpscaleMode.anime4kL => l10n.readerFastUpscaleAnime4kL,
-        ReaderFastUpscaleMode.off => l10n.readerOfflineScaleOff,
+        ReaderFastUpscaleMode.off => l10n.closeButton,
       };
 
   void _selectOfflineScale(_OfflineScaleChoice choice) {
@@ -270,7 +270,7 @@ class ReaderQualityPanel extends StatelessWidget {
                 TextButton(
                   key: const ValueKey('reader-quality-back-btn'),
                   onPressed: onClose,
-                  child: Text(l10n.readerQualityBack),
+                  child: Text(l10n.novelReaderBack),
                 ),
               ],
             ),
@@ -385,7 +385,7 @@ class ReaderQualityPanel extends StatelessWidget {
                               ButtonSegment(
                                 value: _OfflineScaleChoice.off,
                                 enabled: offlineInteractive,
-                                label: Text(l10n.readerOfflineScaleOff),
+                                label: Text(l10n.closeButton),
                               ),
                               ButtonSegment(
                                 value: _OfflineScaleChoice.x1,

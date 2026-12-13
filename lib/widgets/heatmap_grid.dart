@@ -1,14 +1,47 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../theme/app_spacing.dart';
 
+/// 单个热力图格子的绘制与提示快照（供渲染层与测试共用）。
+@visibleForTesting
+class HeatmapCellInfo {
+  final int week;
+  final int row;
+  final Color color;
+  final bool isFuture;
+  final String? _dateKey;
+  final int _count;
+  final String Function(int)? _labelFormatter;
+
+  const HeatmapCellInfo({
+    required this.week,
+    required this.row,
+    required this.color,
+    required this.isFuture,
+    String? dateKey,
+    int count = 0,
+    String Function(int)? labelFormatter,
+  }) : _dateKey = dateKey,
+       _count = count,
+       _labelFormatter = labelFormatter;
+
+  String? get tooltipMessage {
+    final key = _dateKey;
+    final fmt = _labelFormatter;
+    if (key == null || fmt == null) return null;
+    return '$key · ${fmt(_count)}';
+  }
+}
+
 /// GitHub 风格的阅读活跃度热力图。
 ///
 /// 显示最近 [weeks] 周（默认 53）× 7 天的网格，每格颜色深浅对应当日阅读
 /// 页数。颜色用 [ColorScheme.primary] 的不同透明度分 5 级，跟随主题色。
-/// 左侧星期标签（一/三/五），顶部月份标签。单击单元格触发 Tooltip
-/// 弹出小气泡显示当日详情（手机无鼠标，tap 模式比悬浮/长按更直观）。
+/// 左侧星期标签（一/三/五），顶部月份标签。网格由单层 [CustomPaint] 绘制，
+/// 单击单元格按坐标 O(1) 命中并按需弹出单个 [Tooltip] 气泡显示当日详情，
+/// 避免一次性挂载数百个 [Tooltip] StatefulWidget 导致首帧卡顿。
 ///
 /// 打开时默认滚动到最右（最近的日期），让用户立刻看到今天而非一年前。
 ///
@@ -60,7 +93,12 @@ class HeatmapGrid extends StatefulWidget {
 
 class _HeatmapGridState extends State<HeatmapGrid> {
   final _scrollController = ScrollController();
+  final _tooltipKey = GlobalKey<TooltipState>();
   int _scrollRetries = 0;
+
+  int? _activeWeek;
+  int? _activeRow;
+  String? _activeMessage;
 
   @override
   void initState() {
@@ -72,6 +110,7 @@ class _HeatmapGridState extends State<HeatmapGrid> {
   }
 
   void _scrollToEnd() {
+    if (!mounted) return;
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
       return;
@@ -87,14 +126,51 @@ class _HeatmapGridState extends State<HeatmapGrid> {
     super.dispose();
   }
 
+  void _handleGridTap(
+    Offset localPosition, {
+    required DateTime startSunday,
+    required DateTime endDate,
+    required int weeks,
+    required double cellSize,
+    required double cellGap,
+    required AppLocalizations l10n,
+  }) {
+    final stride = cellSize + cellGap;
+    final week = (localPosition.dx / stride).floor();
+    final row = (localPosition.dy / stride).floor();
+    if (week < 0 || week >= weeks || row < 0 || row >= 7) return;
+    final offsetInCellX = localPosition.dx - week * stride;
+    final offsetInCellY = localPosition.dy - row * stride;
+    if (offsetInCellX > cellSize || offsetInCellY > cellSize) return;
+
+    final date = startSunday.add(Duration(days: week * 7 + row));
+    if (date.isAfter(endDate)) return;
+    final key = _dayKey(date);
+    final count = widget.dailyCounts[key] ?? 0;
+    final label = (widget.countLabel ?? l10n.statsPagesOnDate)(count);
+    final message = '$key · $label';
+    setState(() {
+      _activeWeek = week;
+      _activeRow = row;
+      _activeMessage = message;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _tooltipKey.currentState?.ensureTooltipVisible();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final l10n = AppLocalizations.of(context)!;
-    assert(widget.thresholds[0] > 0);
-    assert(widget.thresholds[0] < widget.thresholds[1]);
-    assert(widget.thresholds[1] < widget.thresholds[2]);
+    final t0 = widget.thresholds[0];
+    final t1 = widget.thresholds[1];
+    final t2 = widget.thresholds[2];
+    assert(t0 > 0);
+    assert(t0 < t1);
+    assert(t1 < t2);
     final weeks = widget.weeks;
     final labelSize = MediaQuery.textScalerOf(
       context,
@@ -102,19 +178,71 @@ class _HeatmapGridState extends State<HeatmapGrid> {
     final cellSize = widget.cellSize.clamp(labelSize, double.infinity);
     final cellGap = widget.cellGap;
     final cellRadius = widget.cellRadius;
+    final stride = cellSize + cellGap;
 
-    // 计算网格起止：end 当周的周日为最后一列。
+    // 计算网格起止：end 当周的周日为最后一列（单次计算，避免 371 次重复构造 DateTime）。
     final today = widget.end ?? DateTime.now();
-    final endSunday = _floorToSunday(today);
+    final endDate = DateTime(today.year, today.month, today.day);
+    final endSunday = _floorToSunday(endDate);
     final startSunday = endSunday.subtract(Duration(days: 7 * (weeks - 1)));
 
-    // 月份标签：每周检查列首日期是否跨月，跨月则标月号。
+    // 预计算 5 级色板与未来格颜色，避免每格重复查 Theme.of(context) 与 withValues。
+    final cellEmpty = widget.emptyColor ?? cs.surfaceContainerHighest;
+    final cellFuture = cs.surfaceContainerLow;
+    final primary = cs.primary;
+    final levelColors = <Color>[
+      cellEmpty,
+      primary.withValues(alpha: 0.35),
+      primary.withValues(alpha: 0.55),
+      primary.withValues(alpha: 0.75),
+      primary,
+    ];
+
     final monthLabels = <_MonthLabel>[];
-    for (var w = 0; w < weeks; w++) {
-      final colDate = startSunday.add(Duration(days: 7 * w));
-      if (colDate.month != (colDate.subtract(const Duration(days: 7)).month)) {
-        monthLabels.add(_MonthLabel(weekIndex: w, month: colDate.month));
+    final cells = <HeatmapCellInfo>[];
+    final counts = widget.dailyCounts;
+    final labelFormatter = widget.countLabel ?? l10n.statsPagesOnDate;
+    final totalCells = weeks * 7;
+
+    var prevColMonth = startSunday.subtract(const Duration(days: 7)).month;
+    for (var idx = 0; idx < totalCells; idx++) {
+      final w = idx ~/ 7;
+      final r = idx % 7;
+      final date = startSunday.add(Duration(days: idx));
+      if (r == 0) {
+        if (date.month != prevColMonth) {
+          monthLabels.add(_MonthLabel(weekIndex: w, month: date.month));
+        }
+        prevColMonth = date.month;
       }
+      if (date.isAfter(endDate)) {
+        cells.add(
+          HeatmapCellInfo(week: w, row: r, color: cellFuture, isFuture: true),
+        );
+        continue;
+      }
+      final key = _dayKey(date);
+      final count = counts[key] ?? 0;
+      final level = count <= 0
+          ? 0
+          : count <= t0
+          ? 1
+          : count <= t1
+          ? 2
+          : count <= t2
+          ? 3
+          : 4;
+      cells.add(
+        HeatmapCellInfo(
+          week: w,
+          row: r,
+          color: levelColors[level],
+          isFuture: false,
+          dateKey: key,
+          count: count,
+          labelFormatter: labelFormatter,
+        ),
+      );
     }
 
     // 星期标签行（一/三/五 对应 row 1/3/5，row 0=周日）。
@@ -124,11 +252,11 @@ class _HeatmapGridState extends State<HeatmapGrid> {
       l10n.statsHeatmapWeekdayFri,
     ];
 
-    final cellEmpty = widget.emptyColor ?? cs.surfaceContainerHighest;
-
     // 固定格子尺寸，清晰可读；窄屏横向滚动（与 GitHub 移动端一致）。
     final labelWidth = (labelSize + AppSpacing.xs).clamp(20.0, double.infinity);
-    final gridWidth = (cellSize + cellGap) * weeks - cellGap;
+    final gridWidth = stride * weeks - cellGap;
+    final gridHeight = stride * 7 - cellGap;
+
     return SingleChildScrollView(
       controller: _scrollController,
       scrollDirection: Axis.horizontal,
@@ -146,7 +274,7 @@ class _HeatmapGridState extends State<HeatmapGrid> {
                   children: [
                     for (final m in monthLabels)
                       Positioned(
-                        left: m.weekIndex * (cellSize + cellGap),
+                        left: m.weekIndex * stride,
                         child: Text(
                           '${m.month}',
                           style: tt.labelSmall?.copyWith(
@@ -165,12 +293,12 @@ class _HeatmapGridState extends State<HeatmapGrid> {
                 // 星期标签列
                 SizedBox(
                   width: labelWidth,
-                  height: (cellSize + cellGap) * 7 - cellGap,
+                  height: gridHeight,
                   child: Stack(
                     children: [
                       for (var i = 0; i < weekdayLabels.length; i++)
                         Positioned(
-                          top: (i * 2 + 1) * (cellSize + cellGap) - 2,
+                          top: (i * 2 + 1) * stride - 2,
                           left: 0,
                           child: Text(
                             weekdayLabels[i],
@@ -182,25 +310,53 @@ class _HeatmapGridState extends State<HeatmapGrid> {
                     ],
                   ),
                 ),
-                // 网格：weeks 列 × 7 行
+                // 网格：单层 CustomPaint + 按需触发的单个 Tooltip
                 SizedBox(
                   width: gridWidth,
-                  height: (cellSize + cellGap) * 7 - cellGap,
+                  height: gridHeight,
                   child: Stack(
                     children: [
-                      for (var w = 0; w < weeks; w++)
-                        for (var r = 0; r < 7; r++)
-                          _buildCell(
-                            context,
-                            startSunday,
-                            w,
-                            r,
-                            cellEmpty,
-                            cellSize,
-                            cellGap,
-                            cellRadius,
-                            l10n,
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: (details) => _handleGridTap(
+                          details.localPosition,
+                          startSunday: startSunday,
+                          endDate: endDate,
+                          weeks: weeks,
+                          cellSize: cellSize,
+                          cellGap: cellGap,
+                          l10n: l10n,
+                        ),
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            size: Size(gridWidth, gridHeight),
+                            painter: HeatmapCellsPainter(
+                              cells: cells,
+                              cellSize: cellSize,
+                              cellGap: cellGap,
+                              cellRadius: cellRadius,
+                            ),
                           ),
+                        ),
+                      ),
+                      if (_activeWeek != null &&
+                          _activeRow != null &&
+                          _activeMessage != null)
+                        Positioned(
+                          left: _activeWeek! * stride,
+                          top: _activeRow! * stride,
+                          child: IgnorePointer(
+                            child: Tooltip(
+                              key: _tooltipKey,
+                              message: _activeMessage!,
+                              triggerMode: TooltipTriggerMode.manual,
+                              child: SizedBox(
+                                width: cellSize,
+                                height: cellSize,
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -212,92 +368,61 @@ class _HeatmapGridState extends State<HeatmapGrid> {
     );
   }
 
-  Positioned _buildCell(
-    BuildContext context,
-    DateTime startSunday,
-    int week,
-    int row,
-    Color cellEmpty,
-    double cellSize,
-    double cellGap,
-    double cellRadius,
-    AppLocalizations l10n,
-  ) {
-    final date = startSunday.add(Duration(days: week * 7 + row));
-    // 未来日期不渲染格子
-    final end = widget.end ?? DateTime.now();
-    final isFuture = date.isAfter(DateTime(end.year, end.month, end.day));
-    if (isFuture) {
-      return Positioned(
-        left: week * (cellSize + cellGap),
-        top: row * (cellSize + cellGap),
-        child: SizedBox(
-          width: cellSize,
-          height: cellSize,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(cellRadius),
-            ),
-          ),
-        ),
+  static DateTime _floorToSunday(DateTime d) =>
+      d.subtract(Duration(days: d.weekday % 7));
+
+  static String _dayKey(DateTime t) {
+    final y = t.year;
+    final m = t.month;
+    final d = t.day;
+    final mStr = m < 10 ? '0$m' : '$m';
+    final dStr = d < 10 ? '0$d' : '$d';
+    return '$y-$mStr-$dStr';
+  }
+}
+
+/// 批量绘制所有热力图圆角方块，将 371 个 Widget 合并为单次 Canvas 绘制。
+@visibleForTesting
+class HeatmapCellsPainter extends CustomPainter {
+  final List<HeatmapCellInfo> cells;
+  final double cellSize;
+  final double cellGap;
+  final double cellRadius;
+
+  const HeatmapCellsPainter({
+    required this.cells,
+    required this.cellSize,
+    required this.cellGap,
+    required this.cellRadius,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stride = cellSize + cellGap;
+    final radius = Radius.circular(cellRadius);
+    final paint = Paint()..style = PaintingStyle.fill;
+    for (final cell in cells) {
+      paint.color = cell.color;
+      final rect = Rect.fromLTWH(
+        cell.week * stride,
+        cell.row * stride,
+        cellSize,
+        cellSize,
       );
+      if (cellRadius > 0) {
+        canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), paint);
+      } else {
+        canvas.drawRect(rect, paint);
+      }
     }
-    final key = _dayKey(date);
-    final count = widget.dailyCounts[key] ?? 0;
-    final cs = Theme.of(context).colorScheme;
-    final color = count == 0 ? cellEmpty : _levelColor(cs.primary, count);
-    // 单击触发 Tooltip（贴在格子上方的小气泡），而非悬浮/长按——
-    // 手机无鼠标，悬浮不可用；长按体验差。tap 模式单击即弹。
-    final label = (widget.countLabel ?? l10n.statsPagesOnDate)(count);
-    final message = '$key · $label';
-    return Positioned(
-      left: week * (cellSize + cellGap),
-      top: row * (cellSize + cellGap),
-      child: Tooltip(
-        message: message,
-        triggerMode: TooltipTriggerMode.tap,
-        child: SizedBox(
-          width: cellSize,
-          height: cellSize,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(cellRadius),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
-  /// 按当天阅读量与当前领域阈值选 4 级透明度（GitHub 风格）。
-  Color _levelColor(Color base, int count) {
-    double alpha;
-    if (count <= 0) {
-      // 由调用方处理空格底色，此处不预期为 0
-      alpha = 0.0;
-    } else if (count <= widget.thresholds[0]) {
-      alpha = 0.35;
-    } else if (count <= widget.thresholds[1]) {
-      alpha = 0.55;
-    } else if (count <= widget.thresholds[2]) {
-      alpha = 0.75;
-    } else {
-      alpha = 1.0;
-    }
-    return base.withValues(alpha: alpha);
-  }
-
-  static DateTime _floorToSunday(DateTime t) {
-    final d = DateTime(t.year, t.month, t.day);
-    return d.subtract(Duration(days: d.weekday % 7));
-  }
-
-  static String _dayKey(DateTime t) =>
-      '${t.year.toString().padLeft(4, '0')}'
-      '-${t.month.toString().padLeft(2, '0')}'
-      '-${t.day.toString().padLeft(2, '0')}';
+  @override
+  bool shouldRepaint(covariant HeatmapCellsPainter oldDelegate) =>
+      oldDelegate.cellSize != cellSize ||
+      oldDelegate.cellGap != cellGap ||
+      oldDelegate.cellRadius != cellRadius ||
+      !listEquals(oldDelegate.cells, cells);
 }
 
 class _MonthLabel {

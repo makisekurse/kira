@@ -151,7 +151,7 @@ extension _UpdateCardBuilders on _UpdateCardState {
           child: FilledButton.icon(
             onPressed: disabled ? null : () => _installInApp(asset),
             icon: _sourceIcon(cs, cs.onPrimary),
-            label: Text(l10n.updateButtonUpdate),
+            label: Text(l10n.updateOrder),
             style: FilledButton.styleFrom(
               visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

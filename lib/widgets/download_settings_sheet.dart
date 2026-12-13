@@ -12,6 +12,7 @@ import '../utils/download_directory.dart';
 import '../utils/download_manager.dart';
 import '../utils/novel_download_manager.dart';
 import '../utils/toast.dart';
+import 'app_confirm_dialog.dart';
 import 'app_sheet.dart';
 import 'settings_section.dart';
 
@@ -320,62 +321,59 @@ class _DownloadSettingsSheetState extends State<DownloadSettingsSheet> {
     await novels.init();
     final existingCount = novels.localNovels.length;
     if (existingCount > 0 && mounted) {
-      final migrate = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(l10n.downloadMigrateConfirmTitle),
-          content: Text(l10n.novelDownloadMigrateConfirmContent(existingCount)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(l10n.confirmButton),
-            ),
-          ],
-        ),
-      );
-      if (migrate != true) return;
+      if (!await showConfirmDialog(
+        context,
+        title: l10n.downloadMigrateConfirmTitle,
+        content: l10n.novelDownloadMigrateConfirmContent(existingCount),
+        confirmLabel: l10n.confirmButton,
+      )) {
+        return;
+      }
     }
     if (!mounted) return;
+    await _runMigrationWithProgress(
+      l10n,
+      (onProgress) => novels.setSaveDirectory(
+        path,
+        onProgress: (v) => onProgress(v.completed, v.total),
+      ),
+    );
+  }
 
-    final progress = ValueNotifier<NovelDownloadMigrationProgress?>(null);
+  Future<void> _runMigrationWithProgress(
+    AppLocalizations l10n,
+    Future<void> Function(void Function(int current, int total) onProgress) run,
+  ) async {
+    final progress = ValueNotifier<(int, int)>((0, 0));
     var dialogPopped = false;
     unawaited(
       showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (dialogContext) =>
-            ValueListenableBuilder<NovelDownloadMigrationProgress?>(
-              valueListenable: progress,
-              builder: (dialogContext, value, _) {
-                final total = value?.total ?? 0;
-                final current = value?.completed ?? 0;
-                return AlertDialog(
-                  title: Text(l10n.downloadMigratingTitle),
-                  content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      LinearProgressIndicator(
-                        value: total > 0 ? current / total : null,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(l10n.downloadMigratingProgress(current, total)),
-                    ],
+        builder: (dialogContext) => ValueListenableBuilder<(int, int)>(
+          valueListenable: progress,
+          builder: (dialogContext, value, _) {
+            final (current, total) = value;
+            return AlertDialog(
+              title: Text(l10n.downloadMigratingTitle),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LinearProgressIndicator(
+                    value: total > 0 ? current / total : null,
                   ),
-                );
-              },
-            ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(l10n.downloadMigratingProgress(current, total)),
+                ],
+              ),
+            );
+          },
+        ),
       ).then((_) => dialogPopped = true),
     );
     try {
-      await novels.setSaveDirectory(
-        path,
-        onProgress: (value) => progress.value = value,
-      );
+      await run((current, total) => progress.value = (current, total));
     } finally {
       progress.dispose();
       if (!dialogPopped && mounted && Navigator.of(context).canPop()) {
@@ -441,69 +439,22 @@ class _DownloadSettingsSheetState extends State<DownloadSettingsSheet> {
     await downloads.init();
     final existingCount = downloads.localComics().length;
     if (existingCount > 0 && mounted) {
-      final migrate = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.downloadMigrateConfirmTitle),
-          content: Text(l10n.downloadMigrateConfirmContent(existingCount)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(l10n.confirmButton),
-            ),
-          ],
-        ),
-      );
-      if (migrate != true) return;
-    }
-    if (!mounted) return;
-
-    final progress = ValueNotifier<DownloadMigrationProgress?>(null);
-    var dialogPopped = false;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => ValueListenableBuilder<DownloadMigrationProgress?>(
-          valueListenable: progress,
-          builder: (ctx, value, _) {
-            final total = value?.total ?? 0;
-            final current = value?.current ?? 0;
-            return AlertDialog(
-              title: Text(l10n.downloadMigratingTitle),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  LinearProgressIndicator(
-                    value: total > 0 ? current / total : null,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(l10n.downloadMigratingProgress(current, total)),
-                ],
-              ),
-            );
-          },
-        ),
-      ).then((_) => dialogPopped = true),
-    );
-    try {
-      await downloads.setSaveDirectory(
-        path,
-        onProgress: (p) => progress.value = p,
-      );
-    } finally {
-      progress.dispose();
-      if (!dialogPopped && mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
+      if (!await showConfirmDialog(
+        context,
+        title: l10n.downloadMigrateConfirmTitle,
+        content: l10n.downloadMigrateConfirmContent(existingCount),
+        confirmLabel: l10n.confirmButton,
+      )) {
+        return;
       }
     }
     if (!mounted) return;
-    setState(() {});
-    showToast(context, l10n.downloadSaveLocationChanged);
+    await _runMigrationWithProgress(
+      l10n,
+      (onProgress) => downloads.setSaveDirectory(
+        path,
+        onProgress: (p) => onProgress(p.current, p.total),
+      ),
+    );
   }
 }

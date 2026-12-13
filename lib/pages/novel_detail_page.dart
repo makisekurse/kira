@@ -24,6 +24,7 @@ import '../utils/cover_brightness_filter.dart';
 import '../utils/download_manager.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_hero.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/comic_info_chips.dart';
@@ -146,24 +147,13 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
           .where((bookmark) => bookmark.pathWord == widget.pathWord)
           .length;
       if (count > 0) {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(l10n.bookmarkRemove),
-            content: Text(l10n.bookmarkRemoveGroupContent(count)),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(l10n.cancelButton),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(l10n.deleteButton),
-              ),
-            ],
-          ),
+        final confirmed = await showConfirmDialog(
+          context,
+          title: l10n.bookmarkRemove,
+          content: l10n.bookmarkRemoveGroupContent(count),
+          confirmLabel: l10n.deleteButton,
         );
-        if (confirmed != true || !mounted) return;
+        if (!confirmed || !mounted) return;
       }
       await _bookmarkStore.removeGroup(widget.pathWord);
       if (!mounted) return;

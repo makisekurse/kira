@@ -16,73 +16,14 @@ extension _ChapterCommentActions on _ChapterCommentsSheetState {
         return tb.compareTo(ta); // 从新到旧
       });
 
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        minHeight: MediaQuery.sizeOf(context).height / 3,
-        maxHeight:
-            MediaQuery.sizeOf(context).height *
-            _ChapterCommentsSheetState._mergedCommentSheetMaxHeightFactor,
-      ),
-      builder: (sheetContext) {
-        final cs = Theme.of(sheetContext).colorScheme;
-        final tt = Theme.of(sheetContext).textTheme;
-        final earliest = comments.isEmpty
-            ? null
-            : TimeFormat.relativeOf(comments.last.createAt, l10n);
-        final latest = comments.isEmpty
-            ? null
-            : TimeFormat.relativeOf(comments.first.createAt, l10n);
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (earliest != null && latest != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Text(
-                    '$earliest ~ $latest',
-                    textAlign: TextAlign.center,
-                    style: _buildCommentTimeStyle(tt, cs),
-                  ),
-                ),
-              Flexible(
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  shrinkWrap: true,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          return Wrap(
-                            spacing:
-                                _ChapterCommentsSheetState._commentRowSpacing,
-                            runSpacing:
-                                _ChapterCommentsSheetState._commentRowSpacing,
-                            children: [
-                              for (final c in comments)
-                                _buildMergedUserCard(
-                                  context,
-                                  c,
-                                  l10n,
-                                  constraints.maxWidth,
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+    await showMergedCommentUsersSheet<ChapterComment>(
+      context,
+      comments: comments,
+      createAtOf: (c) => c.createAt,
+      useAppSheet: false,
+      timeStyleBuilder: _buildCommentTimeStyle,
+      itemBuilder: (ctx, c, maxWidth) =>
+          _buildMergedUserCard(ctx, c, l10n, maxWidth),
     );
   }
 
@@ -261,61 +202,17 @@ extension _ChapterCommentActions on _ChapterCommentsSheetState {
       return;
     }
 
-    var noRemind = false;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(l10n.chapterCommentsBlockUser),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name.isEmpty
-                    ? l10n.chapterCommentsBlockUnnamedConfirm
-                    : l10n.chapterCommentsBlockNamedConfirm(name),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              GestureDetector(
-                onTap: () => setLocal(() => noRemind = !noRemind),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: Checkbox(
-                        value: noRemind,
-                        onChanged: (v) => setLocal(() => noRemind = v ?? false),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      l10n.chapterCommentsNoRemindAgain,
-                      style: Theme.of(ctx).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.chapterCommentsBlock),
-            ),
-          ],
-        ),
-      ),
+    final result = await showConfirmWithCheckboxDialog(
+      context,
+      title: l10n.chapterCommentsBlockUser,
+      content: name.isEmpty
+          ? l10n.chapterCommentsBlockUnnamedConfirm
+          : l10n.chapterCommentsBlockNamedConfirm(name),
+      checkboxLabel: l10n.chapterCommentsNoRemindAgain,
+      confirmLabel: l10n.commentSettingsFilteringSection,
     );
-    if (confirm != true || !mounted) return;
-    if (noRemind) await _user.setCommentBlockNoRemind(true);
+    if (!result.confirmed || !mounted) return;
+    if (result.checked) await _user.setCommentBlockNoRemind(true);
     await _user.blockCommentUser(comment.userId, name);
     if (!mounted) return;
     _setState(_rebuildGroupedEntries);

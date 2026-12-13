@@ -100,6 +100,7 @@ class NovelPageCurl extends StatelessWidget {
                       geometry,
                       paperColor,
                       backColor,
+                      dark,
                     ),
                   ),
                 ],
@@ -285,19 +286,40 @@ class _CurlShadowPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (!geometry.active) return;
     final radius = geometry.radius;
+    final strength = geometry.strength;
+    // 用沿真实法线方向的线性渐变阴影替代每帧双次高斯 MaskFilter.blur，
+    // 消除离屏模糊 pass，同时保持柔和的纸背投影与折脊阴影。
+    final ridgeOrigin = geometry.normal * (geometry.crease + radius);
+    final dropWidth = radius * 1.1;
     canvas.drawPath(
       geometry.backPath.shift(geometry.normal * (radius * 0.28)),
       Paint()
-        ..color = Colors.black.withValues(alpha: 0.18 * geometry.strength)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * 0.38),
+        ..shader = ui.Gradient.linear(
+          ridgeOrigin - geometry.normal * (radius * 0.15),
+          ridgeOrigin + geometry.normal * dropWidth,
+          [
+            Colors.black.withValues(alpha: 0.20 * strength),
+            Colors.black.withValues(alpha: 0.08 * strength),
+            Colors.transparent,
+          ],
+          const [0.0, 0.45, 1.0],
+        ),
     );
     canvas.drawPath(
       geometry.ridgePath,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = radius * 0.32
-        ..color = Colors.black.withValues(alpha: 0.12 * geometry.strength)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * 0.2),
+        ..strokeWidth = radius * 0.36
+        ..shader = ui.Gradient.linear(
+          ridgeOrigin - geometry.normal * (radius * 0.22),
+          ridgeOrigin + geometry.normal * (radius * 0.22),
+          [
+            Colors.transparent,
+            Colors.black.withValues(alpha: 0.14 * strength),
+            Colors.transparent,
+          ],
+          const [0.0, 0.5, 1.0],
+        ),
     );
   }
 
@@ -307,16 +329,21 @@ class _CurlShadowPainter extends CustomPainter {
 }
 
 class _CurlSurfacePainter extends CustomPainter {
-  const _CurlSurfacePainter(this.geometry, this.paperColor, this.backColor);
+  const _CurlSurfacePainter(
+    this.geometry,
+    this.paperColor,
+    this.backColor,
+    this.dark,
+  );
 
   final _CurlGeometry geometry;
   final Color paperColor;
   final Color backColor;
+  final bool dark;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!geometry.active) return;
-    final dark = paperColor.computeLuminance() < 0.25;
     final start = geometry.normal * geometry.crease;
     final end = start + geometry.normal * geometry.radius;
     final strength = geometry.strength;
@@ -375,5 +402,6 @@ class _CurlSurfacePainter extends CustomPainter {
   bool shouldRepaint(_CurlSurfacePainter oldDelegate) =>
       oldDelegate.geometry != geometry ||
       oldDelegate.paperColor != paperColor ||
-      oldDelegate.backColor != backColor;
+      oldDelegate.backColor != backColor ||
+      oldDelegate.dark != dark;
 }

@@ -21,7 +21,7 @@ extension _BookshelfGrids on _BookshelfPageState {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            l10n.goFindSomething(l10n.comicLabel),
+            l10n.goFindSomething(l10n.comicTabLabel),
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: AppSpacing.lg),

@@ -172,6 +172,8 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
   ImageStreamListener? _sharpenStreamListener;
   ImageInfo? _sharpenSourceInfo;
   ui.FragmentProgram? _sharpenProgram;
+  ui.FragmentShader? _sharpenShader;
+  bool? _lastReportedSharpenApplied;
 
   File? _srFile;
   ImageProvider? _srProvider;
@@ -243,6 +245,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
         widget.srQueue != oldWidget.srQueue ||
         widget.compareOriginal != oldWidget.compareOriginal;
     final activeChanged = widget.active != oldWidget.active;
+    if (activeChanged) _lastReportedSharpenApplied = null;
 
     if (_srWanted) {
       _unsubscribeSharpenStream();
@@ -283,8 +286,27 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     widget.srQueue?.ephemeralRevision.removeListener(_onDiskCacheChanged);
     widget.srQueue?.uiInteractionActive.removeListener(_onUiInteractionChanged);
     _unsubscribeSharpenStream();
+    _disposeSharpenShader();
     widget.onDispose?.call();
     super.dispose();
+  }
+
+  void _disposeSharpenShader() {
+    _sharpenShader?.dispose();
+    _sharpenShader = null;
+  }
+
+  ui.FragmentShader _obtainSharpenShader(ui.FragmentProgram program) {
+    return _sharpenShader ??= program.fragmentShader();
+  }
+
+  void _reportSharpenApplied(bool applied) {
+    if (!widget.active || widget.onSharpenApplied == null) return;
+    if (_lastReportedSharpenApplied == applied) return;
+    _lastReportedSharpenApplied = applied;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onSharpenApplied?.call(applied);
+    });
   }
 
   void _clearDeferredPromote() {
@@ -307,13 +329,14 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
 
   /// 为落盘超分图附加与预加载/直出完全一致的视口等比解码上限，确保 `ImageCache` 命中。
   ImageProvider _cappedSrProvider(File file) {
-    final mq = MediaQuery.maybeOf(context);
-    if (mq == null) return FileImage(file);
+    final screenSize = MediaQuery.maybeSizeOf(context);
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context);
+    if (screenSize == null || dpr == null) return FileImage(file);
     final isHorizontal = widget.width == null && widget.height != null;
     return buildCappedSrImageProvider(
       file,
-      screenSize: mq.size,
-      devicePixelRatio: mq.devicePixelRatio,
+      screenSize: screenSize,
+      devicePixelRatio: dpr,
       isPageMode: widget.isPageMode,
       isHorizontalScrollMode: isHorizontal,
       horizontalImageScale: widget.horizontalImageScale,
@@ -565,9 +588,10 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     final program = await ReaderSharpenProgram.ensureLoaded();
     if (!mounted) return;
     if (program != null) {
+      _disposeSharpenShader();
       setState(() => _sharpenProgram = program);
     } else {
-      widget.onSharpenApplied?.call(false);
+      _reportSharpenApplied(false);
     }
   }
 
@@ -596,6 +620,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     _sharpenStreamListener = null;
     _sharpenSourceInfo?.dispose();
     _sharpenSourceInfo = null;
+    _lastReportedSharpenApplied = null;
   }
 
   Widget _buildPlainImage({Key? key}) {
@@ -610,7 +635,8 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     );
   }
 
-  Widget _buildSharpenedWidget(ui.Image image, ui.FragmentProgram shader) {
+  Widget _buildSharpenedWidget(ui.Image image, ui.FragmentProgram program) {
+    final shader = _obtainSharpenShader(program);
     return LayoutBuilder(
       builder: (context, constraints) {
         final aspect = image.height > 0 ? image.width / image.height : 1.0;
@@ -643,7 +669,7 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
           child: CustomPaint(
             painter: _SharpenedImagePainter(
               image: image,
-              program: shader,
+              shader: shader,
               strength: widget.sharpness,
               fit: widget.fit,
               alignment: widget.alignment,
@@ -682,32 +708,24 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
     if (srcImage == null) return _buildPlainImage();
     final allowed = isSharpenImageSizeAllowed(srcImage.width, srcImage.height);
     if (!allowed || program == null) {
-      if (widget.active && widget.onSharpenApplied != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) widget.onSharpenApplied?.call(false);
-        });
-      }
+      _reportSharpenApplied(false);
       return _buildPlainImage();
     }
-    if (widget.active && widget.onSharpenApplied != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onSharpenApplied?.call(true);
-      });
-    }
+    _reportSharpenApplied(true);
     return _buildSharpenedWidget(srcImage, program);
   }
 }
 
 class _SharpenedImagePainter extends CustomPainter {
   final ui.Image image;
-  final ui.FragmentProgram program;
+  final ui.FragmentShader shader;
   final double strength;
   final BoxFit fit;
   final Alignment alignment;
 
   const _SharpenedImagePainter({
     required this.image,
-    required this.program,
+    required this.shader,
     required this.strength,
     required this.fit,
     required this.alignment,
@@ -721,29 +739,25 @@ class _SharpenedImagePainter extends CustomPainter {
     final dstRect = alignment.inscribe(fitted.destination, Offset.zero & size);
     if (dstRect.isEmpty) return;
 
-    final shader = program.fragmentShader();
-    try {
-      shader.setFloat(0, dstRect.left);
-      shader.setFloat(1, dstRect.top);
-      shader.setFloat(2, dstRect.width);
-      shader.setFloat(3, dstRect.height);
-      shader.setFloat(4, image.width.toDouble());
-      shader.setFloat(5, image.height.toDouble());
-      shader.setFloat(6, strength);
-      shader.setImageSampler(0, image, filterQuality: FilterQuality.medium);
+    shader.setFloat(0, dstRect.left);
+    shader.setFloat(1, dstRect.top);
+    shader.setFloat(2, dstRect.width);
+    shader.setFloat(3, dstRect.height);
+    shader.setFloat(4, image.width.toDouble());
+    shader.setFloat(5, image.height.toDouble());
+    shader.setFloat(6, strength);
+    shader.setImageSampler(0, image, filterQuality: FilterQuality.medium);
 
-      canvas.save();
-      canvas.clipRect(Offset.zero & size);
-      canvas.drawRect(dstRect, Paint()..shader = shader);
-      canvas.restore();
-    } finally {
-      shader.dispose();
-    }
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawRect(dstRect, Paint()..shader = shader);
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant _SharpenedImagePainter oldDelegate) =>
       oldDelegate.image != image ||
+      oldDelegate.shader != shader ||
       oldDelegate.strength != strength ||
       oldDelegate.fit != fit ||
       oldDelegate.alignment != alignment;

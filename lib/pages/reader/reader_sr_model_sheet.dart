@@ -11,6 +11,7 @@ import '../../theme/app_spacing.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/network_error.dart';
 import '../../utils/toast.dart';
+import '../../widgets/app_confirm_dialog.dart';
 import '../../widgets/app_sheet.dart';
 import 'reader_sr_model_manager.dart';
 import 'reader_sr_models.dart';
@@ -149,24 +150,14 @@ class _ReaderSrModelSheetState extends State<ReaderSrModelSheet> {
 
   Future<void> _deleteModel(ReaderSrModelSpec spec) async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.readerSrModelDelete),
-        content: Text(l10n.readerSrModelDeleteConfirm(spec.name)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.deleteButton,
+      content: l10n.readerSrModelDeleteConfirm(spec.name),
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
     await _manager.deleteModel(spec.id);
     await widget.onModelDeleted(spec.id);
     if (_selectedId == spec.id) {
@@ -348,7 +339,7 @@ class _ReaderSrModelSheetState extends State<ReaderSrModelSheet> {
                                   if (isDownloading)
                                     TextButton(
                                       onPressed: () => _cancelDownload(spec.id),
-                                      child: Text(l10n.readerSrModelCancel),
+                                      child: Text(l10n.cancelButton),
                                     )
                                   else if (installed == null)
                                     FilledButton.tonal(
@@ -356,7 +347,7 @@ class _ReaderSrModelSheetState extends State<ReaderSrModelSheet> {
                                         'sr-model-download-${spec.id}',
                                       ),
                                       onPressed: () => _startDownload(spec),
-                                      child: Text(l10n.readerSrModelDownload),
+                                      child: Text(l10n.downloadActionButton),
                                     )
                                   else
                                     Row(
@@ -385,7 +376,7 @@ class _ReaderSrModelSheetState extends State<ReaderSrModelSheet> {
                                           key: ValueKey(
                                             'sr-model-delete-${spec.id}',
                                           ),
-                                          tooltip: l10n.readerSrModelDelete,
+                                          tooltip: l10n.deleteButton,
                                           onPressed: () => _deleteModel(spec),
                                           icon: const Icon(
                                             Icons.delete_outline,
@@ -401,7 +392,7 @@ class _ReaderSrModelSheetState extends State<ReaderSrModelSheet> {
                                 LinearProgressIndicator(value: progress),
                                 const SizedBox(height: 4),
                                 Text(
-                                  l10n.readerSrModelDownloading(
+                                  l10n.updateDownloading(
                                     (progress * 100).round().clamp(0, 100),
                                   ),
                                   style: tt.labelSmall?.copyWith(

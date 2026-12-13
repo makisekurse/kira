@@ -11,6 +11,7 @@ import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/select_tile.dart';
@@ -123,24 +124,14 @@ class _AppLogPageState extends State<AppLogPage> {
     final l10n = AppLocalizations.of(context)!;
     if (_clearing) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.appLogClearTitle),
-        content: Text(l10n.appLogClearContent),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.cacheClearButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.appLogClearTitle,
+      content: l10n.appLogClearContent,
+      confirmLabel: l10n.cacheClearButton,
+    )) {
+      return;
+    }
 
     setState(() {
       _clearing = true;
@@ -153,7 +144,7 @@ class _AppLogPageState extends State<AppLogPage> {
       }
     } catch (e) {
       if (mounted) {
-        showToast(context, l10n.appLogClearFailed('$e'), isError: true);
+        showToast(context, l10n.browseHistoryClearFailed('$e'), isError: true);
       }
     } finally {
       if (mounted) {
@@ -466,7 +457,7 @@ class _LogFilterPanel extends StatelessWidget {
                 suffixIcon: searchQuery.isEmpty
                     ? null
                     : IconButton(
-                        tooltip: l10n.aiConfigClear,
+                        tooltip: l10n.cacheClearButton,
                         icon: const Icon(Icons.clear_rounded),
                         onPressed: () {
                           controller.clear();
@@ -484,7 +475,7 @@ class _LogFilterPanel extends StatelessWidget {
             Row(
               children: [
                 IconButton(
-                  tooltip: l10n.settingsTooltip,
+                  tooltip: l10n.downloadSettingsTitle,
                   onPressed: onSettings,
                   icon: const Icon(Icons.settings_rounded),
                 ),
@@ -516,7 +507,7 @@ class _LogFilterPanel extends StatelessWidget {
                   items: [
                     SelectItem(
                       null,
-                      l10n.appLogAllLevels,
+                      l10n.searchFilterAll,
                       icon: Icons.layers_rounded,
                     ),
                     for (final level in AppLogLevel.values)
@@ -632,7 +623,7 @@ class _LogEntryCardState extends State<_LogEntryCard> {
     try {
       await Clipboard.setData(ClipboardData(text: entry.toPlainText()));
       if (mounted) {
-        showToast(context, l10n.appLogCopied);
+        showToast(context, l10n.chapterCommentsLogCopied);
       }
     } catch (e) {
       if (mounted) {

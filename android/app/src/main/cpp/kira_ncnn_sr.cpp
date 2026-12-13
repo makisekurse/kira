@@ -1,4 +1,5 @@
 #include "kira_ncnn_sr.h"
+#include "kira_native_common.h"
 
 #include <ncnn/allocator.h>
 #include <ncnn/cpu.h>
@@ -8,10 +9,7 @@
 #include <ncnn/pipelinecache.h>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cmath>
-#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,8 +21,8 @@
 #include <type_traits>
 #include <vector>
 
-#ifdef __ANDROID__
-#include <sys/resource.h>
+#if defined(__ARM_NEON) && defined(__aarch64__)
+#include <arm_neon.h>
 #endif
 
 namespace kira_ncnn {
@@ -34,67 +32,15 @@ namespace {
 constexpr int32_t kMinSrDimension = 16;
 constexpr int64_t kMaxUiYieldMs = 600;
 
-// Process-wide atomic generation counter; never freed, eliminating any raw
-// pointer UAF across Isolate shutdown/restart races.
-std::atomic<int32_t> g_cancel_generation{0};
+kira_native::UiYieldGate g_gate;
 
-// Process-wide UI interaction yield gate. Checked between tiles so active
-// page turns / manual scrolls get exclusive Adreno GPU access without
-// cancelling or losing in-flight super-resolution progress.
-std::atomic<int32_t> g_ui_busy{0};
-std::mutex g_ui_busy_mu;
-std::condition_variable g_ui_busy_cv;
-
-void lowerWorkerThreadPriority() {
-#ifdef __ANDROID__
-  thread_local bool priority_lowered = false;
-  if (!priority_lowered) {
-    priority_lowered = true;
-    // On Linux/Android, PRIO_PROCESS with who=0 adjusts the calling thread's
-    // nice value so tile pre/post-processing never preempts Flutter UI/Raster.
-    setpriority(PRIO_PROCESS, 0, 10);
-  }
-#endif
+inline bool isCancelled(const int32_t* cancel_gen_ptr, int32_t expected_gen) {
+  return g_gate.isCancelled(cancel_gen_ptr, expected_gen);
 }
 
-void copyError(const std::string& msg, char* buf, size_t cap) {
-  if (!buf || cap == 0) return;
-  const size_t n = std::min(msg.size(), cap - 1);
-  std::memcpy(buf, msg.data(), n);
-  buf[n] = '\0';
-}
-
-bool isCancelled(const int32_t* cancel_gen_ptr, int32_t expected_gen) {
-  if (cancel_gen_ptr) {
-    return __atomic_load_n(cancel_gen_ptr, __ATOMIC_ACQUIRE) != expected_gen;
-  }
-  if (expected_gen > 0) {
-    return g_cancel_generation.load(std::memory_order_acquire) != expected_gen;
-  }
-  return false;
-}
-
-// Returns true if the request was cancelled while yielding to UI interaction.
-bool waitWhileUiBusy(const int32_t* cancel_gen_ptr, int32_t expected_gen) {
-  if (g_ui_busy.load(std::memory_order_acquire) == 0) {
-    return isCancelled(cancel_gen_ptr, expected_gen);
-  }
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds(kMaxUiYieldMs);
-  std::unique_lock<std::mutex> lock(g_ui_busy_mu);
-  while (g_ui_busy.load(std::memory_order_acquire) != 0) {
-    if (isCancelled(cancel_gen_ptr, expected_gen)) {
-      return true;
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (now >= deadline) {
-      break;
-    }
-    const auto step =
-        std::min(deadline, now + std::chrono::milliseconds(25));
-    g_ui_busy_cv.wait_until(lock, step);
-  }
-  return isCancelled(cancel_gen_ptr, expected_gen);
+inline bool waitWhileUiBusy(const int32_t* cancel_gen_ptr,
+                            int32_t expected_gen) {
+  return g_gate.waitWhileUiBusy(cancel_gen_ptr, expected_gen, kMaxUiYieldMs);
 }
 
 inline int reflect101(int coord, int limit) {
@@ -244,7 +190,14 @@ ncnn::Mat buildPaddedTileMat(const uint8_t* src_rgba,
 
 bool hasAnyTransparency(const uint8_t* src_rgba, int width, int height) {
   const size_t pixels = static_cast<size_t>(width) * static_cast<size_t>(height);
-  for (size_t i = 0; i < pixels; ++i) {
+  size_t i = 0;
+#if defined(__ARM_NEON) && defined(__aarch64__)
+  for (; i + 16u <= pixels; i += 16u) {
+    const uint8x16x4_t px = vld4q_u8(src_rgba + i * 4u);
+    if (vminvq_u8(px.val[3]) != 255u) return true;
+  }
+#endif
+  for (; i < pixels; ++i) {
     if (src_rgba[i * 4u + 3u] != 255u) return true;
   }
   return false;
@@ -518,13 +471,9 @@ class Engine {
       return KIRA_NCNN_CANCELLED;
     }
 
-    // Always reclaim temporary Vulkan activation slabs on exit so unified RAM
-    // shared with Flutter Impeller never accumulates across manga pages.
-    struct ScratchGuard {
-      Engine* self;
-      ~ScratchGuard() { self->clearScratchAllocatorsLocked(); }
-    } scratch_guard{this};
-
+    // Keep pooled Vulkan activation/staging slabs warm across consecutive pages
+    // so P1/P2 batches reuse VkDeviceMemory without per-page driver churn.
+    // OOM retries below and kira_ncnn_trim_memory() still release scratch slabs.
     int32_t effective_tile = chooseEffectiveTileSize(tile_size);
     const bool has_alpha = hasAnyTransparency(src_rgba, width, height);
 
@@ -626,7 +575,7 @@ class Engine {
                             const int32_t* cancel_gen_ptr,
                             int32_t expected_gen,
                             std::string& err) {
-    lowerWorkerThreadPriority();
+    kira_native::lowerWorkerThreadPriority();
     const int xtiles = (width + effective_tile - 1) / effective_tile;
     const int ytiles = (height + effective_tile - 1) / effective_tile;
     const int out_full_w = width * scale_;
@@ -710,7 +659,34 @@ class Engine {
           const float* sg = out_g + src_row;
           const float* sb = out_b + src_row;
           if (!has_alpha) {
-            for (int x = 0; x < out_tile_w; ++x) {
+            int x = 0;
+#if defined(__ARM_NEON) && defined(__aarch64__)
+            const float32x4_t v_scale = vdupq_n_f32(255.0f);
+            const float32x4_t v_zero = vdupq_n_f32(0.0f);
+            const float32x4_t v_max = vdupq_n_f32(255.0f);
+            const uint8x8_t v_alpha = vdup_n_u8(255u);
+            auto pack8 = [&](const float* ptr) -> uint8x8_t {
+              const float32x4_t lo =
+                  vminq_f32(vmaxq_f32(vmulq_f32(vld1q_f32(ptr), v_scale), v_zero),
+                            v_max);
+              const float32x4_t hi = vminq_f32(
+                  vmaxq_f32(vmulq_f32(vld1q_f32(ptr + 4), v_scale), v_zero),
+                  v_max);
+              const uint16x8_t u16 = vcombine_u16(
+                  vqmovn_u32(vcvtnq_u32_f32(lo)),
+                  vqmovn_u32(vcvtnq_u32_f32(hi)));
+              return vqmovn_u16(u16);
+            };
+            for (; x + 8 <= out_tile_w; x += 8) {
+              uint8x8x4_t rgba;
+              rgba.val[0] = pack8(sr + x);
+              rgba.val[1] = pack8(sg + x);
+              rgba.val[2] = pack8(sb + x);
+              rgba.val[3] = v_alpha;
+              vst4_u8(dst_row + static_cast<size_t>(x) * 4u, rgba);
+            }
+#endif
+            for (; x < out_tile_w; ++x) {
               uint8_t* p = dst_row + static_cast<size_t>(x) * 4u;
               p[0] = clampToU8(sr[x]);
               p[1] = clampToU8(sg[x]);
@@ -868,13 +844,13 @@ KiraNcnnEngine* kira_ncnn_create(int32_t use_gpu,
                                  size_t err_cap) {
   auto* engine = new (std::nothrow) KiraNcnnEngine();
   if (!engine) {
-    kira_ncnn::copyError("Out of memory creating ncnn engine", err_buf,
-                         err_cap);
+    kira_native::copyError("Out of memory creating ncnn engine", err_buf,
+                           err_cap);
     return nullptr;
   }
   std::string err;
   if (!engine->impl.init(use_gpu, cache_dir, err)) {
-    kira_ncnn::copyError(err, err_buf, err_cap);
+    kira_native::copyError(err, err_buf, err_cap);
     delete engine;
     return nullptr;
   }
@@ -900,34 +876,19 @@ int32_t kira_ncnn_last_tile_size(const KiraNcnnEngine* engine) {
 }
 
 int32_t kira_ncnn_bump_generation(void) {
-  const int32_t next =
-      kira_ncnn::g_cancel_generation.fetch_add(1, std::memory_order_acq_rel) +
-      1;
-  {
-    std::lock_guard<std::mutex> lock(kira_ncnn::g_ui_busy_mu);
-  }
-  kira_ncnn::g_ui_busy_cv.notify_all();
-  return next;
+  return kira_ncnn::g_gate.bumpGeneration();
 }
 
 int32_t kira_ncnn_current_generation(void) {
-  return kira_ncnn::g_cancel_generation.load(std::memory_order_acquire);
+  return kira_ncnn::g_gate.currentGeneration();
 }
 
 void kira_ncnn_set_ui_busy(int32_t busy) {
-  const int32_t normalized = busy != 0 ? 1 : 0;
-  const int32_t prev =
-      kira_ncnn::g_ui_busy.exchange(normalized, std::memory_order_acq_rel);
-  if (prev != 0 && normalized == 0) {
-    {
-      std::lock_guard<std::mutex> lock(kira_ncnn::g_ui_busy_mu);
-    }
-    kira_ncnn::g_ui_busy_cv.notify_all();
-  }
+  kira_ncnn::g_gate.setUiBusy(busy);
 }
 
 int32_t kira_ncnn_is_ui_busy(void) {
-  return kira_ncnn::g_ui_busy.load(std::memory_order_acquire);
+  return kira_ncnn::g_gate.isUiBusy();
 }
 
 void kira_ncnn_trim_memory(KiraNcnnEngine* engine) {
@@ -947,13 +908,13 @@ int32_t kira_ncnn_load_model(KiraNcnnEngine* engine,
                              char* err_buf,
                              size_t err_cap) {
   if (!engine) {
-    kira_ncnn::copyError("Engine is null", err_buf, err_cap);
+    kira_native::copyError("Engine is null", err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
   std::string err;
   if (!engine->impl.loadModel(param_path, bin_path, input_blob, output_blob,
                               scale, prepadding, sync_gap, err)) {
-    kira_ncnn::copyError(err, err_buf, err_cap);
+    kira_native::copyError(err, err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
   return KIRA_NCNN_OK;
@@ -970,7 +931,7 @@ int32_t kira_ncnn_upscale_rgba(KiraNcnnEngine* engine,
                                char* err_buf,
                                size_t err_cap) {
   if (!engine) {
-    kira_ncnn::copyError("Engine is null", err_buf, err_cap);
+    kira_native::copyError("Engine is null", err_buf, err_cap);
     return KIRA_NCNN_ERR;
   }
   std::string err;
@@ -978,7 +939,7 @@ int32_t kira_ncnn_upscale_rgba(KiraNcnnEngine* engine,
       src_rgba, width, height, dst_rgba, tile_size, cancel_gen_ptr,
       expected_gen, err);
   if (rc == KIRA_NCNN_ERR) {
-    kira_ncnn::copyError(err, err_buf, err_cap);
+    kira_native::copyError(err, err_buf, err_cap);
   }
   return rc;
 }

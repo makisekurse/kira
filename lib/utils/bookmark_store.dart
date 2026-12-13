@@ -123,6 +123,8 @@ class BookmarkStore extends ChangeNotifier {
 
   final List<ComicBookmark> _bookmarks = [];
   final List<ComicBookmarkGroup> _groups = [];
+  final Set<String> _bookmarkIds = {};
+  final Set<String> _groupPathWords = {};
   bool _loaded = false;
   bool _restoring = false;
   final Set<Future<void>> _writes = {};
@@ -131,6 +133,15 @@ class BookmarkStore extends ChangeNotifier {
 
   /// 曾收藏过的漫画（含书签已删光的），按最近一次加书签的时间倒序。
   List<ComicBookmarkGroup> get groups => List.unmodifiable(_groups);
+
+  void _rebuildIndices() {
+    _bookmarkIds
+      ..clear()
+      ..addAll(_bookmarks.map((b) => b.id));
+    _groupPathWords
+      ..clear()
+      ..addAll(_groups.map((g) => g.pathWord));
+  }
 
   Future<void> ensureLoaded() async {
     if (_loaded) return;
@@ -180,6 +191,7 @@ class BookmarkStore extends ChangeNotifier {
         // 同上：损坏时视为空，下次写入覆盖。
       }
     }
+    _rebuildIndices();
     _syncGroupsFromBookmarks();
   }
 
@@ -189,7 +201,7 @@ class BookmarkStore extends ChangeNotifier {
   void _syncGroupsFromBookmarks() {
     var added = false;
     for (final bookmark in _bookmarks) {
-      if (hasGroup(bookmark.pathWord)) continue;
+      if (!_groupPathWords.add(bookmark.pathWord)) continue;
       _groups.add(
         ComicBookmarkGroup(
           pathWord: bookmark.pathWord,
@@ -205,15 +217,10 @@ class BookmarkStore extends ChangeNotifier {
   }
 
   bool isBookmarked(String chapterUuid, int page) =>
-      _bookmarks.any((b) => b.chapterUuid == chapterUuid && b.page == page);
+      _bookmarkIds.contains('$chapterUuid:$page');
 
   /// 该漫画是否已在书签页占有一个分组（不论组内是否还有书签）。
-  bool hasGroup(String pathWord) {
-    for (final group in _groups) {
-      if (group.pathWord == pathWord) return true;
-    }
-    return false;
-  }
+  bool hasGroup(String pathWord) => _groupPathWords.contains(pathWord);
 
   /// 只登记分组、不加具体书签：详情页的「加入书签」入口。
   Future<void> addGroup({
@@ -385,6 +392,7 @@ class BookmarkStore extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
+    _rebuildIndices();
     final writing = _write();
     _writes.add(writing);
     try {
@@ -422,6 +430,8 @@ class BookmarkStore extends ChangeNotifier {
     _loaded = false;
     _bookmarks.clear();
     _groups.clear();
+    _bookmarkIds.clear();
+    _groupPathWords.clear();
     await ensureLoaded();
     notifyListeners();
   }
@@ -431,6 +441,8 @@ class BookmarkStore extends ChangeNotifier {
   void debugReset() {
     _bookmarks.clear();
     _groups.clear();
+    _bookmarkIds.clear();
+    _groupPathWords.clear();
     _loaded = false;
   }
 }

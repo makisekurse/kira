@@ -194,28 +194,14 @@ class _OnlineNovelHistoryTabState extends ConsumerState<_OnlineNovelHistoryTab>
     final l10n = AppLocalizations.of(context)!;
     setState(() => _deleting = true);
     try {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.browseHistoryClearTitle),
-          content: Text(l10n.browseHistoryClearContent(l10n.historyTabNovel)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.cacheClearButton),
-            ),
-          ],
-        ),
+      final confirmed = await showConfirmDialog(
+        context,
+        title: l10n.browseHistoryClearTitle,
+        content: l10n.browseHistoryClearContent(l10n.novelTitle),
+        confirmLabel: l10n.cacheClearButton,
       );
       // 确认期间切换账号时，不能清空另一个账号的记录。
-      if (confirmed != true ||
-          !mounted ||
-          scope != _api.cacheScope ||
-          _unauthorized) {
+      if (!confirmed || !mounted || scope != _api.cacheScope || _unauthorized) {
         return;
       }
       final generation = ++_generation;
@@ -230,7 +216,7 @@ class _OnlineNovelHistoryTabState extends ConsumerState<_OnlineNovelHistoryTab>
         _offset = _total = 0;
         _error = _moreError = null;
       });
-      showToast(context, l10n.browseHistoryCleared(l10n.historyTabNovel));
+      showToast(context, l10n.browseHistoryCleared(l10n.novelTitle));
     } catch (error, stack) {
       _log(error, stack, 'clear');
       if (mounted && scope == _api.cacheScope) {
@@ -258,6 +244,39 @@ class _OnlineNovelHistoryTabState extends ConsumerState<_OnlineNovelHistoryTab>
     );
     if (mounted && scope == _scope) await _load();
   }
+
+  Widget _buildHistoryCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    NovelBrowseEntry entry, {
+    required bool hugText,
+  }) => _HistoryCardShell(
+    onTap: () => _open(entry),
+    cover: NovelCover(url: entry.book.cover),
+    title: entry.book.name,
+    subtitle: entry.book.authors.isEmpty
+        ? null
+        : entry.book.authors.map((author) => author.name).join(' / '),
+    lastBrowseName: entry.lastChapterName,
+    latestName: entry.book.lastChapterName,
+    hugText: hugText,
+    metadata: [
+      _HistoryMetaItem(
+        icon: Icons.local_fire_department,
+        label: _BrowseHistoryPageState.formatPopular(
+          context,
+          entry.book.popular,
+        ),
+      ),
+      if (entry.book.datetimeUpdated.isNotEmpty)
+        _HistoryMetaItem(
+          icon: Icons.schedule,
+          label: l10n.browseHistoryUpdatedAt(
+            TimeFormat.relativeOf(entry.book.datetimeUpdated, l10n),
+          ),
+        ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -328,7 +347,7 @@ class _OnlineNovelHistoryTabState extends ConsumerState<_OnlineNovelHistoryTab>
             SliverFillRemaining(
               hasScrollBody: false,
               child: NovelEmptyView(
-                message: l10n.browseHistoryEmptyTitle(l10n.historyTabNovel),
+                message: l10n.browseHistoryEmptyTitle(l10n.novelTitle),
                 icon: Icons.history_rounded,
               ),
             )
@@ -340,7 +359,7 @@ class _OnlineNovelHistoryTabState extends ConsumerState<_OnlineNovelHistoryTab>
                   children: [
                     Expanded(
                       child: Text(
-                        l10n.browseHistoryTotal(_total, l10n.historyTabNovel),
+                        l10n.browseHistoryTotal(_total, l10n.novelTitle),
                         style: AppTypography.meta(
                           tt,
                         )?.copyWith(color: cs.onSurfaceVariant),
@@ -369,51 +388,42 @@ class _OnlineNovelHistoryTabState extends ConsumerState<_OnlineNovelHistoryTab>
               ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(hp, 0, hp, AppSpacing.lg),
-              sliver: SliverToBoxAdapter(
-                child: LayoutBuilder(
-                  builder: (context, constraints) => Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      for (final entry in _items)
-                        _HistoryCardShell(
-                          onTap: () => _open(entry),
-                          cover: NovelCover(url: entry.book.cover),
-                          title: entry.book.name,
-                          subtitle: entry.book.authors.isEmpty
-                              ? null
-                              : entry.book.authors
-                                    .map((author) => author.name)
-                                    .join(' / '),
-                          lastBrowseName: entry.lastChapterName,
-                          latestName: entry.book.lastChapterName,
-                          hugText:
-                              constraints.maxWidth >=
-                              ScreenLayout.wideBreakpoint,
-                          metadata: [
-                            _HistoryMetaItem(
-                              icon: Icons.local_fire_department,
-                              label: _BrowseHistoryPageState.formatPopular(
+              sliver:
+                  (MediaQuery.sizeOf(context).width - hp * 2) <
+                      ScreenLayout.wideBreakpoint
+                  ? SliverList.separated(
+                      itemCount: _items.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.sm),
+                      itemBuilder: (context, index) => _buildHistoryCard(
+                        context,
+                        l10n,
+                        _items[index],
+                        hugText: false,
+                      ),
+                    )
+                  : SliverList.separated(
+                      itemCount: (_items.length + 5) ~/ 6,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.sm),
+                      itemBuilder: (context, chunk) {
+                        final start = chunk * 6;
+                        final end = (start + 6).clamp(0, _items.length);
+                        return Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            for (var i = start; i < end; i++)
+                              _buildHistoryCard(
                                 context,
-                                entry.book.popular,
-                              ),
-                            ),
-                            if (entry.book.datetimeUpdated.isNotEmpty)
-                              _HistoryMetaItem(
-                                icon: Icons.schedule,
-                                label: l10n.browseHistoryUpdatedAt(
-                                  TimeFormat.relativeOf(
-                                    entry.book.datetimeUpdated,
-                                    l10n,
-                                  ),
-                                ),
+                                l10n,
+                                _items[i],
+                                hugText: true,
                               ),
                           ],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+                        );
+                      },
+                    ),
             ),
             if (_offset < _total || _moreError != null)
               SliverToBoxAdapter(

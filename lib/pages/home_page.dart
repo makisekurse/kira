@@ -22,7 +22,6 @@ import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
 import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
-import '../utils/comic_theme_enricher.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/network_error.dart';
@@ -33,6 +32,7 @@ import '../widgets/branch_bottom_slack.dart';
 import '../widgets/collapsible_content.dart';
 import '../widgets/comic_card_surface.dart';
 import '../widgets/comic_hero_tags.dart';
+import '../widgets/comic_info_chips.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/crossfade_carousel.dart';
 import '../widgets/error_retry_view.dart';
@@ -83,7 +83,7 @@ double _copySectionContentWidth(
   if (constraints.maxWidth.isFinite && constraints.maxWidth > 0) {
     return constraints.maxWidth;
   }
-  final screenWidth = MediaQuery.of(context).size.width;
+  final screenWidth = MediaQuery.sizeOf(context).width;
   final contentWidth = screenWidth.clamp(0.0, 900.0).toDouble();
   return math.max(1.0, contentWidth - 56);
 }
@@ -105,7 +105,6 @@ class _HomePageState extends ConsumerState<HomePage>
   void initState() {
     super.initState();
     _user.addListener(handleSettingsChanged);
-    _user.general.addListener(_onFilterSettingsChanged);
     _themeIndex.addListener(_onThemeIndexChanged);
     _activeSource = _user.mangaHomeSource;
     deferInitialLoadToBranchActivation();
@@ -122,15 +121,8 @@ class _HomePageState extends ConsumerState<HomePage>
   @override
   void dispose() {
     _themeIndex.removeListener(_onThemeIndexChanged);
-    _user.general.removeListener(_onFilterSettingsChanged);
     _user.removeListener(handleSettingsChanged);
     super.dispose();
-  }
-
-  void _onFilterSettingsChanged() {
-    if (!mounted) return;
-    _kickFilterIndexing();
-    setState(() {});
   }
 
   void _onThemeIndexChanged() {
@@ -139,26 +131,12 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 
   void _kickFilterIndexing([Iterable<Comic> candidates = const []]) {
-    final settings = _user.general;
-    if (!settings.isComicFilterActive || settings.comicBlockedThemes.isEmpty) {
-      return;
-    }
-    unawaited(
-      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
-        settings.comicBlockedThemes,
-        settings: settings,
-        themeIndex: _themeIndex,
-        preferredSource: _isCopySource ? 'copy' : 'hot',
-      ),
-    );
-    final items = candidates.isNotEmpty ? candidates : _currentHomeComics();
-    if (items.isEmpty) return;
-    ComicThemeEnricher.instance.enqueue(
-      items,
-      scope: 'home',
-      alwaysEnrich: false,
-      settings: settings,
+    ComicBlockedThemeSyncer.instance.kickIndexing(
+      settings: _user.general,
       themeIndex: _themeIndex,
+      visibleComics: candidates.isNotEmpty ? candidates : _currentHomeComics(),
+      scope: 'home',
+      preferredSource: _isCopySource ? 'copy' : 'hot',
     );
   }
 

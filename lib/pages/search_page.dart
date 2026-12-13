@@ -20,7 +20,6 @@ import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
 import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
-import '../utils/comic_theme_enricher.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';

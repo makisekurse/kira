@@ -57,8 +57,29 @@ class BackupSettings {
   }) : _preferences = preferences ?? SharedBackupPreferences(),
        _secrets = secrets ?? SecureCredentialStore();
 
+  static final RegExp _lineBreakPattern = RegExp(r'[\r\n]');
+
+  static const _settingsKeys = <String>[
+    configKey,
+    enabledKey,
+    encryptionKey,
+    retentionLimitKey,
+    scheduleEnabledKey,
+    scheduleValueKey,
+    scheduleUnitKey,
+    lastAutoBackupKey,
+  ];
+
+  Future<Map<String, Object>> _readSettingsKeys(Iterable<String> keys) {
+    final preferences = _preferences;
+    if (preferences is SharedBackupPreferences) {
+      return preferences.readKeys(keys);
+    }
+    return preferences.readAll();
+  }
+
   Future<BackupSettingsData> load() async {
-    final prefs = await _preferences.readAll();
+    final prefs = await _readSettingsKeys(_settingsKeys);
     final raw = prefs[configKey];
     WebDavConfig? config;
     if (raw is String) {
@@ -125,7 +146,7 @@ class BackupSettings {
     WebDavCredentials credentials,
   ) async {
     if (credentials.username.contains(':') ||
-        credentials.username.contains(RegExp(r'[\r\n]'))) {
+        credentials.username.contains(_lineBreakPattern)) {
       throw const WebDavException(WebDavErrorCode.invalidConfiguration);
     }
     await _secrets.writeWebDavCredentials(
@@ -156,8 +177,9 @@ class BackupSettings {
   /// 收起状态），也避免显式值缺失时按「没有配置」推断成关闭。
   Future<void> clearConnection() async {
     await _secrets.writeWebDavCredentials(null);
-    final prefs = await _preferences.readAll();
-    for (final key in [configKey, scheduleEnabledKey, lastAutoBackupKey]) {
+    const keysToRemove = [configKey, scheduleEnabledKey, lastAutoBackupKey];
+    final prefs = await _readSettingsKeys(keysToRemove);
+    for (final key in keysToRemove) {
       if (prefs.containsKey(key)) await _preferences.remove(key);
     }
     await _preferences.write(enabledKey, true);

@@ -186,6 +186,19 @@ class OfflinePackService {
       ...srComicByPathWord.keys,
     };
 
+    // 收集全部已下载章节目录，一次性放入后台 Isolate 统计体积，避免主线程上万次异步系统调用。
+    final chapterDirsToMeasure = <(String, String), String>{};
+    for (final pathWord in allPathWords) {
+      for (final ch in downloads.downloadedChapters(pathWord)) {
+        chapterDirsToMeasure[(pathWord, ch.chapterUuid)] = downloads
+            .chapterDirectoryFor(pathWord, ch.chapterUuid)
+            .path;
+      }
+    }
+    final measuredOriginals = chapterDirsToMeasure.isEmpty
+        ? const <(String, String), ({int fileCount, int bytes})>{}
+        : await Isolate.run(() => _measureChaptersSync(chapterDirsToMeasure));
+
     final result = <OfflinePackComicOption>[];
     for (final pathWord in allPathWords) {
       final localEntry = localComicByPathWord[pathWord];
@@ -217,13 +230,9 @@ class OfflinePackService {
       for (final uuid in orderedUuids) {
         final dl = dlByUuid[uuid];
         final sr = srByUuid[uuid];
-        var origCount = 0;
-        var origBytes = 0;
-        if (dl != null) {
-          final stats = await _measureChapterOriginals(pathWord, uuid);
-          origCount = stats.fileCount;
-          origBytes = stats.bytes;
-        }
+        final stats = dl != null ? measuredOriginals[(pathWord, uuid)] : null;
+        final origCount = stats?.fileCount ?? 0;
+        final origBytes = stats?.bytes ?? 0;
         final hasOriginals = dl != null && origCount > 0;
         final hasSr = sr != null && sr.pageCount > 0;
         if (!hasOriginals && !hasSr) continue;
@@ -539,30 +548,31 @@ class OfflinePackService {
 
   // ── 内部工具方法 ──────────────────────────────────────────────────────────
 
-  Future<({int fileCount, int bytes})> _measureChapterOriginals(
-    String pathWord,
-    String chapterUuid,
-  ) async {
-    final dir = downloads.chapterDirectoryFor(pathWord, chapterUuid);
-    if (!await dir.exists()) return (fileCount: 0, bytes: 0);
-    var count = 0;
-    var bytes = 0;
-    await for (final entity in dir.list(followLinks: false)) {
-      if (entity is! File) continue;
-      final name = p.basename(entity.path);
-      if (name == 'chapter.json' || name.endsWith('.tmp')) continue;
-      count++;
-      bytes += await _safeLengthAsync(entity);
+  static Map<(String, String), ({int fileCount, int bytes})>
+  _measureChaptersSync(Map<(String, String), String> dirs) {
+    final result = <(String, String), ({int fileCount, int bytes})>{};
+    for (final entry in dirs.entries) {
+      final dir = Directory(entry.value);
+      if (!dir.existsSync()) {
+        result[entry.key] = (fileCount: 0, bytes: 0);
+        continue;
+      }
+      var count = 0;
+      var bytes = 0;
+      try {
+        for (final entity in dir.listSync(followLinks: false)) {
+          if (entity is! File) continue;
+          final name = p.basename(entity.path);
+          if (name == 'chapter.json' || name.endsWith('.tmp')) continue;
+          count++;
+          try {
+            bytes += entity.lengthSync();
+          } catch (_) {}
+        }
+      } catch (_) {}
+      result[entry.key] = (fileCount: count, bytes: bytes);
     }
-    return (fileCount: count, bytes: bytes);
-  }
-
-  Future<int> _safeLengthAsync(File file) async {
-    try {
-      return await file.length();
-    } catch (_) {
-      return 0;
-    }
+    return result;
   }
 }
 
@@ -1201,6 +1211,20 @@ void _importPackWorkerEntry(Map<String, Object?> args) {
               continue;
             }
             targetProfileDir.createSync(recursive: true);
+            final existingByPage = <int, List<File>>{};
+            try {
+              for (final entity in targetProfileDir.listSync(
+                followLinks: false,
+              )) {
+                if (entity is! File) continue;
+                final idx = SrDiskCache.parseCachedPageIndex(
+                  p.basename(entity.path),
+                );
+                if (idx != null) {
+                  (existingByPage[idx] ??= <File>[]).add(entity);
+                }
+              }
+            } catch (_) {}
 
             for (final fileKv in filesMap.entries) {
               final fileName = fileKv.key;
@@ -1209,15 +1233,12 @@ void _importPackWorkerEntry(Map<String, Object?> args) {
               final pageIdx = SrDiskCache.parseCachedPageIndex(fileName);
               if (pageIdx == null) continue;
 
-              final existingForPage = _findExistingSrPageFilesSync(
-                targetProfileDir,
-                pageIdx,
-              );
+              final existingForPage = existingByPage[pageIdx] ?? const <File>[];
               if (!overwrite && existingForPage.isNotEmpty) {
                 chapterSkippedAny = true;
                 continue;
               }
-              if (overwrite) {
+              if (overwrite && existingForPage.isNotEmpty) {
                 for (final oldFile in existingForPage) {
                   overwrittenSrPaths.add(oldFile.path);
                   try {
@@ -1419,17 +1440,6 @@ Map<String, dynamic> _rewriteImportedChapterJsonSync(
   }).toList();
   map['contents'] = contents;
   return map;
-}
-
-List<File> _findExistingSrPageFilesSync(Directory profileDir, int pageIndex) {
-  final matches = <File>[];
-  for (final ext in const ['jpg', 'webp', 'jpeg']) {
-    final f = File(p.join(profileDir.path, '$pageIndex.$ext'));
-    if (f.existsSync()) {
-      matches.add(f);
-    }
-  }
-  return matches;
 }
 
 void _extractArchiveFileSync(ArchiveFile entry, String destPath) {

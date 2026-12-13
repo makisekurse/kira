@@ -11,6 +11,7 @@ import '../theme/app_spacing.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/download_manager.dart' show LocalComicEntry;
 import '../utils/toast.dart';
+import 'app_confirm_dialog.dart';
 
 /// Abstraction over local content entries for the list page.
 abstract class LocalContentEntry {
@@ -187,27 +188,15 @@ class _LocalContentListPageState extends State<LocalContentListPage> {
   Future<void> _deleteSelected() async {
     if (_selectedPathWords.isEmpty) return;
     final count = _selectedPathWords.length;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        final l10n = AppLocalizations.of(context)!;
-        return AlertDialog(
-          title: Text(widget.deleteDialogTitle),
-          content: Text(widget.deleteDialogContent(count)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.deleteButton),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed != true) return;
+    final l10n = AppLocalizations.of(context)!;
+    if (!await showConfirmDialog(
+      context,
+      title: widget.deleteDialogTitle,
+      content: widget.deleteDialogContent(count),
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
 
     await widget.deleteLocalItems(_selectedPathWords);
     if (!mounted) return;
@@ -482,6 +471,13 @@ class _LocalContentCard extends StatelessWidget {
                                 child: Image.file(
                                   File(coverPath),
                                   fit: BoxFit.cover,
+                                  cacheWidth:
+                                      (200 *
+                                              MediaQuery.devicePixelRatioOf(
+                                                context,
+                                              ))
+                                          .round()
+                                          .clamp(160, 720),
                                   errorBuilder: (_, _, _) => ColoredBox(
                                     color: cs.surfaceContainerHighest,
                                     child: Icon(

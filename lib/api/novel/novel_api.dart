@@ -52,7 +52,7 @@ class NovelRequestIdentity {
   final String _version;
   final String? _token;
 
-  const NovelRequestIdentity._(
+  NovelRequestIdentity._(
     this._owner,
     this.generation,
     this._accountRevision,
@@ -61,8 +61,9 @@ class NovelRequestIdentity {
     this._token,
   );
 
-  String get cacheScope =>
-      sha256.convert(utf8.encode('$_host\n${_token ?? ''}')).toString();
+  late final String cacheScope = sha256
+      .convert(utf8.encode('$_host\n${_token ?? ''}'))
+      .toString();
 }
 
 /// Preserve the access response for the reader's login/locked/empty UI.

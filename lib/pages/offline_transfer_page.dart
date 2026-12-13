@@ -14,6 +14,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_status_colors.dart';
 import '../theme/app_typography.dart';
 import '../utils/app_logger.dart';
+import '../utils/dir_stats.dart';
 import '../utils/download_directory.dart';
 import '../utils/download_manager.dart';
 import '../utils/offline_transfer/offline_pack_service.dart';
@@ -22,6 +23,7 @@ import '../utils/saf_file_exporter.dart';
 import '../utils/sr_disk_cache.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 
 part 'offline_transfer/export_tab.dart';
 part 'offline_transfer/import_tab.dart';
@@ -83,12 +85,4 @@ class _OfflineTransferPageState extends State<OfflineTransferPage>
   }
 }
 
-String _formatPackBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  final kb = bytes / 1024;
-  if (kb < 1024) return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
-  final mb = kb / 1024;
-  if (mb < 1024) return '${mb.toStringAsFixed(mb < 100 ? 1 : 0)} MB';
-  final gb = mb / 1024;
-  return '${gb.toStringAsFixed(2)} GB';
-}
+String _formatPackBytes(int bytes) => formatStorageBytes(bytes);

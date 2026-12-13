@@ -21,6 +21,10 @@ class _ShimmerShellState extends State<ShimmerShell>
     vsync: this,
     duration: const Duration(milliseconds: 1100),
   );
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.30,
+    end: 0.45,
+  ).animate(_controller);
 
   @override
   void didChangeDependencies() {
@@ -41,14 +45,7 @@ class _ShimmerShellState extends State<ShimmerShell>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final alpha = 0.15 + 0.15 * _controller.value;
-        return Opacity(opacity: alpha + 0.15, child: child);
-      },
-      child: widget.child,
-    );
+    return FadeTransition(opacity: _opacity, child: widget.child);
   }
 }
 

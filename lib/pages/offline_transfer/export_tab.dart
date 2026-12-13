@@ -57,26 +57,15 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
       0,
       (sum, f) => sum + f.sizeBytes,
     );
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清空暂存资源包'),
-        content: Text(
+    final confirmed = await showConfirmDialog(
+      context,
+      title: '清空暂存资源包',
+      content:
           '将删除 ${_exportedPacks.length} 个已导出的 .kirapack 文件（共 ${_formatPackBytes(totalBytes)}），不影响已下载的本地漫画与超分缓存。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('全部删除'),
-          ),
-        ],
-      ),
+      cancelLabel: '取消',
+      confirmLabel: '全部删除',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final count = await OfflinePackService.clearExportedPacks();
     if (!mounted) return;
     setState(() => _lastResult = null);
@@ -257,28 +246,17 @@ class _OfflinePackExportTabState extends State<_OfflinePackExportTab>
       );
       if (!mounted) return;
       if (!writable) {
-        final fallback = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('自定义导出目录不可写'),
-            content: Text(
+        final fallback = await showConfirmDialog(
+          context,
+          title: '自定义导出目录不可写',
+          content:
               '当前目录无直接写入权限（可能未授予所有文件访问权限，或所选媒体目录受系统限制）：\n'
               '$targetCustomDir\n\n'
               '是否改为导出到默认暂存目录？（生成后可直接「保存到手机目录」或「一键分享」）',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('改用默认目录导出'),
-              ),
-            ],
-          ),
+          cancelLabel: '取消',
+          confirmLabel: '改用默认目录导出',
         );
-        if (fallback != true || !mounted) return;
+        if (!fallback || !mounted) return;
         setState(() => _customOutputDir = null);
         targetCustomDir = null;
       }

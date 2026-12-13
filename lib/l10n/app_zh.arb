@@ -6,16 +6,49 @@
   "localHistorySearchHint": "搜索作品名",
   "localHistorySearchEmpty": "没有匹配的作品",
   "localHistoryTotal": "共 {count} 条阅读记录",
-  "@localHistoryTotal": {"placeholders": {"count": {"type": "int"}}},
+  "@localHistoryTotal": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "localHistoryPageProgress": "第 {page} / {total} 页",
-  "@localHistoryPageProgress": {"placeholders": {"page": {"type": "int"}, "total": {"type": "int"}}},
+  "@localHistoryPageProgress": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "localHistoryRemoveConfirm": "确定移除《{name}》的本机阅读进度和已读标记吗？不会删除下载内容、书签或在线记录。",
-  "@localHistoryRemoveConfirm": {"placeholders": {"name": {"type": "String"}}},
+  "@localHistoryRemoveConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "localHistoryClearConfirm": "确定清空本机所有{type}阅读进度和已读标记吗？不会删除下载内容、书签或在线记录。",
-  "@localHistoryClearConfirm": {"placeholders": {"type": {"type": "String"}}},
+  "@localHistoryClearConfirm": {
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
   "browseHistorySeenLabel": "看到",
   "browseHistoryUpdatedAt": "更新于 {time}",
-  "@browseHistoryUpdatedAt": {"placeholders": {"time": {"type": "String"}}},
+  "@browseHistoryUpdatedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "comicTabLabel": "漫画",
   "novelTitle": "轻小说",
   "novelDownloadUnavailable": "该卷未下载或本地文件已损坏，请前往下载中心重新下载。",
@@ -28,7 +61,6 @@
   "discoverTabLabel": "发现",
   "searchFilterAll": "全部",
   "searchEmptyResults": "没有找到相关漫画，试试其他关键词",
-  "searchRequestFailed": "搜索失败，请重试",
   "discoverEmptyResults": "暂无符合条件的漫画，试试其他筛选条件",
   "discoverRequestFailed": "漫画加载失败，请重试",
   "discoverFiltersFailed": "筛选项加载失败，请重试",
@@ -146,9 +178,7 @@
   "sortNormal": "正序（旧→新）",
   "openDownloadFolder": "打开下载位置",
   "batchManage": "批量管理",
-  "comicLabel": "漫画",
   "hasUpdate": "有更新",
-  "updateBadge": "更新",
   "refreshedAt": "刷新于 {time}",
   "@refreshedAt": {
     "placeholders": {
@@ -160,7 +190,6 @@
   "sortByUpdate": "按更新",
   "sortByFavorite": "按收藏",
   "sortByRead": "按阅读",
-  "sortLabel": "排序",
   "sortMethod": "排序方式",
   "sortByUpdateTime": "作品更新时间",
   "sortByUpdateTimeDesc": "按{type}最新章节的更新时间排序",
@@ -320,14 +349,6 @@
   "logoutConfirmContent": "确定要退出登录吗？",
   "userInfoRefreshedToast": "用户信息已刷新",
   "userInfoRefreshFailedToast": "刷新失败，请重试",
-  "userInfoRefreshFailedDetail": "刷新失败：{detail}",
-  "@userInfoRefreshFailedDetail": {
-    "placeholders": {
-      "detail": {
-        "type": "String"
-      }
-    }
-  },
   "tokenUnavailableToast": "暂无可复制的令牌",
   "tokenCopiedToast": "令牌已复制",
   "appearanceTitle": "外观",
@@ -352,14 +373,12 @@
   "appearanceFloatingNavTitle": "悬浮导航栏",
   "appearanceRefreshRateTitle": "屏幕刷新率",
   "appearanceThemeMode": "主题模式",
-  "appearanceSystemMode": "系统",
   "appearanceLightMode": "浅色",
   "appearanceDarkMode": "深色",
   "appearanceDarkCoverBrightness": "暗色模式封面亮度",
   "appearanceCardShadowSize": "统一阴影大小",
   "appearanceTextScale": "全局文字缩放",
   "appearanceThemeStyle": "主题风格",
-  "appearanceThemeColor": "主题配色",
   "appearanceDynamicColor": "动态颜色",
   "appearanceAmoledDark": "AMOLED 纯黑模式",
   "appearanceReduceMotionTitle": "减少动画",
@@ -373,7 +392,6 @@
   },
   "appearanceRefreshRateSaved": "刷新率偏好已保存",
   "appearanceAutoSystem": "自动（跟随系统）",
-  "appearanceAutoShort": "自动",
   "appearanceAutoRefreshRate": "自动 · {rate}Hz",
   "@appearanceAutoRefreshRate": {
     "placeholders": {
@@ -425,7 +443,6 @@
   "appearanceFontDownloadFailed": "字体下载失败",
   "appearanceFontDownloadTooltip": "下载字体",
   "appearanceFontNotDownloaded": "未下载",
-  "appearanceFontDownloadTitle": "下载字体",
   "appearanceFontDownloadPrompt": "字体 {fontName} 尚未下载，是否现在下载并应用？",
   "@appearanceFontDownloadPrompt": {
     "placeholders": {
@@ -448,7 +465,6 @@
       }
     }
   },
-  "appearanceCustomFontBadge": "自定义",
   "appearanceImportLocalFont": "从本地导入字体",
   "appearanceImportFontInvalid": "无法读取该字体文件，请选择有效的 .ttf / .otf 字体",
   "appearanceImportFontFailed": "导入字体失败：{error}",
@@ -469,7 +485,6 @@
     }
   },
   "cacheFontSection": "字体缓存",
-  "cacheFontLabel": "下载字体",
   "cacheFontDesc": "已下载的字体文件，删除后将恢复为系统默认字体。",
   "cacheClearFontTitle": "清除字体缓存",
   "cacheClearFontContent": "确定要删除 {count} 个字体文件（{size}）吗？删除后将恢复为系统默认字体。",
@@ -545,7 +560,6 @@
   "networkAdvancedSettings": "高级设置",
   "networkCopyLoginDomain": "拷贝登录域名",
   "networkCopyLoginDomainHint": "拷贝账号登录接口使用的域名，登录失败时可切换重试",
-  "networkCopyLoginDomainDefault": "默认",
   "networkCopyLoginDomainCustom": "自定义",
   "networkCopyLoginDomainEditTitle": "修改登录域名",
   "networkCopyLoginDomainDuplicate": "该域名已在列表中",
@@ -649,106 +663,18 @@
   "networkModeFixedNodeShort": "节点",
   "networkCurrentInUse": "使用中",
   "networkNodesSectionTitle": "线路与节点",
-  "aiConfigTitle": "AI配置",
-  "aiConfigNewChat": "新对话",
-  "aiConfigProvidersTitle": "AI 供应商",
-  "aiConfigAdd": "新增",
-  "aiConfigProviderSummary": "{count} 个模型 · {format}\n{baseUrl}",
-  "@aiConfigProviderSummary": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "format": {
-        "type": "String"
-      },
-      "baseUrl": {
-        "type": "String"
-      }
-    }
-  },
   "aiConfigEdit": "编辑",
-  "aiConfigCustomProvider": "自定义供应商",
-  "aiConfigZhipuName": "智谱清言",
-  "aiConfigAddModel": "添加模型",
-  "aiConfigModelIdLabel": "模型 ID",
-  "aiConfigFillBaseUrlAndApiKey": "请先填写 Base URL 和 API Key",
-  "aiConfigFetchModelsFailed": "获取模型失败：{error}",
-  "@aiConfigFetchModelsFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "aiConfigNoAvailableModels": "未获取到可用模型",
-  "aiConfigSearchModel": "搜索模型",
-  "aiConfigAddSelected": "添加所选",
-  "aiConfigAddProvider": "新增供应商",
-  "aiConfigEditProvider": "编辑供应商",
-  "aiConfigProviderNameLabel": "供应商名称",
-  "aiConfigCustomNameLabel": "自定义名称",
-  "aiConfigCustomNameHint": "OpenAI / One API / 自定义",
-  "aiConfigApiFormatLabel": "接口格式",
-  "aiConfigDefaultModelLabel": "默认模型",
-  "aiConfigNoSelection": "未选择",
-  "aiConfigFetch": "获取模型",
-  "aiConfigClear": "清空",
-  "aiConfigGetZhipuApiKey": "获取智谱 API 密钥",
-  "aiConfigAgnesName": "Agnes",
-  "aiConfigGetAgnesApiKey": "获取 Agnes API 密钥",
-  "aiConfigProviderSaved": "供应商已保存",
-  "aiConfigConfigureBaseUrlAndApiKey": "请先配置 Base URL 和 API 密钥",
-  "aiConfigModelReturnedEmpty": "(模型未返回内容)",
-  "aiConfigRequestFailed": "请求失败：{error}",
-  "@aiConfigRequestFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "aiConfigPartialResponseError": "{content}\n\n[出错：{error}]",
-  "@aiConfigPartialResponseError": {
-    "placeholders": {
-      "content": {
-        "type": "String"
-      },
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "aiConfigSessionHistory": "会话历史",
-  "aiConfigNewSession": "新会话",
-  "aiConfigNoSessionHistory": "暂无历史会话",
-  "aiConfigMessageCount": "{count} 条消息",
-  "@aiConfigMessageCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "aiConfigDeleteSession": "删除会话",
-  "aiConfigClearSessions": "清空会话",
-  "aiConfigProviderConfig": "接口配置",
-  "aiConfigClearChat": "清空对话",
-  "aiConfigInputHint": "说点什么…",
-  "aiConfigSend": "发送",
-  "aiConfigReadyEmptyHint": "配置AI后可以在章节评论中用于总结评论和屏蔽剧透",
-  "aiConfigSetupEmptyHint": "先在右上角配置接口",
-  "aiLegacyDefaultPromptBasic": "先梳理评论区的主流声音、分歧点、大家吐槽/夸赞的核心内容；之后直抒胸臆，大胆表达你的立场，好坏直接点明，不中和、不打太极；绝对不要虚构漫画剧情，所有内容都基于现有评论；语言干练接地气，用 Markdown 输出一份犀利总结，类似下面的格式：\n### 大家在聊什么 （不超过7项，取多数人讨论的，每一项字数保持在25字以内）\n- 很多人都表示...\n- 有些人觉得...\n- 个别人认为...\n### 我的评论\n（发表你的评论，简短10-20字左右，不要附和他人观点，不是对其他人的看法，而是直接说你自己的看法或吐槽，表现得自然一点）",
-  "aiDefaultPromptBasic": "先梳理评论区的主流声音、分歧点、大家吐槽/夸赞的核心内容；之后直抒胸臆，大胆表达你的立场，好坏直接点明，不中和、不打太极；绝对不要虚构漫画剧情，所有内容都基于现有评论；语言干练接地气，用 Markdown 输出一份犀利总结，类似下面的格式：\n### 大家在聊什么 （不超过7项，取多数人讨论的，每一项字数保持在25字以内）\n- 角色A做了什么...\n- 很多人吐槽...\n- xxxx...\n### 我的评论\n（发表你的评论，简短10-20字左右，不要附和他人观点，不是对其他人的看法，而是直接说你自己的看法或吐槽，表现得自然一点）",
-  "aiSpoilerAnalysisPromptAppendix": "【剧透分析附加要求】\n用户已开启剧透分析。请在遵循上方提示词的基础上，额外满足以下要求：\n- 正文总结中不要复述、描述、暗示或概括任何剧透内容；\n- 可以输出 **剧透警告**，但仅当存在剧透评论时才输出此段，且只能写\"本章评论中有 N（这个N是剧透的数量） 处涉及剧透，已遮罩\"这一句，绝对不要描述、暗示或概括任何剧情/转折/结局；如果没有任何剧透评论则整段省略。\n\n【剧透的判定标准 · 非常重要】\n只有同时满足以下全部条件的评论才应标记为剧透：\n- 明确透露（包含猜测，有些用户会通过猜测进行剧透）了尚未在当前章节及之前出场过的剧情走向、角色命运（死亡、复活、背叛等）或结局结果；\n- 普通的感想（如\"太好看了\"\"画风不错\"）、角色喜爱（如\"XX好帅\"）、对已发生情节的正常讨论、对后续的模糊期待（如\"期待下一话\"）【不算】剧透；\n【机读输出】用户消息中每条评论开头都是它的数字 id（形如 \"81216. xxx: ...\"）。在整篇输出的最末尾追加一个 fenced code block（用三个反引号包裹），里面只放一个 JSON 数字数组，列出【高度剧透嫌疑】的评论 id：\n```\n[81216, 81230]\n```\n如果没有任何高度剧透的评论，依然必须输出该代码块，数组为空：\n```\n[]\n```\n硬性要求：\n1) 必须是整篇输出的最后一段，下面不要再写任何字；\n2) 必须用三个反引号包裹（语言标识写不写都行）；\n3) 中括号里只能有数字和英文逗号，不要写解释、不要带 id= 前缀；\n4) 哪怕没有剧透也要写空数组 []，不能省略整个代码块；\n",
-  "aiPromptBasicName": "基础提示词",
   "noticeCenterTitle": "通知中心",
   "downloadCenterTitle": "下载中心",
   "browseHistoryTitle": "浏览记录",
   "bookmarksTitle": "书签",
   "bookmarksTabClearContent": "确定清空所有{type}书签？",
   "@bookmarksTabClearContent": {
-    "placeholders": {"type": {"type": "String"}}
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
   },
   "novelBookmarksEmptySubtitle": "阅读轻小说时，点击工具栏右上角添加书签",
   "bookmarksLoadFailed": "书签加载失败，请重试",
@@ -763,25 +689,14 @@
   "bookmarksSearchHint": "搜索书名或章节",
   "bookmarksSearchEmpty": "没有找到相关书签，试试其他关键词",
   "statsTitle": "阅读统计",
-  "continueReadingPageLabel": "第 {page} 页",
-  "@continueReadingPageLabel": {
-    "placeholders": {
-      "page": {
-        "type": "int"
-      }
-    }
-  },
   "continueReadingChapterFallback": "未知章节",
-  "statsEnableTitle": "阅读统计",
   "statsEnableButton": "开启",
   "statsDisableButton": "统计功能",
   "statsRecordComics": "读过的漫画与轻小说数量",
   "statsRecordChapters": "读过的章节与小说卷数",
   "statsRecordPages": "漫画阅读页数与小说阅读字数",
-  "statsRecordTags": "常看类型",
   "statsRecordHeatmap": "每日阅读活跃度热力图",
   "statsPrivacyNote": "数据仅保存在本地，不上传服务器，可随时关闭或清除。",
-  "statsComicsRead": "漫画",
   "statsNovelsRead": "小说",
   "statsNovelVolumesRead": "卷数",
   "statsNovelWordsRead": "字数",
@@ -790,11 +705,19 @@
   "statsKeepAtLeastOneType": "至少显示一类统计",
   "statsClearTypeConfirmTitle": "清除{type}阅读统计？",
   "@statsClearTypeConfirmTitle": {
-    "placeholders": {"type": {"type": "String"}}
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
   },
   "statsClearTypeConfirmContent": "将删除全部{type}阅读统计，不影响另一类统计，此操作不可恢复。",
   "@statsClearTypeConfirmContent": {
-    "placeholders": {"type": {"type": "String"}}
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
   },
   "statsAccuracyHint": "统计数据供参考，并非精确数据",
   "statsNovelWordsOnDate": "{count} 字",
@@ -869,11 +792,8 @@
       }
     }
   },
-  "statsBarChartWeekdayMon": "一",
   "statsBarChartWeekdayTue": "二",
-  "statsBarChartWeekdayWed": "三",
   "statsBarChartWeekdayThu": "四",
-  "statsBarChartWeekdayFri": "五",
   "statsBarChartWeekdaySat": "六",
   "statsBarChartWeekdaySun": "日",
   "statsChartStyle": "图表样式",
@@ -884,12 +804,8 @@
   "statsShowSections": "显示组件",
   "statsDragToReorder": "长按拖动排序",
   "statsSectionOverview": "概览",
-  "statsSectionTags": "常看类型",
-  "statsSectionActivity": "阅读活跃度",
   "statsKeepAtLeastOne": "至少保留一个组件",
   "statsClearButton": "清除",
-  "statsClearConfirmTitle": "清除阅读统计？",
-  "statsClearConfirmContent": "将删除全部阅读统计数据，此操作不可恢复。",
   "statsSettings": "阅读统计设置",
   "bookmarkAdd": "添加书签",
   "bookmarkRemove": "取消书签",
@@ -899,14 +815,6 @@
   "@bookmarkRemoveGroupContent": {
     "placeholders": {
       "count": {
-        "type": "int"
-      }
-    }
-  },
-  "bookmarkPage": "第 {page} 页",
-  "@bookmarkPage": {
-    "placeholders": {
-      "page": {
         "type": "int"
       }
     }
@@ -935,7 +843,6 @@
   "bookmarksSwipeHint": "向左滑动书签可以删除",
   "aboutTitle": "关于",
   "aboutBrandTagline": "一个开源免费的漫画阅读软件",
-  "notLoggedInTitle": "未登录",
   "refreshUserButton": "刷新用户",
   "copyTokenButton": "复制令牌",
   "appDisclaimerIntro": "请在使用本应用前仔细阅读以下声明：",
@@ -964,19 +871,10 @@
     }
   },
   "profileTokenRequired": "请输入令牌",
-  "profileLoginTitle": "登录",
   "profileTokenLoginEntry": "令牌登录",
   "copyAccountChannelWebApi": "网页接口",
   "copyAccountChannelWeb": "网页",
   "copyAccountChannelApp": "App接口",
-  "copyAccountInterfaceLoginFailed": "登录失败：{detail}",
-  "@copyAccountInterfaceLoginFailed": {
-    "placeholders": {
-      "detail": {
-        "type": "String"
-      }
-    }
-  },
   "profileWebLoginPageTitle": "官网登录",
   "profileWebLoginHint": "在应用内打开拷贝官网登录页并自动填入账号密码，由网页完成登录后自动回填。",
   "profileWebLoginCompleting": "已获取登录信息，正在验证…",
@@ -989,8 +887,6 @@
       }
     }
   },
-  "profileUsernameLabel": "用户名",
-  "profilePasswordLabel": "密码",
   "profileTokenLabel": "令牌 (Token)",
   "profileTokenHint": "粘贴你的登录令牌",
   "profileRememberAccountLabel": "记住账号",
@@ -1001,8 +897,6 @@
   "aboutMirrorPrefixLabel": "镜像源地址",
   "aboutMirrorPrefixHelper": "留空将恢复默认镜像源",
   "aboutInvalidMirrorPrefix": "请输入有效的 http(s) 地址",
-  "aboutRestoreDefaultButton": "重置",
-  "aboutSaveButton": "保存",
   "aboutMirrorPrefixSavedToast": "镜像源已保存",
   "aboutStableChannelShort": "稳定版",
   "aboutBetaChannelConfirmTitle": "是否切换?",
@@ -1011,8 +905,12 @@
   "aboutBetaChannelDevice": "当前设备：{os} {arch}。",
   "@aboutBetaChannelDevice": {
     "placeholders": {
-      "os": { "type": "String" },
-      "arch": { "type": "String" }
+      "os": {
+        "type": "String"
+      },
+      "arch": {
+        "type": "String"
+      }
     }
   },
   "aboutWebsiteLabel": "官网",
@@ -1035,7 +933,9 @@
   "licenseCount": "{count} 份许可",
   "@licenseCount": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "cacheDeleteEntryTitle": "删除缓存项",
@@ -1139,16 +1039,10 @@
   "cacheNovelIllustrationDesc": "看过的小说插图缓存 7 天，重开时优先读取。清理不影响已下载的卷。",
   "cacheDefaultImageLabel": "封面与头像",
   "cacheDefaultImageDesc": "封面、头像等 CachedNetworkImage 默认使用的图片缓存。",
-  "commentSettingsEditBuiltInPromptTitle": "编辑内置提示词",
-  "commentSettingsEditPromptTitle": "编辑提示词",
-  "commentSettingsAddPromptTitle": "添加提示词",
-  "commentSettingsNameLabel": "名称",
-  "commentSettingsPromptLabel": "提示词",
   "commentSettingsResetButton": "重置",
   "commentSettingsSaveButton": "保存",
   "commentSettingsAddButton": "添加",
   "commentSettingsTitle": "评论区设置",
-  "commentSettingsLayoutSection": "布局",
   "commentSettingsCompactLayout": "紧凑布局",
   "commentSettingsListLayout": "列表布局",
   "commentSettingsShowAvatar": "显示头像",
@@ -1168,75 +1062,11 @@
     }
   },
   "commentSettingsFontSizeTitle": "评论内容字体大小",
-  "chapterCommentsNoSummaryComments": "当前没有可总结的评论",
-  "chapterCommentsEnableAiSummaryFirst": "请先在评论区设置中启用 AI 总结",
-  "chapterCommentsPromptComicLine": "漫画：{comicName}\n",
-  "@chapterCommentsPromptComicLine": {
-    "placeholders": {
-      "comicName": {
-        "type": "String"
-      }
-    }
-  },
-  "chapterCommentsPromptUser": "{comicLine}章节：{chapterName}\n共 {count} 条不同评论（相同内容已合并）。每条行首数字为该评论的 id：\n\n{snippets}",
-  "@chapterCommentsPromptUser": {
-    "placeholders": {
-      "comicLine": {
-        "type": "String"
-      },
-      "chapterName": {
-        "type": "String"
-      },
-      "count": {
-        "type": "int"
-      },
-      "snippets": {
-        "type": "String"
-      }
-    }
-  },
-  "chapterCommentsMergedSnippet": "{id}. [{count}人] {text}\n",
-  "@chapterCommentsMergedSnippet": {
-    "placeholders": {
-      "id": {
-        "type": "int"
-      },
-      "count": {
-        "type": "int"
-      },
-      "text": {
-        "type": "String"
-      }
-    }
-  },
-  "chapterCommentsSingleSnippet": "{id}. {userName}: {text}\n",
-  "@chapterCommentsSingleSnippet": {
-    "placeholders": {
-      "id": {
-        "type": "int"
-      },
-      "userName": {
-        "type": "String"
-      },
-      "text": {
-        "type": "String"
-      }
-    }
-  },
-  "chapterCommentsSnippetsTruncated": "…（已截断，共 {count} 条不同评论）",
-  "@chapterCommentsSnippetsTruncated": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "chapterCommentsDioException": "Dio 异常",
   "chapterCommentsCopyLog": "复制日志",
   "chapterCommentsLoginRequiredToPost": "请先登录后再发表评论",
   "chapterCommentsLengthRange": "评论字数需在 3-200 之间",
   "chapterCommentsPosted": "评论已发布",
-  "chapterCommentsPostTitle": "发表评论",
   "chapterCommentsPostHint": "吐槽一下",
   "chapterCommentsLengthHelper": "评论字数 3-200",
   "chapterCommentsLogCopied": "日志已复制",
@@ -1264,13 +1094,10 @@
     }
   },
   "chapterCommentsNoRemindAgain": "不再提醒",
-  "chapterCommentsBlock": "屏蔽",
   "chapterCommentsPlusOneLengthInvalid": "评论字数需在 3-200 之间，无法 +1",
   "chapterCommentsPlusOneSent": "+1 已发送",
   "chapterCommentsPostFailed": "发表评论失败",
   "chapterCommentsTitle": "章节评论",
-  "chapterCommentsAiSummaryTooltip": "AI 总结评论",
-  "chapterCommentsRegenerateAiSummaryTooltip": "重新生成 AI 总结",
   "chapterCommentsTotalCount": "{count} 条",
   "@chapterCommentsTotalCount": {
     "placeholders": {
@@ -1296,48 +1123,11 @@
   "chapterCommentsComment": "评论",
   "chapterCommentsCatalog": "目录",
   "chapterCommentsNext": "下一话",
-  "chapterCommentsLoadFailed": "评论加载失败",
   "chapterCommentsEmptyTitle": "还没有评论",
   "chapterCommentsEmptySubtitle": "这个章节暂时没人发言",
-  "chapterCommentsSwitchModel": "切换模型",
-  "chapterCommentsCannotSwitchModelGenerating": "生成中无法切换模型",
-  "chapterCommentsModelSummary": "{model} 总结",
-  "@chapterCommentsModelSummary": {
-    "placeholders": {
-      "model": {
-        "type": "String"
-      }
-    }
-  },
-  "chapterCommentsActiveModel": "当前模型：{provider} / {model}",
-  "@chapterCommentsActiveModel": {
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      },
-      "model": {
-        "type": "String"
-      }
-    }
-  },
-  "chapterCommentsReasoning": "思考过程",
-  "chapterCommentsGenerating": "正在生成中…",
   "chapterCommentsCollapse": "收起",
-  "chapterCommentsExpand": "展开",
-  "chapterCommentsSummaryFailed": "生成失败：{error}",
-  "@chapterCommentsSummaryFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "chapterCommentsStop": "停止",
-  "chapterCommentsRegenerate": "重新生成",
-  "chapterCommentsClearSummary": "清除总结",
   "comicCommentTitle": "漫画评论",
   "comicCommentSettingsTooltip": "评论设置",
-  "comicCommentLoadFailed": "评论加载失败",
   "comicCommentEmptySubtitle": "这部漫画暂时没人发言",
   "comicCommentCollapseReplies": "收起回复",
   "comicCommentExpandReplies": "展开 {count} 条回复",
@@ -1389,7 +1179,6 @@
   },
   "comicCommentPostHint": "说点什么…",
   "comicCommentReplyPosted": "回复已发布",
-  "comicCommentReplyButton": "回复",
   "comicCommentExpandFullText": "展开全文",
   "readerSettingsTitle": "阅读设置",
   "readerScrollMode": "滚动",
@@ -1416,7 +1205,6 @@
   "readerAutoResume": "自动恢复",
   "readerAutoResumeDesc": "一段时间无动作后自动恢复滚动",
   "readerAutoResumeDelay": "恢复延迟",
-  "readerPageSection": "翻页",
   "readerVolumeKeyPageTurn": "音量键翻页",
   "readerVolumeKeyPageTurnDesc": "音量+上一页，音量-下一页",
   "readerInstantPageTurn": "无动画翻页",
@@ -1425,7 +1213,6 @@
   "readerLongPressZoomPanSensitivity": "拖动灵敏度",
   "readerStatusOverlay": "状态显示",
   "readerStatusTime": "时间",
-  "readerStatusNetwork": "网络",
   "readerStatusBattery": "电量",
   "readerStatusChapter": "章节名",
   "readerStatusPage": "页码",
@@ -1442,7 +1229,6 @@
   "readerStatusOverlayForeground": "前景色",
   "readerStatusOverlayBackground": "背景色",
   "readerStatusOverlayFollowTheme": "跟随阅读主题",
-  "readerStatusOverlayDefaultColor": "默认",
   "readerStatusOverlayColorPicker": "选择颜色",
   "readerDimming": "降低亮度",
   "readerImageLoadingSection": "图片加载",
@@ -1460,7 +1246,6 @@
     }
   },
   "readerRetryCount": "重试次数",
-  "offButton": "关闭",
   "readerTimes": "{count} 次",
   "@readerTimes": {
     "placeholders": {
@@ -1641,7 +1426,6 @@
   "themeVariantRainbowDesc": "跳脱主色限制，整体更活泼。",
   "appLogEmpty": "暂无错误日志",
   "appLogDisabledTitle": "日志记录已关闭",
-  "appLogCopied": "日志已复制",
   "appLogCopyFailed": "复制失败：{error}",
   "@appLogCopyFailed": {
     "placeholders": {
@@ -1653,15 +1437,6 @@
   "appLogClearTitle": "清空错误日志",
   "appLogClearContent": "确定要删除本地保存的错误日志吗？",
   "appLogCleared": "错误日志已清空",
-  "appLogClearFailed": "清空失败：{error}",
-  "@appLogClearFailed": {
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsTooltip": "设置",
   "appLogSettingsTitle": "日志设置",
   "appLogRecordLogs": "记录日志",
   "appLogLevel": "日志级别",
@@ -1680,7 +1455,6 @@
     }
   },
   "appLogClearLogsTooltip": "清空日志",
-  "appLogAllLevels": "全部",
   "appLogCopyThisLogTooltip": "复制此日志",
   "appLogContextTitle": "上下文",
   "appLogStackTitle": "堆栈",
@@ -1885,12 +1659,7 @@
     }
   },
   "downloadQueueDeleteSelectedConfirm": "所选下载任务及已保存的相关文件都会被删除。",
-  "downloadQueueSelect": "多选",
-  "downloadQueueSelectAll": "全选",
   "downloadQueueDeselectAll": "取消全选",
-  "downloadQueueFilterAll": "全部",
-  "downloadQueueFilterDownloading": "下载中",
-  "downloadQueueFilterPaused": "已暂停",
   "downloadQueueDeleteSelected": "删除所选",
   "downloadProgressCount": "{percent}% ({completed}/{total})",
   "@downloadProgressCount": {
@@ -1949,30 +1718,6 @@
       }
     }
   },
-  "commentSettingsEnableAiSummary": "启用 AI 总结",
-  "commentSettingsAiSummaryEnabledDesc": "评论顶部显示 AI 总结按钮",
-  "commentSettingsAiSummaryDisabled": "未启用",
-  "commentSettingsConfigureAiFirst": "请先在「我的 → AI配置」中配置 API 密钥",
-  "commentSettingsCollapseAiComment": "折叠 AI 评论",
-  "commentSettingsCollapseAiCommentDesc": "开启后 AI 评论默认折叠，生成中也保持折叠",
-  "commentSettingsAutoAiSummary": "自动 AI 总结",
-  "commentSettingsAutoAiSummaryDesc": "评论数 ≥ {count} 条时自动生成",
-  "@commentSettingsAutoAiSummaryDesc": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "commentSettingsMinCommentCount": "最少已加载评论数",
-  "commentSettingsTriggerTiming": "调用时机",
-  "commentSettingsTimingOnOpen": "打开评论区时",
-  "commentSettingsTimingAfterPreload": "预加载完成后",
-  "commentSettingsPreloadRequiredForTiming": "选择“预加载完成后”需要先开启预加载评论。",
-  "commentSettingsSpoilerAnalysis": "剧透分析",
-  "commentSettingsSpoilerAnalysisDesc": "开启后会在当前提示词后自动追加剧透分析要求",
-  "commentSettingsSpoilerWarn": "打开剧透评论弹出提醒",
-  "commentSettingsPromptPresets": "提示词预设",
   "commentSettingsBlacklistSection": "黑名单",
   "commentSettingsBlacklistDesc": "长按评论可选择「屏蔽用户」，被屏蔽的评论将不再显示。",
   "commentSettingsClearBlacklist": "清空黑名单",
@@ -1994,18 +1739,10 @@
     }
   },
   "readerLocalChapterNoRefresh": "本地章节无需刷新",
-  "readerAutoSummaryFailed": "后台自动总结失败：{error}",
   "readerChainChapterFailedDetail": "加载相邻章节失败：{detail}",
   "@readerChainChapterFailedDetail": {
     "placeholders": {
       "detail": {
-        "type": "String"
-      }
-    }
-  },
-  "@readerAutoSummaryFailed": {
-    "placeholders": {
-      "error": {
         "type": "String"
       }
     }
@@ -2108,14 +1845,11 @@
   "updateInstalling": "正在安装…",
   "updateCardChecking": "正在检查更新…",
   "updateCardFailed": "检查更新失败，点击重试",
-  "updateCardRetry": "重试",
-  "updateButtonUpdate": "更新",
   "updateManualDownload": "手动下载",
   "updateUseMirror": "使用镜像",
   "totalRank": "总榜",
   "maleAudience": "男生",
   "femaleAudience": "女生",
-  "noticeRefreshFailed": "刷新通知失败，请稍后重试",
   "noticeRefreshFailedDetail": "刷新通知失败：{detail}",
   "@noticeRefreshFailedDetail": {
     "placeholders": {
@@ -2124,7 +1858,6 @@
       }
     }
   },
-  "noticeReadFailed": "读取通知失败",
   "noticeReadFailedDetail": "读取通知失败：{detail}",
   "@noticeReadFailedDetail": {
     "placeholders": {
@@ -2153,11 +1886,6 @@
   "readerRotationDirection": "旋转方向",
   "readerRotateLeftShort": "向左",
   "readerRotateRightShort": "向右",
-  "spoilerWarningTitle": "剧透警告",
-  "spoilerWarningContent": "真的要打开吗？前方是地狱啊！",
-  "openButton": "打开",
-  "spoilerSuspectedComment": "这是一条高度剧透嫌疑的评论",
-  "spoilerTapToView": "含剧透，点击查看",
   "alreadyCollectedLabel": "已收藏",
   "downloadActionButton": "下载",
   "downloadForegroundTitle": "正在下载漫画",
@@ -2178,32 +1906,41 @@
   "downloadForegroundGenericBody": "下载中 {active} 项 · 等待 {pending} 项",
   "@downloadForegroundGenericBody": {
     "placeholders": {
-      "active": {"type": "int"},
-      "pending": {"type": "int"}
+      "active": {
+        "type": "int"
+      },
+      "pending": {
+        "type": "int"
+      }
     }
   },
   "downloadForegroundFiles": "文件 {done}/{total}",
   "@downloadForegroundFiles": {
     "placeholders": {
-      "done": {"type": "int"},
-      "total": {"type": "int"}
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "downloadForegroundImages": "图片 {done}/{total}",
   "@downloadForegroundImages": {
     "placeholders": {
-      "done": {"type": "int"},
-      "total": {"type": "int"}
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "backupTitle": "备份与同步",
   "backupContent": "备份内容",
   "backupCategorySettings": "应用设置",
   "backupCategoryHistory": "阅读历史",
-  "backupCategoryStatistics": "阅读统计",
-  "backupCategoryBookmarks": "书签",
   "backupCategoryAccount": "账号信息",
-  "backupCategoryAiConnection": "AI 配置",
   "backupEncryption": "备份文件加密",
   "backupEncryptedFormat": "备份文件已加密",
   "backupUnencryptedFormat": "备份文件未加密",
@@ -2281,17 +2018,41 @@
   "backupDeleted": "远端备份已删除",
   "backupSelectFiles": "多选",
   "backupSelectedCount": "已选 {count} 份",
-  "@backupSelectedCount": {"placeholders": {"count": {"type": "int"}}},
+  "@backupSelectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "backupDeleteSelectedWarning": "确定删除选中的 {count} 份远端备份？删除后无法找回。",
-  "@backupDeleteSelectedWarning": {"placeholders": {"count": {"type": "int"}}},
+  "@backupDeleteSelectedWarning": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "backupRetentionTitle": "备份数量上限",
   "backupRetentionUnlimited": "不限",
   "backupRetentionCount": "{count} 份",
-  "@backupRetentionCount": {"placeholders": {"count": {"type": "int"}}},
+  "@backupRetentionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "backupRetentionHint": "上传成功后，若超过上限，自动删除最旧的远端备份。",
   "backupRetentionInvalid": "请输入正整数",
   "backupRetentionFailed": "新备份已上传，旧备份未清理完：{reason}",
-  "@backupRetentionFailed": {"placeholders": {"reason": {"type": "String"}}},
+  "@backupRetentionFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "backupWebDavConfiguration": "连接设置",
   "backupWebDavServer": "服务器地址",
   "backupWebDavServerRequired": "请填写服务器地址",
@@ -2303,7 +2064,6 @@
   "backupWebDavUsernameRequired": "请填写用户名",
   "backupWebDavPassword": "密码",
   "backupWebDavPasswordRequired": "请填写密码",
-  "backupSaveConfiguration": "保存",
   "backupWebDavNotConfigured": "未设置服务器",
   "backupWebDavDisabledHint": "开启后可配置服务器、定时备份与远端备份列表。",
   "backupWebDavDisabledHintSaved": "已关闭：不会上传备份，已保存的连接信息仍会保留。",
@@ -2351,7 +2111,6 @@
   "backupWriteFailed": "恢复失败，已还原原有数据。请检查可用空间后重试。",
   "backupRecoveryRequired": "数据恢复尚未完成。请解锁设备、检查可用空间后重试。",
   "backupRecoveryTitle": "恢复本机数据",
-  "backupOperationFailed": "操作失败，请检查文件权限和可用空间后重试。",
   "backupOperationFailedDetail": "操作失败：{detail}",
   "@backupOperationFailedDetail": {
     "placeholders": {
@@ -2380,20 +2139,15 @@
   "novelSearchFailed": "搜索失败，请重试",
   "continueReadingComic": "继续阅读漫画",
   "continueReadingNovel": "继续阅读轻小说",
-  "historyTabComic": "漫画",
-  "historyTabNovel": "轻小说",
   "novelHistory": "阅读记录",
   "novelCopyLoginRequired": "登录拷贝账户后查看书架、收藏",
   "novelCopyLogin": "登录拷贝账户",
   "novelContinueReading": "继续阅读",
   "novelStartReading": "开始阅读",
-  "novelAllThemes": "全部",
-  "novelThemes": "题材",
   "novelEmptyBooks": "暂无书籍，试试其他题材",
   "novelLoadMoreFailed": "加载失败，点击重试",
   "novelLoadFailed": "书籍加载失败",
   "novelThemesFailed": "题材加载失败",
-  "novelVolumes": "分卷目录",
   "novelNoVolumes": "暂无可阅读的分卷",
   "novelVolumesFailed": "目录加载失败",
   "novelLocalTitle": "轻小说本地",
@@ -2438,7 +2192,6 @@
   "novelDeleteToastSuffix": " 部本地轻小说",
   "novelNoBrief": "暂无简介",
   "novelUncollect": "取消收藏",
-  "novelCollectFailed": "收藏操作失败，请重试",
   "novelCollectFailedDetail": "收藏操作失败：{detail}",
   "@novelCollectFailedDetail": {
     "placeholders": {
@@ -2479,16 +2232,12 @@
   "novelCommentFailed": "发表失败，内容已保留，请重试",
   "novelReply": "回复",
   "novelReplyTitle": "评论回复",
-  "novelCommentCollapseReplies": "收起回复",
   "novelCommentExpandReplies": "展开 {count} 条回复",
   "@novelCommentExpandReplies": {
     "placeholders": {
       "count": {}
     }
   },
-  "novelCommentReplyLoadFailed": "回复加载失败",
-  "novelCommentRetryLoadMoreReplies": "重试加载更多回复",
-  "novelCommentEmptyReplies": "暂无可显示的回复",
   "novelCommentLoadMoreReplies": "加载更多回复 ({loaded}/{total})",
   "@novelCommentLoadMoreReplies": {
     "placeholders": {
@@ -2509,15 +2258,11 @@
     }
   },
   "novelSerializing": "连载中",
-  "novelCompleted": "已完结",
   "novelReaderTitle": "轻小说阅读器",
   "novelReaderBack": "返回",
   "novelReaderShowToolbar": "展开工具栏",
-  "novelReaderContents": "目录",
   "novelReaderCatalog": "总目录",
   "novelReaderVolume": "卷册",
-  "novelReaderBookmark": "书签",
-  "novelReaderVolumesRetry": "卷册加载失败，重试",
   "novelReaderVolumesRetryDetail": "卷册加载失败：{detail}（点击重试）",
   "@novelReaderVolumesRetryDetail": {
     "placeholders": {
@@ -2528,7 +2273,6 @@
   },
   "novelReaderPrevious": "上一卷",
   "novelReaderNext": "下一卷",
-  "novelReaderSettings": "阅读设置",
   "novelReaderRealisticPageTurn": "仿真翻页",
   "novelReaderTypography": "排版",
   "novelReaderFontSize": "字号",
@@ -2540,7 +2284,11 @@
   "novelReaderFontFollowApp": "跟随应用字体",
   "novelReaderFontUnavailable": "{name}（不可用）",
   "@novelReaderFontUnavailable": {
-    "placeholders": {"name": {"type": "String"}}
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "novelReaderThemePaper": "纸张",
   "novelReaderThemeDark": "夜间",
@@ -2611,7 +2359,6 @@
       }
     }
   },
-  "copyAccountLoginTitle": "登录拷贝账号",
   "copyAccountIndependentHint": "仅用于拷贝轻小说。登录、切换或退出此账号都不会改变当前主账号。",
   "copyAccountStorageFailed": "无法保存拷贝账号，请稍后重试；原账号保持不变。",
   "copyAccountLoginSuperseded": "账号状态已改变，本次登录已取消，请重试。",
@@ -2640,11 +2387,7 @@
     }
   },
   "accountViewTitle": "查看账号",
-  "accountViewUsernameLabel": "用户名",
-  "accountViewPasswordLabel": "密码",
   "accountViewPasswordUnavailable": "未保存密码（该账号未勾选「记住账号」或使用令牌登录）",
-  "accountViewTokenLabel": "令牌 (Token)",
-  "accountViewCopiedToast": "已复制",
   "readerPageLayout": "页面布局",
   "readerPageLayoutSingle": "单页",
   "readerPageLayoutDouble": "双页",
@@ -2681,11 +2424,9 @@
     }
   },
   "readerQualityLiveAdjustHint": "点击进入实时放大预览与调节",
-  "readerQualityBack": "返回",
   "readerQualityCompareBefore": "查看原图",
   "readerQualityCompareAfter": "查看增强后",
   "readerQualityComparingOriginal": "当前显示原图（对比模式）",
-  "readerRestoreTitle": "画质修复（Anime4K）",
   "readerRestoreModeOff": "关",
   "readerRestoreModeRestore": "Restore",
   "readerRestoreModeSoft": "RestoreSoft",
@@ -2693,15 +2434,6 @@
   "readerRestoreStatusOriginal": "原图",
   "readerRestoreStatusWaiting": "等待原图加载",
   "readerRestoreStatusProcessing": "修复中，先显示原图",
-  "readerRestoreStatusReadyCached": "已修复 · 使用缓存",
-  "readerRestoreStatusReadyTimed": "已修复 · {ms} ms",
-  "@readerRestoreStatusReadyTimed": {
-    "placeholders": {
-      "ms": {
-        "type": "int"
-      }
-    }
-  },
   "readerRestoreStatusTooLarge": "图片分辨率超出处理上限，显示原图",
   "readerRestoreStatusUnavailable": "当前设备不支持 Vulkan 修复，显示原图",
   "readerRestoreStatusFailed": "修复失败，显示原图",
@@ -2734,35 +2466,14 @@
   "readerChapterEndCompleted": "本话已读完",
   "readerContinuePageBackToCatalog": "继续翻页返回目录",
   "readerAiSrTitle": "AI 精修 2×（ncnn）",
-  "readerAiSrSubtitle": "按需下载轻量超分模型，显著提升低清扫图与线条细节",
   "readerAiSrManageModels": "模型管理",
   "readerAiSrNoModelSelected": "未选择模型",
   "readerAiSrSelectOrDownloadHint": "请先点击「模型管理」下载或导入 ncnn 超分模型",
   "readerAiSrPausedHint": "已由 AI 精修 2× 接管，当前层已暂停",
   "readerAiSrStatusProcessing": "AI 精修处理中…",
-  "readerAiSrStatusReadyCached": "AI 精修 · 使用缓存（{backend}）",
-  "@readerAiSrStatusReadyCached": {
-    "placeholders": {
-      "backend": {
-        "type": "String"
-      }
-    }
-  },
-  "readerAiSrStatusReadyTimed": "AI 精修完成 · {ms} ms（{backend}）",
-  "@readerAiSrStatusReadyTimed": {
-    "placeholders": {
-      "ms": {
-        "type": "int"
-      },
-      "backend": {
-        "type": "String"
-      }
-    }
-  },
   "readerAiSrStatusUnavailable": "当前设备不支持 AI 精修，显示原图",
   "readerAiSrStatusFailed": "AI 精修失败，显示原图",
   "readerOfflineEnhanceTitle": "离线快速增强（Vulkan）",
-  "readerOfflineScaleOff": "关闭",
   "readerOfflineScale1x": "1× 修复",
   "readerOfflineScale2x": "2× 超分",
   "readerFastUpscaleModelLabel": "2× 模型",
@@ -2777,19 +2488,8 @@
   "readerSrPrefetchNextDesc": "当前页增强完成后自动预计算下一页，翻页更顺滑",
   "readerSrModelsSheetTitle": "AI 超分模型管理",
   "readerSrModelsSheetDesc": "按需下载并校验 SHA-256，自动遵循更新镜像源设置",
-  "readerSrModelDownload": "下载",
-  "readerSrModelDownloading": "下载中 {percent}%",
-  "@readerSrModelDownloading": {
-    "placeholders": {
-      "percent": {
-        "type": "int"
-      }
-    }
-  },
-  "readerSrModelCancel": "取消",
   "readerSrModelUse": "启用",
   "readerSrModelInUse": "已启用",
-  "readerSrModelDelete": "删除",
   "readerSrModelDeleteConfirm": "确定删除已下载的模型「{name}」吗？",
   "@readerSrModelDeleteConfirm": {
     "placeholders": {
@@ -2833,7 +2533,6 @@
       }
     }
   },
-  "readerViewerOriginalBadge": "原图",
   "readerViewerEnhancedBadge": "增强",
   "readerViewerSavedEnhancedToast": "已保存增强后的高清图片到相册",
   "cacheSrModelSection": "AI 超分模型",
@@ -2863,7 +2562,6 @@
     }
   },
   "cacheSrModelClearedToast": "已删除全部 AI 超分模型",
-  "readerSettingsPageTitle": "阅读设置",
   "readerSettingsComicTab": "漫画阅读",
   "readerSettingsNovelTab": "轻小说阅读",
   "readerSettingsLivePreviewHint": "部分依赖实时画面的参数（遮罩亮度拖动、画质原图实时对比）进入阅读器后可实时预览",
@@ -2871,19 +2569,10 @@
   "cacheRegenerableLabel": "安全可再生缓存",
   "cacheModelsAndFontsLabel": "模型与字体",
   "cacheOfflineDownloadsLabel": "离线下载（只读）",
-  "cacheOfflineDownloadsDesc": "离线保存的漫画与轻小说不会被缓存清理触碰，如需管理请前往下载中心",
   "cacheOpenDownloadCenter": "前往下载中心",
   "cacheLocalPrefsAndHistoryLabel": "偏好与历史数据",
   "cacheSafeCleanButton": "一键清理可再生缓存",
   "cacheSafeCleanConfirmTitle": "清理安全可再生缓存",
-  "cacheSafeCleanConfirmContent": "将清理图片缓存、轻小说正文缓存、持久化超分缓存与临时/诊断文件（共 {size}）。不会触碰偏好设置、账号凭据、阅读历史、书签、字体/AI 模型与离线下载。",
-  "@cacheSafeCleanConfirmContent": {
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
-  },
   "cacheSafeCleanDoneToast": "已清理安全可再生缓存（释放 {size}）",
   "@cacheSafeCleanDoneToast": {
     "placeholders": {
@@ -2895,7 +2584,6 @@
   "cacheSafeCleanNothingToast": "当前没有可清理的可再生缓存",
   "cacheSrDiskSection": "持久化超分缓存",
   "cacheSrDiskLimitLabel": "缓存容量上限",
-  "cacheSrDiskLimitUnlimited": "不限",
   "cacheSrDiskEmpty": "暂无持久化超分缓存",
   "cacheSrDiskClearAll": "清空超分缓存",
   "cacheSrDiskClearedToast": "已清理持久化超分缓存",
@@ -2904,7 +2592,6 @@
   "cacheNcnnShaderLabel": "ncnn Vulkan 着色器缓存",
   "cacheAppLogsLabel": "本地诊断日志",
   "cacheUpdateApkLabel": "更新安装包临时文件",
-  "cacheViewDetails": "展开明细",
   "cacheKvSearchHint": "搜索键名或值…",
   "cacheKvSortByName": "按名称",
   "cacheKvSortBySize": "按体积",
@@ -2935,7 +2622,6 @@
   "readerChapterEndActionDescNextChapter": "跳过章末页与评论区，看完最后一页直接无缝进入下一话",
   "readerChapterEndActionDescEndPage": "在每话末尾显示目录、评论与下一话操作过渡页",
   "readerInlineCommentsTitle": "本章评论",
-  "readerInlineCommentsContinueNext": "继续翻页进入下一话",
   "readerInlineCommentsScrollNext": "继续下滑进入下一话",
   "readerInlineCommentsWrite": "写评论",
   "readerInlineCommentsOpenFull": "完整评论",
@@ -2951,20 +2637,7 @@
     }
   },
   "bookshelfSearchHint": "搜索书架（书名 / 作者 / 简繁）…",
-  "bookshelfFilterAll": "全部",
-  "bookshelfFilterUnread": "未读",
   "bookshelfFilterDownloaded": "已下载",
-  "bookshelfSyncingProgress": "正在同步书架（{loaded}/{total}）",
-  "@bookshelfSyncingProgress": {
-    "placeholders": {
-      "loaded": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
   "bookshelfCheckingUpdatesProgress": "正在检查更多收藏（{loaded}/{total}）…",
   "@bookshelfCheckingUpdatesProgress": {
     "placeholders": {
@@ -3050,22 +2723,21 @@
   "favoriteImagesSubtitleCount": "{count} 张 · {size}",
   "@favoriteImagesSubtitleCount": {
     "placeholders": {
-      "count": {"type": "int"},
-      "size": {"type": "String"}
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
     }
   },
   "favoriteImagesEmptyTitle": "还没有收藏的图片",
   "favoriteImagesEmptySubtitle": "看漫画或轻小说插图时，点击顶栏或大图查看器中的爱心即可永久保存到这里",
   "favoriteImagesSearchHint": "搜索作品、章节或备注",
   "favoriteImagesSearchEmpty": "没有找到匹配的图片",
-  "favoriteImagesFilterAll": "全部",
   "favoriteImagesFilterByWork": "按作品",
-  "favoriteImagesSourceAll": "全部来源",
-  "favoriteImagesSourceComic": "漫画",
-  "favoriteImagesSourceNovel": "轻小说",
   "favoriteImagesViewMasonry": "切换为瀑布流",
   "favoriteImagesViewGrid": "切换为网格",
-  "favoriteImagesSortTooltip": "排序方式",
   "favoriteImagesSortNewest": "最新收藏优先",
   "favoriteImagesSortOldest": "最早收藏优先",
   "favoriteImagesSortWork": "按作品名称",
@@ -3073,11 +2745,11 @@
   "favoriteImagesSelectedCount": "已选 {count} 张",
   "@favoriteImagesSelectedCount": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
-  "favoriteImagesSelectAll": "全选",
-  "favoriteImagesDeselectAll": "取消全选",
   "favoriteImagesNewAlbum": "新建画册",
   "favoriteImagesRenameAlbum": "重命名画册",
   "favoriteImagesDeleteAlbum": "删除画册",
@@ -3087,7 +2759,9 @@
   "favoriteImagesAlbumCreated": "已创建画册「{name}」",
   "@favoriteImagesAlbumCreated": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "favoriteImagesAlbumRenamed": "画册已重命名",
@@ -3095,7 +2769,9 @@
   "favoriteImagesDeleteAlbumConfirm": "确定删除画册「{name}」吗？只会解除画册分类，不会删除里面的图片。",
   "@favoriteImagesDeleteAlbumConfirm": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "favoriteImagesManageAlbums": "加入画册",
@@ -3103,7 +2779,9 @@
   "favoriteImagesAlbumsAddedCount": "已将 {count} 张图片加入所选画册",
   "@favoriteImagesAlbumsAddedCount": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesNoAlbumsHint": "还没有自定义画册，点击下方新建一个吧",
@@ -3111,7 +2789,9 @@
   "favoriteImagesWorkCount": "{count} 张",
   "@favoriteImagesWorkCount": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesBackToAllWorks": "全部作品",
@@ -3125,53 +2805,66 @@
   "favoriteImagesExportBatchDone": "已导出 {success} 张到相册",
   "@favoriteImagesExportBatchDone": {
     "placeholders": {
-      "success": {"type": "int"}
+      "success": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesExportBatchPartial": "已导出 {success} 张，失败 {failed} 张",
   "@favoriteImagesExportBatchPartial": {
     "placeholders": {
-      "success": {"type": "int"},
-      "failed": {"type": "int"}
+      "success": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesShare": "分享",
   "favoriteImagesInfoTitle": "图片详情",
   "favoriteImagesInfoWork": "来源作品",
   "favoriteImagesInfoChapter": "章节 / 分卷",
-  "favoriteImagesInfoPage": "页码",
   "favoriteImagesInfoResolution": "分辨率",
   "favoriteImagesInfoFileSize": "文件大小",
   "favoriteImagesInfoQuality": "画质版本",
-  "favoriteImagesInfoQualityOriginal": "原图",
   "favoriteImagesInfoQualityEnhanced": "超分高清（{label}）",
   "@favoriteImagesInfoQualityEnhanced": {
     "placeholders": {
-      "label": {"type": "String"}
+      "label": {
+        "type": "String"
+      }
     }
   },
   "favoriteImagesInfoQualityEnhancedPlain": "超分高清",
-  "favoriteImagesInfoSavedAt": "收藏时间",
   "favoriteImagesInfoAlbums": "所属画册",
   "favoriteImagesInfoNoAlbums": "未归类",
   "favoriteImagesSpreadBadge": "跨页",
   "favoriteImagesSpreadPageLabel": "第 {start}–{end} 页 · 跨页拼图",
   "@favoriteImagesSpreadPageLabel": {
     "placeholders": {
-      "start": {"type": "int"},
-      "end": {"type": "int"}
+      "start": {
+        "type": "int"
+      },
+      "end": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesPageLabel": "第 {page} 页",
   "@favoriteImagesPageLabel": {
     "placeholders": {
-      "page": {"type": "int"}
+      "page": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesIllustrationLabel": "插图 {page}",
   "@favoriteImagesIllustrationLabel": {
     "placeholders": {
-      "page": {"type": "int"}
+      "page": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesDeleteTitle": "删除收藏图片",
@@ -3179,13 +2872,17 @@
   "favoriteImagesDeleteBatchConfirm": "确定删除选中的 {count} 张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。",
   "@favoriteImagesDeleteBatchConfirm": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesDeletedToast": "已删除 {count} 张收藏图片",
   "@favoriteImagesDeletedToast": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesFileMissing": "图片文件已丢失",
@@ -3199,7 +2896,9 @@
   "readerFavoriteImageFailed": "收藏图片失败：{reason}",
   "@readerFavoriteImageFailed": {
     "placeholders": {
-      "reason": {"type": "String"}
+      "reason": {
+        "type": "String"
+      }
     }
   },
   "readerFavoritePickSpreadTitle": "选择要收藏的画面",
@@ -3210,36 +2909,46 @@
   "readerFavoriteSpreadLeftPage": "仅收藏左页（第 {page} 页）",
   "@readerFavoriteSpreadLeftPage": {
     "placeholders": {
-      "page": {"type": "int"}
+      "page": {
+        "type": "int"
+      }
     }
   },
   "readerFavoriteSpreadRightPage": "仅收藏右页（第 {page} 页）",
   "@readerFavoriteSpreadRightPage": {
     "placeholders": {
-      "page": {"type": "int"}
+      "page": {
+        "type": "int"
+      }
     }
   },
-  "favoriteImagesSaveButton": "保存",
-  "favoriteImagesClearButton": "清空",
   "favoriteImagesImportBookmarksTitle": "从漫画书签导入",
   "favoriteImagesImportBookmarksTooltip": "将漫画书签导入图片收藏",
   "favoriteImagesImportBookmarksAction": "从漫画书签导入（{count} 个）",
   "@favoriteImagesImportBookmarksAction": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesImportBookmarksSummary": "共发现 {total} 个漫画书签，其中 {pending} 个尚未收藏（已收藏的将自动跳过）。",
   "@favoriteImagesImportBookmarksSummary": {
     "placeholders": {
-      "total": {"type": "int"},
-      "pending": {"type": "int"}
+      "total": {
+        "type": "int"
+      },
+      "pending": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesImportBookmarksAllDone": "全部 {total} 个漫画书签都已在图片收藏中，无需重复导入。",
   "@favoriteImagesImportBookmarksAllDone": {
     "placeholders": {
-      "total": {"type": "int"}
+      "total": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesImportBookmarksEmpty": "当前没有可导入的漫画书签",
@@ -3247,7 +2956,9 @@
   "favoriteImagesImportRunSrSubtitle": "已命中超分缓存的书签默认直接导入高清版；开启后将对其余页面使用当前超分设置（{profile}）现算，耗时会相应增加",
   "@favoriteImagesImportRunSrSubtitle": {
     "placeholders": {
-      "profile": {"type": "String"}
+      "profile": {
+        "type": "String"
+      }
     }
   },
   "favoriteImagesImportSrCachedHint": "提示：已存在超分缓存的书签将自动优先导入高清版本。",
@@ -3258,31 +2969,49 @@
   "favoriteImagesImportStart": "开始导入（{count}）",
   "@favoriteImagesImportStart": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesImportCancel": "停止导入",
   "favoriteImagesImportProgress": "正在导入 {current} / {total}",
   "@favoriteImagesImportProgress": {
     "placeholders": {
-      "current": {"type": "int"},
-      "total": {"type": "int"}
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesImportResultDone": "导入完成：成功 {imported} 张（超分高清 {enhanced} 张），失败 {failed} 张",
   "@favoriteImagesImportResultDone": {
     "placeholders": {
-      "imported": {"type": "int"},
-      "enhanced": {"type": "int"},
-      "failed": {"type": "int"}
+      "imported": {
+        "type": "int"
+      },
+      "enhanced": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesImportResultCancelled": "已停止导入：已成功导入 {imported} 张（超分高清 {enhanced} 张），失败 {failed} 张；剩余书签可随时继续导入",
   "@favoriteImagesImportResultCancelled": {
     "placeholders": {
-      "imported": {"type": "int"},
-      "enhanced": {"type": "int"},
-      "failed": {"type": "int"}
+      "imported": {
+        "type": "int"
+      },
+      "enhanced": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
     }
   },
   "favoriteImagesImportOpenGallery": "去图片收藏查看",
@@ -3291,13 +3020,17 @@
   "comicFilterGeneralSubtitleActive": "已启用 · {count} 条规则",
   "@comicFilterGeneralSubtitleActive": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "comicFilterGeneralSubtitlePaused": "已暂停 · {count} 条规则",
   "@comicFilterGeneralSubtitlePaused": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "comicFilterEnabledTitle": "启用漫画内容屏蔽",
@@ -3305,15 +3038,18 @@
   "comicFilterActiveRulesTitle": "已添加的屏蔽规则（{count}）",
   "@comicFilterActiveRulesTitle": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
-  "comicFilterClearAll": "清空",
   "comicFilterClearConfirmTitle": "清空屏蔽规则",
   "comicFilterClearConfirmContent": "确定清除全部 {count} 条标签与关键词屏蔽规则吗？",
   "@comicFilterClearConfirmContent": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "comicFilterClearedToast": "已清空屏蔽规则",
@@ -3325,30 +3061,34 @@
   "comicFilterKeywordsSection": "屏蔽关键词（补充）",
   "comicFilterKeywordsHint": "匹配漫画标题与题材标签（繁简统一，英文词按单词边界匹配防误伤），可补齐首页/搜索未返回标签的漏网项",
   "comicFilterKeywordInputHint": "输入关键词（如 BL、耽美、ABO）",
-  "comicFilterKeywordAdd": "添加",
   "comicFilterKeywordDuplicate": "该关键词已在屏蔽列表中",
   "comicFilterKeywordChipPrefix": "词：{word}",
   "@comicFilterKeywordChipPrefix": {
     "placeholders": {
-      "word": {"type": "String"}
+      "word": {
+        "type": "String"
+      }
     }
   },
   "comicFilterManageAction": "管理",
   "comicFilterPauseAction": "临时关闭",
-  "comicFilterResumeAction": "开启屏蔽",
   "comicFilterAllHiddenTitle": "当前内容均已被屏蔽规则隐藏",
   "comicFilterLoadMoreAction": "继续加载更多",
   "comicFilterBlockedTagsGroup": "已屏蔽题材（长按取消）",
   "comicFilterToggleTagBlockTitle": "屏蔽题材「{name}」？",
   "@comicFilterToggleTagBlockTitle": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "comicFilterToggleTagUnblockTitle": "取消屏蔽题材「{name}」？",
   "@comicFilterToggleTagUnblockTitle": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "comicFilterToggleTagBlockContent": "找漫画时将自动隐藏带有该标签的作品，不影响书架和阅读历史。",
@@ -3356,47 +3096,59 @@
   "comicFilterTagBlockedToast": "已屏蔽题材「{name}」",
   "@comicFilterTagBlockedToast": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "comicFilterTagUnblockedToast": "已取消屏蔽题材「{name}」",
   "@comicFilterTagUnblockedToast": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "comicFilterDetailMatchedNotice": "命中屏蔽规则：{reasons}（仅提示，不影响查看）",
   "@comicFilterDetailMatchedNotice": {
     "placeholders": {
-      "reasons": {"type": "String"}
+      "reasons": {
+        "type": "String"
+      }
     }
   },
   "comicFilterViewingBlockedThemeNotice": "当前正在浏览已屏蔽的题材「{name}」，已对本页临时放行",
   "@comicFilterViewingBlockedThemeNotice": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "comicFilterUnblockTagAction": "取消屏蔽",
   "comicFilterIndexSyncing": "正在后台同步屏蔽索引（已收录 {count} 部）…",
   "@comicFilterIndexSyncing": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "comicFilterIndexReady": "屏蔽索引已就绪（已覆盖 {count} 部漫画）",
   "@comicFilterIndexReady": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "comicFilterIndexPartial": "屏蔽索引部分同步（已收录 {count} 部）",
   "@comicFilterIndexPartial": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "comicFilterIndexRefreshTooltip": "重新同步屏蔽索引"
 }
-
-

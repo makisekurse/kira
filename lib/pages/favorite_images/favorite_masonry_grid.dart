@@ -14,6 +14,7 @@ import '../../widgets/app_hero.dart';
 ///
 /// - 瀑布流模式：根据每张收藏图记录的真实宽高比采用最短列贪心分配，完整保留
 ///   漫画单页竖图与跨页宽图的构图张力，纵横比约束在 [0.42, 2.4] 防止极端长条撑爆视口；
+///   大列表下按视口滚动窗口 + 上下占位块虚拟化各列，仅挂载可视区及缓冲带内卡片；
 /// - 网格模式：整齐 3 列（宽屏自适应更多列）快速定位与批量管理；
 /// - 所有缩略图均按渲染物理像素走 [ResizeImage] 降采样解码，防止多张高清/超分图 OOM。
 class FavoriteImagesGalleryView extends StatelessWidget {
@@ -91,54 +92,260 @@ class FavoriteImagesGalleryView extends StatelessWidget {
     final columnWidth =
         (screenWidth - hp * 2 - spacing * (columns - 1)) / columns;
 
-    final colBuckets = List<List<int>>.generate(columns, (_) => <int>[]);
-    final colHeights = List<double>.filled(columns, 0);
+    return _VirtualizedMasonryView(
+      images: images,
+      store: store,
+      columns: columns,
+      columnWidth: columnWidth,
+      spacing: spacing,
+      padding: EdgeInsets.fromLTRB(hp, AppSpacing.sm, hp, bottomPad),
+      selectionMode: selectionMode,
+      selectedIds: selectedIds,
+      onTapImage: onTapImage,
+      onLongPressImage: onLongPressImage,
+    );
+  }
+}
 
-    for (var i = 0; i < images.length; i++) {
-      final ratio = images[i].aspectRatio.clamp(0.42, 2.4);
-      final estimatedHeight = columnWidth / ratio;
+class _MasonryEntry {
+  final int index;
+  final double aspectRatio;
+  final double top;
+  final double bottom;
+
+  const _MasonryEntry({
+    required this.index,
+    required this.aspectRatio,
+    required this.top,
+    required this.bottom,
+  });
+}
+
+/// 视口窗口虚拟化瀑布流：缓存最短列划分与精确纵坐标，仅构建可视窗口及缓冲带内的卡片。
+class _VirtualizedMasonryView extends StatefulWidget {
+  const _VirtualizedMasonryView({
+    required this.images,
+    required this.store,
+    required this.columns,
+    required this.columnWidth,
+    required this.spacing,
+    required this.padding,
+    required this.selectionMode,
+    required this.selectedIds,
+    required this.onTapImage,
+    required this.onLongPressImage,
+  });
+
+  final List<FavoriteImage> images;
+  final FavoriteImageStore store;
+  final int columns;
+  final double columnWidth;
+  final double spacing;
+  final EdgeInsets padding;
+  final bool selectionMode;
+  final Set<String> selectedIds;
+  final ValueChanged<int> onTapImage;
+  final ValueChanged<FavoriteImage> onLongPressImage;
+
+  @override
+  State<_VirtualizedMasonryView> createState() =>
+      _VirtualizedMasonryViewState();
+}
+
+class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
+  static const double _overscanExtent = 600.0;
+  static const int _virtualizeThreshold = 24;
+
+  final _scrollController = ScrollController();
+  double _scrollOffset = 0;
+
+  List<List<_MasonryEntry>> _columnsData = const [];
+  List<double> _columnHeights = const [];
+  List<(int, int)> _visibleRanges = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildLayout();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void didUpdateWidget(covariant _VirtualizedMasonryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.images, widget.images) ||
+        oldWidget.images.length != widget.images.length ||
+        oldWidget.columns != widget.columns ||
+        (oldWidget.columnWidth - widget.columnWidth).abs() > 0.5) {
+      _rebuildLayout();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _rebuildLayout() {
+    final cols = widget.columns;
+    final colWidth = widget.columnWidth;
+    final spacing = widget.spacing;
+    final buckets = List<List<_MasonryEntry>>.generate(
+      cols,
+      (_) => <_MasonryEntry>[],
+    );
+    final heights = List<double>.filled(cols, 0);
+
+    for (var i = 0; i < widget.images.length; i++) {
+      final ratio = widget.images[i].aspectRatio.clamp(0.42, 2.4);
+      final estimatedHeight = colWidth / ratio;
       var shortestCol = 0;
-      for (var c = 1; c < columns; c++) {
-        if (colHeights[c] < colHeights[shortestCol]) {
-          shortestCol = c;
+      for (var c = 1; c < cols; c++) {
+        if (heights[c] < heights[shortestCol]) shortestCol = c;
+      }
+      final top = heights[shortestCol];
+      final bottom = top + estimatedHeight + spacing;
+      buckets[shortestCol].add(
+        _MasonryEntry(index: i, aspectRatio: ratio, top: top, bottom: bottom),
+      );
+      heights[shortestCol] = bottom;
+    }
+
+    _columnsData = buckets;
+    _columnHeights = heights;
+    _visibleRanges = const [];
+  }
+
+  void _onScroll() {
+    if (widget.images.length <= _virtualizeThreshold) return;
+    if (!_scrollController.hasClients) return;
+    final nextOffset = _scrollController.offset;
+    final viewportHeight = _scrollController.position.viewportDimension;
+    final nextRanges = _computeVisibleRanges(nextOffset, viewportHeight);
+    if (_rangesEqual(_visibleRanges, nextRanges)) return;
+    setState(() {
+      _scrollOffset = nextOffset;
+      _visibleRanges = nextRanges;
+    });
+  }
+
+  bool _rangesEqual(List<(int, int)> a, List<(int, int)> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  List<(int, int)> _computeVisibleRanges(double offset, double viewportHeight) {
+    final minY = offset - widget.padding.top - _overscanExtent;
+    final maxY = offset - widget.padding.top + viewportHeight + _overscanExtent;
+    final result = <(int, int)>[];
+    for (final col in _columnsData) {
+      if (col.isEmpty) {
+        result.add((0, -1));
+        continue;
+      }
+      // Binary search first entry whose bottom >= minY.
+      var lo = 0;
+      var hi = col.length;
+      while (lo < hi) {
+        final mid = (lo + hi) >> 1;
+        if (col[mid].bottom < minY) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
         }
       }
-      colBuckets[shortestCol].add(i);
-      colHeights[shortestCol] += estimatedHeight + spacing;
+      final start = lo;
+      // Binary search first entry whose top > maxY.
+      lo = start;
+      hi = col.length;
+      while (lo < hi) {
+        final mid = (lo + hi) >> 1;
+        if (col[mid].top <= maxY) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      final end = lo - 1;
+      result.add((start, end));
     }
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final virtualize = widget.images.length > _virtualizeThreshold;
+    final viewportHeight = _scrollController.hasClients
+        ? _scrollController.position.viewportDimension
+        : MediaQuery.sizeOf(context).height;
+    final ranges = virtualize
+        ? (_visibleRanges.length == _columnsData.length
+              ? _visibleRanges
+              : (_visibleRanges = _computeVisibleRanges(
+                  _scrollOffset,
+                  viewportHeight,
+                )))
+        : [for (final col in _columnsData) (0, col.length - 1)];
 
     return SingleChildScrollView(
       key: const ValueKey('favorite-images-masonry-view'),
-      padding: EdgeInsets.fromLTRB(hp, AppSpacing.sm, hp, bottomPad),
+      controller: _scrollController,
+      padding: widget.padding,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var c = 0; c < columns; c++) ...[
-            if (c > 0) const SizedBox(width: spacing),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final index in colBuckets[c]) ...[
-                    _FavoriteImageCard(
-                      image: images[index],
-                      file: store.resolveFile(images[index]),
-                      tileWidth: columnWidth,
-                      aspectRatio: images[index].aspectRatio.clamp(0.42, 2.4),
-                      selected: selectedIds.contains(images[index].id),
-                      selectionMode: selectionMode,
-                      compact: false,
-                      onTap: () => onTapImage(index),
-                      onLongPress: () => onLongPressImage(images[index]),
-                    ),
-                    const SizedBox(height: spacing),
-                  ],
-                ],
-              ),
-            ),
+          for (var c = 0; c < _columnsData.length; c++) ...[
+            if (c > 0) SizedBox(width: widget.spacing),
+            Expanded(child: _buildColumn(c, ranges[c])),
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildColumn(int colIndex, (int, int) range) {
+    final entries = _columnsData[colIndex];
+    final totalHeight = _columnHeights[colIndex];
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final (start, end) = range;
+    if (start > end || start >= entries.length || end < 0) {
+      return SizedBox(height: totalHeight);
+    }
+    final topSpacer = entries[start].top;
+    final bottomSpacer = (totalHeight - entries[end].bottom).clamp(
+      0.0,
+      double.infinity,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (topSpacer > 0) SizedBox(height: topSpacer),
+        for (var i = start; i <= end; i++) ...[
+          _FavoriteImageCard(
+            image: widget.images[entries[i].index],
+            file: widget.store.resolveFile(widget.images[entries[i].index]),
+            tileWidth: widget.columnWidth,
+            aspectRatio: entries[i].aspectRatio,
+            selected: widget.selectedIds.contains(
+              widget.images[entries[i].index].id,
+            ),
+            selectionMode: widget.selectionMode,
+            compact: false,
+            onTap: () => widget.onTapImage(entries[i].index),
+            onLongPress: () =>
+                widget.onLongPressImage(widget.images[entries[i].index]),
+          ),
+          SizedBox(height: widget.spacing),
+        ],
+        if (bottomSpacer > 0) SizedBox(height: bottomSpacer),
+      ],
     );
   }
 }

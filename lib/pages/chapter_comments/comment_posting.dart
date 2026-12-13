@@ -196,7 +196,7 @@ extension _ChapterCommentPosting on _ChapterCommentsSheetState {
                     length >= CommentText.minLength &&
                     length <= CommentText.maxLength;
                 return AlertDialog(
-                  title: Text(l10n.chapterCommentsPostTitle),
+                  title: Text(l10n.novelPostComment),
                   content: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,

@@ -80,6 +80,8 @@ class ReadingStats {
     _scheduleFlush();
   }
 
+  static final Future<void> _done = Future<void>.value();
+
   /// 记录实际展示的段落字符区间，不复制正文，不额外排版。
   /// 同日重叠区间只扫描新覆盖的字符；跨日/重启/排版变化口径一致。
   static Future<void> recordNovelReading({
@@ -93,16 +95,59 @@ class ReadingStats {
     String? novelName,
     List<String>? tags,
     DateTime? readAt,
-  }) async {
-    if (_restoring || _clearing != null || !isEnabled) return;
+  }) {
+    if (_restoring || _clearing != null || !isEnabled) return _done;
     if (pathWord.isEmpty ||
         volumeId.isEmpty ||
         entryIndex < 0 ||
         paragraphIndex < 0 ||
         text.isEmpty ||
         end <= start) {
-      return;
+      return _done;
     }
+    final cached = _cache;
+    if (cached != null && _initializingNovels == null) {
+      _applyNovelReading(
+        cached,
+        pathWord: pathWord,
+        volumeId: volumeId,
+        entryIndex: entryIndex,
+        paragraphIndex: paragraphIndex,
+        text: text,
+        start: start,
+        end: end,
+        today: _dayKey(readAt ?? DateTime.now()),
+        novelName: novelName,
+        tags: tags,
+      );
+      return _done;
+    }
+    return _recordNovelReadingAsync(
+      pathWord: pathWord,
+      volumeId: volumeId,
+      entryIndex: entryIndex,
+      paragraphIndex: paragraphIndex,
+      text: text,
+      start: start,
+      end: end,
+      novelName: novelName,
+      tags: tags,
+      readAt: readAt,
+    );
+  }
+
+  static Future<void> _recordNovelReadingAsync({
+    required String pathWord,
+    required String volumeId,
+    required int entryIndex,
+    required int paragraphIndex,
+    required String text,
+    required int start,
+    required int end,
+    String? novelName,
+    List<String>? tags,
+    DateTime? readAt,
+  }) async {
     final generation = _generation;
     final today = _dayKey(readAt ?? DateTime.now());
     final initialization = _initializingNovels;
@@ -114,6 +159,34 @@ class ReadingStats {
         generation != _generation) {
       return;
     }
+    _applyNovelReading(
+      data,
+      pathWord: pathWord,
+      volumeId: volumeId,
+      entryIndex: entryIndex,
+      paragraphIndex: paragraphIndex,
+      text: text,
+      start: start,
+      end: end,
+      today: today,
+      novelName: novelName,
+      tags: tags,
+    );
+  }
+
+  static void _applyNovelReading(
+    _StatsData data, {
+    required String pathWord,
+    required String volumeId,
+    required int entryIndex,
+    required int paragraphIndex,
+    required String text,
+    required int start,
+    required int end,
+    required String today,
+    String? novelName,
+    List<String>? tags,
+  }) {
     final novel =
         data.novelMeta[pathWord] ??
         _NovelStatData(name: '', tags: const [], chapters: {});
@@ -122,7 +195,7 @@ class ReadingStats {
       novel.rangeDay = today;
     }
     // JSON 元组避免卷 ID 含分隔符时与章节/段落索引发生键碰撞。
-    final key = jsonEncode([volumeId, entryIndex, paragraphIndex]);
+    final key = _rangeKey(volumeId, entryIndex, paragraphIndex);
     final ranges = novel.ranges.putIfAbsent(key, NovelReadingRanges.new);
     final added = ranges.add(text, start, end);
     if (added == 0) return;
@@ -138,7 +211,7 @@ class ReadingStats {
     novel.totalWords += added;
     data.novelDaily[today] = (data.novelDaily[today] ?? 0) + added;
     data.novelSince ??= today;
-    _pruneDaily(data.novelDaily);
+    _pruneDaily(data.novelDaily, today);
     _scheduleFlush(novel: true);
   }
 
@@ -431,8 +504,15 @@ class ReadingStats {
     }
   }
 
-  static void _pruneDaily(Map<String, int> daily) {
-    if (daily.length < 200) return;
+  static final Expando<String> _prunedDayByMap = Expando<String>();
+
+  static void _pruneDaily(Map<String, int> daily, [String? todayKey]) {
+    if (daily.length <= _dailyRetentionDays) {
+      if (daily.length < 200) return;
+      final day = todayKey ?? _dayKey(DateTime.now());
+      if (_prunedDayByMap[daily] == day) return;
+      _prunedDayByMap[daily] = day;
+    }
     final cutoff = DateTime.now().subtract(
       const Duration(days: _dailyRetentionDays),
     );
@@ -440,12 +520,38 @@ class ReadingStats {
     daily.removeWhere((k, _) => k.compareTo(cutoffKey) < 0);
   }
 
+  static String _rangeKey(String volumeId, int entryIndex, int paragraphIndex) {
+    for (var i = 0; i < volumeId.length; i++) {
+      final u = volumeId.codeUnitAt(i);
+      if (u < 0x20 || u == 0x22 || u == 0x5C) {
+        return jsonEncode([volumeId, entryIndex, paragraphIndex]);
+      }
+    }
+    return '["$volumeId",$entryIndex,$paragraphIndex]';
+  }
+
   static String dayKeyFor(DateTime t) => _dayKey(t);
 
-  static String _dayKey(DateTime t) =>
-      '${t.year.toString().padLeft(4, '0')}'
-      '-${t.month.toString().padLeft(2, '0')}'
-      '-${t.day.toString().padLeft(2, '0')}';
+  static int _lastDayY = -1;
+  static int _lastDayM = -1;
+  static int _lastDayD = -1;
+  static String _lastDayKey = '';
+
+  static String _dayKey(DateTime t) {
+    final y = t.year;
+    final m = t.month;
+    final d = t.day;
+    if (y == _lastDayY && m == _lastDayM && d == _lastDayD) {
+      return _lastDayKey;
+    }
+    final ys = y >= 1000 ? '$y' : y.toString().padLeft(4, '0');
+    final ms = m >= 10 ? '$m' : '0$m';
+    final ds = d >= 10 ? '$d' : '0$d';
+    _lastDayY = y;
+    _lastDayM = m;
+    _lastDayD = d;
+    return _lastDayKey = '$ys-$ms-$ds';
+  }
 }
 
 int comicsReadCount(ReadingStatsSnapshot s) => s.comicMeta.length;

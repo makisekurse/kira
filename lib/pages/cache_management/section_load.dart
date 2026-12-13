@@ -1,14 +1,12 @@
 part of '../cache_management_page.dart';
 
 extension _CacheSectionLoad on _CacheManagementPageState {
-  static const _maxDetailFiles = 80;
-
   /// 真正的图片缓存都走 flutter_cache_manager,存放在临时目录。
   Future<List<_FileCacheSection>> _loadImageCacheSections() async {
     final l10n = AppLocalizations.of(context)!;
     final tempDir = await getTemporaryDirectory();
-    return [
-      await _buildFileCacheSection(
+    return Future.wait([
+      _buildFileCacheSection(
         tempDir: tempDir,
         id: 'image:reader',
         cacheKey: _CacheManagementPageState._readerImageCacheKey,
@@ -16,7 +14,7 @@ extension _CacheSectionLoad on _CacheManagementPageState {
         description: l10n.cacheReaderImageDesc,
         icon: Icons.menu_book_outlined,
       ),
-      await _buildFileCacheSection(
+      _buildFileCacheSection(
         tempDir: tempDir,
         id: 'image:novel',
         cacheKey: NovelIllustrationCache.cacheKey,
@@ -24,7 +22,7 @@ extension _CacheSectionLoad on _CacheManagementPageState {
         description: l10n.cacheNovelIllustrationDesc,
         icon: Icons.collections_outlined,
       ),
-      await _buildFileCacheSection(
+      _buildFileCacheSection(
         tempDir: tempDir,
         id: 'image:default',
         cacheKey: DefaultCacheManager.key,
@@ -32,7 +30,7 @@ extension _CacheSectionLoad on _CacheManagementPageState {
         description: l10n.cacheDefaultImageDesc,
         icon: Icons.image_outlined,
       ),
-    ];
+    ]);
   }
 
   /// 轻小说正文是 application support 目录下的 JSON 文件,不走
@@ -75,13 +73,16 @@ extension _CacheSectionLoad on _CacheManagementPageState {
     final supportDir = await getApplicationSupportDirectory();
     final sep = Platform.pathSeparator;
 
-    final legacyStats = await SrDiskCache.instance.inspectLegacyTempCache();
     final ncnnDir = Directory('${tempDir.path}${sep}kira_ncnn_cache');
-    final ncnnStats = await _directoryStats(ncnnDir, collectItems: false);
     final exportsDir = Directory('${tempDir.path}${sep}kira_exports');
-    final exportsStats = await _directoryStats(exportsDir, collectItems: false);
     final logsDir = Directory('${supportDir.path}${sep}logs');
-    final logsStats = await _directoryStats(logsDir, collectItems: false);
+
+    final (legacyStats, ncnnStats, exportsStats, logsStats) = await (
+      SrDiskCache.instance.inspectLegacyTempCache(),
+      _directoryStats(ncnnDir, collectItems: false),
+      _directoryStats(exportsDir, collectItems: false),
+      _directoryStats(logsDir, collectItems: false),
+    ).wait;
 
     var apkCount = 0;
     var apkBytes = 0;
@@ -153,42 +154,29 @@ extension _CacheSectionLoad on _CacheManagementPageState {
       final sep = Platform.pathSeparator;
 
       final customComic = prefs.getString('download_save_directory')?.trim();
-      final comicDir = Directory(
-        (customComic != null && customComic.isNotEmpty)
-            ? customComic
-            : '${docsDir.path}${sep}comic_downloads',
-      );
+      final comicPath = (customComic != null && customComic.isNotEmpty)
+          ? customComic
+          : '${docsDir.path}${sep}comic_downloads';
       final customNovel = prefs
           .getString(NovelDownloadManager.saveDirectoryKey)
           ?.trim();
-      final novelDir = Directory(
-        (customNovel != null && customNovel.isNotEmpty)
-            ? customNovel
-            : '${docsDir.path}$sep${NovelDownloadStore.directoryName}',
-      );
+      final novelPath = (customNovel != null && customNovel.isNotEmpty)
+          ? customNovel
+          : '${docsDir.path}$sep${NovelDownloadStore.directoryName}';
 
-      final comicStats = await _directoryStats(comicDir, collectItems: false);
-      final novelStats = await _directoryStats(novelDir, collectItems: false);
+      final (comicStats, novelStats) = await (
+        scanDirectorySizeAndChildDirs(comicPath),
+        scanDirectorySizeAndChildDirs(novelPath),
+      ).wait;
       return _OfflineDownloadsSummary(
         comicBytes: comicStats.sizeBytes,
-        comicCount: await _countChildDirectories(comicDir),
+        comicCount: comicStats.childDirCount,
         novelBytes: novelStats.sizeBytes,
-        novelCount: await _countChildDirectories(novelDir),
+        novelCount: novelStats.childDirCount,
       );
     } catch (_) {
       return const _OfflineDownloadsSummary();
     }
-  }
-
-  Future<int> _countChildDirectories(Directory directory) async {
-    if (!await directory.exists()) return 0;
-    var count = 0;
-    try {
-      await for (final entity in directory.list(followLinks: false)) {
-        if (entity is Directory) count++;
-      }
-    } catch (_) {}
-    return count;
   }
 
   Future<_FontCacheSection?> _loadFontSection() async {
@@ -227,7 +215,7 @@ extension _CacheSectionLoad on _CacheManagementPageState {
     final l10n = AppLocalizations.of(context)!;
     return _FontCacheSection(
       id: _CacheManagementPageState._fontSectionId,
-      label: l10n.cacheFontLabel,
+      label: l10n.appearanceFontDownloadTooltip,
       description: l10n.cacheFontDesc,
       fonts: fonts,
       sizeBytes: totalBytes,
@@ -296,43 +284,21 @@ extension _CacheSectionLoad on _CacheManagementPageState {
     Directory directory, {
     bool collectItems = true,
   }) async {
-    if (!await directory.exists()) return const _DirectoryStats();
-
-    var fileCount = 0;
-    var sizeBytes = 0;
-    final items = <_FileDetailEntry>[];
-    final prefix = '${directory.path}${Platform.pathSeparator}';
-    await for (final entity in directory.list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entity is! File) continue;
-      fileCount += 1;
-      var len = 0;
-      try {
-        len = await entity.length();
-        sizeBytes += len;
-      } catch (_) {
-        // Ignore files that disappear while the cache manager is pruning.
-      }
-      if (collectItems) {
-        final relative = entity.path.startsWith(prefix)
-            ? entity.path.substring(prefix.length)
-            : entity.uri.pathSegments.last;
-        items.add(
-          _FileDetailEntry(path: entity.path, name: relative, sizeBytes: len),
-        );
-      }
-    }
-    if (collectItems && items.isNotEmpty) {
-      items.sort((a, b) => b.sizeBytes.compareTo(a.sizeBytes));
-    }
+    final result = await scanDirectoryStats(
+      directory.path,
+      collectItems: collectItems,
+    );
     return _DirectoryStats(
-      fileCount: fileCount,
-      sizeBytes: sizeBytes,
-      items: items.length > _maxDetailFiles
-          ? items.sublist(0, _maxDetailFiles)
-          : items,
+      fileCount: result.fileCount,
+      sizeBytes: result.sizeBytes,
+      items: [
+        for (final entry in result.topItems)
+          _FileDetailEntry(
+            path: entry.path,
+            name: entry.name,
+            sizeBytes: entry.sizeBytes,
+          ),
+      ],
     );
   }
 

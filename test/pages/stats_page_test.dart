@@ -82,6 +82,47 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+Finder _heatmapPaintFinder(Finder heatmapFinder) => find.descendant(
+  of: heatmapFinder,
+  matching: find.byWidgetPredicate(
+    (w) => w is CustomPaint && w.painter is HeatmapCellsPainter,
+  ),
+);
+
+HeatmapCellsPainter _heatmapPainter(WidgetTester tester, Finder heatmapFinder) {
+  final customPaint = _heatmapPaintFinder(heatmapFinder);
+  expect(customPaint, findsOneWidget);
+  return tester.widget<CustomPaint>(customPaint).painter!
+      as HeatmapCellsPainter;
+}
+
+Future<void> _tapHeatmapCell(
+  WidgetTester tester,
+  Finder heatmapFinder,
+  String tooltipMessage,
+) async {
+  await tester.ensureVisible(heatmapFinder);
+  await tester.pumpAndSettle();
+  final paintFinder = _heatmapPaintFinder(heatmapFinder);
+  final painter = _heatmapPainter(tester, heatmapFinder);
+  final matching = painter.cells
+      .where((c) => c.tooltipMessage == tooltipMessage)
+      .toList();
+  expect(matching, hasLength(1));
+  final cell = matching.single;
+  final stride = painter.cellSize + painter.cellGap;
+  final topLeft = tester.getTopLeft(paintFinder);
+  await tester.tapAt(
+    topLeft +
+        Offset(
+          cell.week * stride + painter.cellSize / 2,
+          cell.row * stride + painter.cellSize / 2,
+        ),
+  );
+  await tester.pump();
+  await tester.pump();
+}
+
 Future<void> _selectSettingsTab(WidgetTester tester, {required bool isNovel}) =>
     _tapVisible(
       tester,
@@ -292,10 +333,10 @@ void main() {
       expect(heatmap.dailyCounts, {_dayKey(DateTime.now()): 6789});
       expect(heatmap.thresholds, [1000, 5000, 10000]);
       expect(heatmap.countLabel!(6789), '6789 字');
-      final tooltip = find.byTooltip('${_dayKey(DateTime.now())} · 6789 字');
-      expect(tooltip, findsOneWidget);
-      await _tapVisible(tester, tooltip);
-      expect(find.text('${_dayKey(DateTime.now())} · 6789 字'), findsOneWidget);
+      final novelHeatmap = _within('novel', find.byType(HeatmapGrid));
+      final tooltipMsg = '${_dayKey(DateTime.now())} · 6789 字';
+      await _tapHeatmapCell(tester, novelHeatmap, tooltipMsg);
+      expect(find.text(tooltipMsg), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -319,7 +360,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byTooltip('2026-10-04 · 12 页'), findsNWidgets(2));
+      final painter = _heatmapPainter(tester, find.byType(HeatmapGrid));
+      expect(
+        painter.cells.where((c) => c.tooltipMessage == '2026-10-04 · 12 页'),
+        hasLength(1),
+      );
+      expect(find.byTooltip('2026-10-04 · 12 页'), findsOneWidget);
       expect(find.byTooltip('2026-09-28 · 0 页'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -334,8 +380,14 @@ void main() {
     );
     await tester.pumpWidget(_buildTestApp(const StatsPage()));
     await tester.pumpAndSettle();
-    expect(_within('comic', find.byType(HeatmapGrid)), findsOneWidget);
-    expect(find.byTooltip('${_dayKey(DateTime.now())} · 12 页'), findsOneWidget);
+    final comicHeatmap = _within('comic', find.byType(HeatmapGrid));
+    expect(comicHeatmap, findsOneWidget);
+    expect(
+      _heatmapPainter(tester, comicHeatmap).cells.where(
+        (c) => c.tooltipMessage == '${_dayKey(DateTime.now())} · 12 页',
+      ),
+      hasLength(1),
+    );
     await _showPageItem(
       tester,
       find.byKey(const ValueKey('stats-novel-activity')),

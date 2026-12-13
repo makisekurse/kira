@@ -188,34 +188,19 @@ class _LocalReadingHistoryTabState
     setState(() => _deleting = true);
     final l10n = AppLocalizations.of(context)!;
     try {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            entry == null ? l10n.novelClearHistory : l10n.novelRemoveHistory,
-          ),
-          content: Text(
-            entry == null
-                ? l10n.localHistoryClearConfirm(
-                    widget.novel ? l10n.historyTabNovel : l10n.historyTabComic,
-                  )
-                : l10n.localHistoryRemoveConfirm(entry.name),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(
-                entry == null ? l10n.cacheClearButton : l10n.novelRemoveHistory,
-              ),
-            ),
-          ],
-        ),
+      final confirmed = await showConfirmDialog(
+        context,
+        title: entry == null ? l10n.novelClearHistory : l10n.novelRemoveHistory,
+        content: entry == null
+            ? l10n.localHistoryClearConfirm(
+                widget.novel ? l10n.novelTitle : l10n.comicTabLabel,
+              )
+            : l10n.localHistoryRemoveConfirm(entry.name),
+        confirmLabel: entry == null
+            ? l10n.cacheClearButton
+            : l10n.novelRemoveHistory,
       );
-      if (confirmed != true || !mounted) return;
+      if (!confirmed || !mounted) return;
       if (widget.novel) {
         if (entry == null) {
           await _novelStore.clear();

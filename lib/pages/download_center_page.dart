@@ -19,6 +19,7 @@ import '../utils/novel_download_manager.dart';
 import '../utils/sr_diagnostics.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/download_settings_sheet.dart';
 import '../widgets/select_tile.dart';
 import '../widgets/sr_diagnostics_sheet.dart';
@@ -140,7 +141,7 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
           tabs: [
             Tab(
               icon: const Icon(Icons.menu_book_outlined),
-              text: l10n.comicLabel,
+              text: l10n.comicTabLabel,
             ),
             if (_showNovel)
               Tab(

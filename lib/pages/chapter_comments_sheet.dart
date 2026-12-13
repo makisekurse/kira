@@ -21,7 +21,9 @@ import '../utils/log_sanitizer.dart';
 import '../utils/network_error.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_sheet.dart';
+import '../widgets/comment_shared_widgets.dart';
 import '../widgets/confetti_celebration.dart';
 import '../widgets/load_more_footer.dart';
 import '../widgets/settings_section.dart';
@@ -79,7 +81,6 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
   final _commentToolbarKey = GlobalKey();
   double _commentToolbarHeight = 0;
   static const _sheetMaxHeightFactor = 0.85;
-  static const _mergedCommentSheetMaxHeightFactor = 0.5;
 
   final _api = ApiClient();
   final _user = UserManager();
@@ -103,8 +104,10 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
   bool _showCommentTime = true;
   double _commentFontScale = 1.0;
 
-  // Cached grouped comments.
+  // Cached grouped comments & compact layout rows.
   List<ChapterCommentDisplayEntry> _groupedEntries = const [];
+  List<_CommentRow>? _cachedCompactRows;
+  Object? _cachedCompactRowsKey;
 
   /// extension part 文件里的成员不是 State 子类成员，不能直接调用受保护的
   /// [setState]，统一经由这个转发方法。
@@ -240,7 +243,7 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final sheetWidth = MediaQuery.of(context).size.width;
+    final sheetWidth = MediaQuery.sizeOf(context).width;
     final countLabel = _buildCountLabel(l10n);
     _measureCommentToolbar();
 

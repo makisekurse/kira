@@ -398,12 +398,28 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
       if (!_isCurrent(generation, scope)) {
         return;
       }
-      final items = _unique([..._items, ...page.list]);
-      final updated = await _resolveUpdatedPathWords(items);
+      final seen = <String>{
+        for (final item in _items)
+          item.book.uuid.isNotEmpty ? item.book.uuid : item.book.pathWord,
+      };
+      final added = <NovelShelfEntry>[
+        for (final item in page.list)
+          if (seen.add(
+            item.book.uuid.isNotEmpty ? item.book.uuid : item.book.pathWord,
+          ))
+            item,
+      ];
+      final deltaUpdated = added.isEmpty
+          ? const <String>{}
+          : await _resolveUpdatedPathWords(added);
       if (!_isCurrent(generation, scope)) return;
       setState(() {
-        _items = items;
-        _updatedPathWords = updated;
+        if (added.isNotEmpty) {
+          _items = [..._items, ...added];
+          if (deltaUpdated.isNotEmpty) {
+            _updatedPathWords = {..._updatedPathWords, ...deltaUpdated};
+          }
+        }
         ++_historyGeneration;
         _total = page.total;
         final next = page.offset + page.list.length;

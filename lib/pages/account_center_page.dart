@@ -17,6 +17,7 @@ import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';
 import '../utils/toast.dart';
 import '../widgets/account_avatar.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/select_tile.dart';
 import '../widgets/setting_tile_group.dart';
 
@@ -68,7 +69,7 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
         ),
       );
       _toast(
-        l10n.userInfoRefreshFailedDetail(NetworkError.message(error)),
+        l10n.refreshFailedDetail(NetworkError.message(error)),
         isError: true,
       );
     } finally {
@@ -228,9 +229,16 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
             textDirection: Directionality.of(context),
             textScaler: MediaQuery.textScalerOf(context),
             maxLines: 1,
-          )..layout();
+          );
+          final double titleWidth;
+          try {
+            painter.layout();
+            titleWidth = painter.width;
+          } finally {
+            painter.dispose();
+          }
           // 先留足标题宽度；大字号下改为上下排列，不让胶囊挤碎标题。
-          if (constraints.maxWidth < painter.width + AppSpacing.lg + 96) {
+          if (constraints.maxWidth < titleWidth + AppSpacing.lg + 96) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -427,13 +435,13 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _AccountViewField(
-                label: l10n.accountViewUsernameLabel,
+                label: l10n.backupWebDavUsername,
                 value: username,
                 l10n: l10n,
               ),
               const SizedBox(height: AppSpacing.md),
               _AccountViewField(
-                label: l10n.accountViewPasswordLabel,
+                label: l10n.backupWebDavPassword,
                 value: password.isEmpty
                     ? l10n.accountViewPasswordUnavailable
                     : password,
@@ -443,7 +451,7 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
               if (showToken) ...[
                 const SizedBox(height: AppSpacing.md),
                 _AccountViewField(
-                  label: l10n.accountViewTokenLabel,
+                  label: l10n.profileTokenLabel,
                   value: token!,
                   obscure: true,
                   l10n: l10n,
@@ -599,27 +607,12 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
     });
   }
 
-  Future<bool> _confirm(String title, String content) async {
-    final l10n = AppLocalizations.of(context)!;
-    return await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(title),
-            content: Text(content),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(l10n.cancelButton),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(l10n.confirmButton),
-              ),
-            ],
-          ),
-        ) ==
-        true;
-  }
+  Future<bool> _confirm(String title, String content) => showConfirmDialog(
+    context,
+    title: title,
+    content: content,
+    confirmLabel: AppLocalizations.of(context)!.confirmButton,
+  );
 }
 
 class _SectionLabel extends StatelessWidget {
@@ -701,7 +694,7 @@ class _AccountViewFieldState extends State<_AccountViewField> {
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: widget.value));
                 if (context.mounted) {
-                  showToast(context, widget.l10n.accountViewCopiedToast);
+                  showToast(context, widget.l10n.chapterCommentsCopied);
                 }
               },
             ),

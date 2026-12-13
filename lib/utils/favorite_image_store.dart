@@ -13,6 +13,7 @@ import '../models/favorite_image.dart';
 import 'app_logger.dart';
 import 'json_helpers.dart';
 import 'reader_image_saver.dart';
+import 'serial_async_queue.dart';
 
 /// 离线永久图片收藏仓库。
 ///
@@ -38,25 +39,61 @@ class FavoriteImageStore extends ChangeNotifier {
   Directory? _root;
   Future<void>? _loading;
   bool _loaded = false;
-  Future<void>? _writeTail;
+  final SerialAsyncQueue _writeQueue = SerialAsyncQueue();
   String? _manifestError;
   int _idSeq = 0;
 
   final List<FavoriteImage> _images = [];
   final List<FavoriteImageAlbum> _albums = [];
+  final Map<String, FavoriteImage> _byId = {};
+  final Map<String, FavoriteImage> _bySourceKey = {};
+  final Map<(String, int), FavoriteImage> _comicPageIndex = {};
+  final Map<(String, int, int), FavoriteImage> _comicSpreadIndex = {};
+  final Map<String, int> _albumCounts = {};
+  int _totalBytes = 0;
 
   bool get isLoaded => _loaded;
   String? get manifestError => _manifestError;
   List<FavoriteImage> get images => List.unmodifiable(_images);
   List<FavoriteImageAlbum> get albums => List.unmodifiable(_albums);
   int get imageCount => _images.length;
+  int get totalBytes => _totalBytes;
 
-  int get totalBytes {
-    var sum = 0;
+  void _rebuildIndices() {
+    _byId.clear();
+    _bySourceKey.clear();
+    _comicPageIndex.clear();
+    _comicSpreadIndex.clear();
+    _albumCounts.clear();
+    var bytes = 0;
     for (final img in _images) {
-      sum += img.fileSize;
+      bytes += img.fileSize;
+      _byId[img.id] = img;
+      _bySourceKey.putIfAbsent(img.sourceKey, () => img);
+      if (img.sourceKind == FavoriteImageSourceKind.comic) {
+        if (!img.isSpreadStitch) {
+          final key = (img.chapterOrVolumeId, img.pageNumber);
+          final existing = _comicPageIndex[key];
+          if (existing == null || (!existing.isEnhanced && img.isEnhanced)) {
+            _comicPageIndex[key] = img;
+          }
+        } else {
+          final a = img.pageNumber;
+          final b = img.spreadEndPageNumber!;
+          final lo = a <= b ? a : b;
+          final hi = a <= b ? b : a;
+          _comicSpreadIndex.putIfAbsent((
+            img.chapterOrVolumeId,
+            lo,
+            hi,
+          ), () => img);
+        }
+      }
+      for (final aid in img.albumIds) {
+        _albumCounts[aid] = (_albumCounts[aid] ?? 0) + 1;
+      }
     }
-    return sum;
+    _totalBytes = bytes;
   }
 
   static Future<Directory> _defaultDirectory() async => Directory(
@@ -69,12 +106,12 @@ class FavoriteImageStore extends ChangeNotifier {
   }
 
   Future<void> reload() async {
-    final pending = _writeTail;
-    if (pending != null) await pending;
+    await _writeQueue.drain();
     _loaded = false;
     _manifestError = null;
     _images.clear();
     _albums.clear();
+    _rebuildIndices();
     await ensureLoaded();
     notifyListeners();
   }
@@ -142,6 +179,7 @@ class FavoriteImageStore extends ChangeNotifier {
       _images
         ..clear()
         ..addAll(parsedImages);
+      _rebuildIndices();
       _manifestError = null;
       _loaded = true;
     } catch (error, stack) {
@@ -169,77 +207,28 @@ class FavoriteImageStore extends ChangeNotifier {
     return File(p.join(root.path, filesDirName, image.fileName));
   }
 
-  bool isCollected(String sourceKey) =>
-      _images.any((img) => img.sourceKey == sourceKey);
+  bool isCollected(String sourceKey) => _bySourceKey.containsKey(sourceKey);
 
-  FavoriteImage? findBySourceKey(String sourceKey) {
-    for (final img in _images) {
-      if (img.sourceKey == sourceKey) return img;
-    }
-    return null;
-  }
+  FavoriteImage? findBySourceKey(String sourceKey) => _bySourceKey[sourceKey];
 
-  FavoriteImage? findById(String id) {
-    for (final img in _images) {
-      if (img.id == id) return img;
-    }
-    return null;
-  }
+  FavoriteImage? findById(String id) => _byId[id];
 
   /// 判断漫画指定单页是否已收藏（不区分原图或超分）。
-  bool isComicPageCollected(String chapterUuid, int pageNumber) {
-    for (final img in _images) {
-      if (img.sourceKind == FavoriteImageSourceKind.comic &&
-          !img.isSpreadStitch &&
-          img.chapterOrVolumeId == chapterUuid &&
-          img.pageNumber == pageNumber) {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool isComicPageCollected(String chapterUuid, int pageNumber) =>
+      _comicPageIndex.containsKey((chapterUuid, pageNumber));
 
   /// 查找漫画指定单页已收藏的记录（优先返回高清超分版）。
-  FavoriteImage? findComicPage(String chapterUuid, int pageNumber) {
-    FavoriteImage? fallback;
-    for (final img in _images) {
-      if (img.sourceKind == FavoriteImageSourceKind.comic &&
-          !img.isSpreadStitch &&
-          img.chapterOrVolumeId == chapterUuid &&
-          img.pageNumber == pageNumber) {
-        if (img.isEnhanced) return img;
-        fallback ??= img;
-      }
-    }
-    return fallback;
-  }
+  FavoriteImage? findComicPage(String chapterUuid, int pageNumber) =>
+      _comicPageIndex[(chapterUuid, pageNumber)];
 
   /// 查找漫画跨页拼图收藏记录（不区分原图或超分）。
   FavoriteImage? findComicSpread(String chapterUuid, int pageA, int pageB) {
-    final first = pageA <= pageB ? pageA : pageB;
-    final second = pageA <= pageB ? pageB : pageA;
-    for (final img in _images) {
-      if (img.sourceKind != FavoriteImageSourceKind.comic ||
-          !img.isSpreadStitch ||
-          img.chapterOrVolumeId != chapterUuid) {
-        continue;
-      }
-      final a = img.pageNumber;
-      final b = img.spreadEndPageNumber!;
-      final lo = a <= b ? a : b;
-      final hi = a <= b ? b : a;
-      if (lo == first && hi == second) return img;
-    }
-    return null;
+    final lo = pageA <= pageB ? pageA : pageB;
+    final hi = pageA <= pageB ? pageB : pageA;
+    return _comicSpreadIndex[(chapterUuid, lo, hi)];
   }
 
-  int countInAlbum(String albumId) {
-    var count = 0;
-    for (final img in _images) {
-      if (img.albumIds.contains(albumId)) count++;
-    }
-    return count;
-  }
+  int countInAlbum(String albumId) => _albumCounts[albumId] ?? 0;
 
   Future<FavoriteImage> addImage({
     required Uint8List bytes,
@@ -497,28 +486,8 @@ class FavoriteImageStore extends ChangeNotifier {
     }
   }
 
-  Future<T> _enqueue<T>(Future<T> Function() action) {
-    final prev = _writeTail;
-    final completer = Completer<T>();
-    Future<void> run() async {
-      try {
-        completer.complete(await action());
-      } catch (error, stack) {
-        completer.completeError(error, stack);
-      }
-    }
-
-    final next = prev == null
-        ? run()
-        : prev.catchError((_) {}).then((_) => run());
-    _writeTail = next;
-    unawaited(
-      next.whenComplete(() {
-        if (identical(_writeTail, next)) _writeTail = null;
-      }),
-    );
-    return completer.future;
-  }
+  Future<T> _enqueue<T>(Future<T> Function() action) =>
+      _writeQueue.enqueue(action);
 
   Future<void> _persistManifest() async {
     var root = _root;
@@ -532,10 +501,12 @@ class FavoriteImageStore extends ChangeNotifier {
       'albums': [for (final a in _albums) a.toJson()],
       'images': [for (final i in _images) i.toJson()],
     });
-    final tmp = File(p.join(root.path, '$manifestName.tmp'));
-    final target = File(p.join(root.path, manifestName));
-    await tmp.writeAsString(payload, flush: true);
-    await tmp.rename(target.path);
+    await atomicWriteString(
+      File(p.join(root.path, manifestName)),
+      payload,
+      createParent: false,
+    );
+    _rebuildIndices();
   }
 
   Future<({int width, int height})> _probeImageDimensions(

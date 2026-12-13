@@ -327,7 +327,7 @@ class _NovelSearchTabState extends ConsumerState<NovelSearchTab>
 
   List<FilterChipOption> _themeOptions(AppLocalizations l10n) => [
     FilterChipOption(
-      label: l10n.novelAllThemes,
+      label: l10n.searchFilterAll,
       value: '',
       icon: Icons.local_offer_outlined,
       selected: _theme.isEmpty,

@@ -1,4 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'prefs_store.dart';
 
 /// 状态组件（时间/网络/电量/章节名/页码/帧率浮层）的配置读写接口。
 ///
@@ -57,6 +60,213 @@ abstract interface class ReaderStatusPrefs implements ChangeNotifier {
 
   /// 仅轻小说侧有效；漫画侧为空实现。
   Future<void> setStatusOverlayFollowTheme(bool value);
+}
+
+/// 漫画与轻小说状态浮层共用的偏好存储混入，消除两侧 11 组键/字段/读写重复。
+mixin ReaderStatusPrefsMixin on PrefsStore implements ReaderStatusPrefs {
+  @protected
+  String get statusOverlayKeyPrefix;
+
+  String get _kOverlay => statusOverlayKeyPrefix;
+  String get _kTime => '${statusOverlayKeyPrefix}_time';
+  String get _kBattery => '${statusOverlayKeyPrefix}_battery';
+  String get _kNetwork => '${statusOverlayKeyPrefix}_network';
+  String get _kPage => '${statusOverlayKeyPrefix}_page';
+  String get _kFps => '${statusOverlayKeyPrefix}_fps';
+  String get _kOrder => '${statusOverlayKeyPrefix}_order';
+  String get _kPosition => '${statusOverlayKeyPrefix}_position';
+  String get _kOpacity => '${statusOverlayKeyPrefix}_opacity';
+  String get _kForeground => '${statusOverlayKeyPrefix}_foreground';
+  String get _kBackground => '${statusOverlayKeyPrefix}_background';
+
+  bool _statusOverlay = false;
+  bool _statusOverlayTime = true;
+  bool _statusOverlayBattery = true;
+  bool _statusOverlayNetwork = true;
+  bool _statusOverlayPage = false;
+  bool _statusOverlayFps = false;
+  late List<String> _statusOverlayOrder = List.of(statusOverlaySegmentIds);
+  int _statusOverlayPosition = 2;
+  double _statusOverlayOpacity = 0.7;
+  int? _statusOverlayForeground;
+  int? _statusOverlayBackground;
+
+  @override
+  bool get statusOverlay => _statusOverlay;
+  @override
+  bool get statusOverlayTime => _statusOverlayTime;
+  @override
+  bool get statusOverlayBattery => _statusOverlayBattery;
+  @override
+  bool get statusOverlayNetwork => _statusOverlayNetwork;
+  @override
+  bool get statusOverlayPage => _statusOverlayPage;
+  @override
+  bool get statusOverlayFps => _statusOverlayFps;
+  @override
+  List<String> get statusOverlayOrder => List.unmodifiable(_statusOverlayOrder);
+  @override
+  int get statusOverlayPosition => _statusOverlayPosition;
+  @override
+  double get statusOverlayOpacity => _statusOverlayOpacity;
+  @override
+  int? get statusOverlayForeground => _statusOverlayForeground;
+  @override
+  int? get statusOverlayBackground => _statusOverlayBackground;
+
+  @protected
+  void initStatusOverlayFromPrefs(
+    SharedPreferences prefs, {
+    bool resetToDefaults = true,
+  }) {
+    _statusOverlay =
+        prefs.getBool(_kOverlay) ?? (resetToDefaults ? false : _statusOverlay);
+    _statusOverlayTime =
+        prefs.getBool(_kTime) ?? (resetToDefaults ? true : _statusOverlayTime);
+    _statusOverlayBattery =
+        prefs.getBool(_kBattery) ??
+        (resetToDefaults ? true : _statusOverlayBattery);
+    _statusOverlayNetwork =
+        prefs.getBool(_kNetwork) ??
+        (resetToDefaults ? true : _statusOverlayNetwork);
+    _statusOverlayPage =
+        prefs.getBool(_kPage) ?? (resetToDefaults ? false : _statusOverlayPage);
+    _statusOverlayFps =
+        prefs.getBool(_kFps) ?? (resetToDefaults ? false : _statusOverlayFps);
+    _statusOverlayPosition =
+        (prefs.getInt(_kPosition) ??
+                (resetToDefaults ? 2 : _statusOverlayPosition))
+            .clamp(0, 5);
+    _statusOverlayOpacity =
+        (prefs.getDouble(_kOpacity) ??
+                (resetToDefaults ? 0.7 : _statusOverlayOpacity))
+            .clamp(0.0, 1.0);
+    _statusOverlayForeground = prefs.getInt(_kForeground);
+    _statusOverlayBackground = prefs.getInt(_kBackground);
+    final savedOrder = prefs.getStringList(_kOrder);
+    if (savedOrder != null || resetToDefaults) {
+      _statusOverlayOrder = sanitizeReaderStatusOrder(
+        savedOrder ?? const [],
+        statusOverlaySegmentIds,
+      );
+    }
+  }
+
+  @protected
+  void seedCommonStatusOverlayFrom(
+    ReaderStatusPrefs source, {
+    required List<String> order,
+    bool clearManualColors = false,
+  }) {
+    _statusOverlay = source.statusOverlay;
+    _statusOverlayTime = source.statusOverlayTime;
+    _statusOverlayBattery = source.statusOverlayBattery;
+    _statusOverlayNetwork = source.statusOverlayNetwork;
+    _statusOverlayPage = source.statusOverlayPage;
+    _statusOverlayFps = source.statusOverlayFps;
+    _statusOverlayPosition = source.statusOverlayPosition;
+    _statusOverlayOpacity = source.statusOverlayOpacity;
+    _statusOverlayForeground = clearManualColors
+        ? null
+        : source.statusOverlayForeground;
+    _statusOverlayBackground = clearManualColors
+        ? null
+        : source.statusOverlayBackground;
+    _statusOverlayOrder = order;
+  }
+
+  @protected
+  Future<void> persistCommonStatusOverlaySnapshot(
+    SharedPreferences prefs,
+  ) async {
+    await prefs.setBool(_kOverlay, _statusOverlay);
+    await prefs.setBool(_kTime, _statusOverlayTime);
+    await prefs.setBool(_kBattery, _statusOverlayBattery);
+    await prefs.setBool(_kNetwork, _statusOverlayNetwork);
+    await prefs.setBool(_kPage, _statusOverlayPage);
+    await prefs.setBool(_kFps, _statusOverlayFps);
+    await prefs.setStringList(_kOrder, _statusOverlayOrder);
+    await prefs.setInt(_kPosition, _statusOverlayPosition);
+    await prefs.setDouble(_kOpacity, _statusOverlayOpacity);
+    if (_statusOverlayForeground != null) {
+      await prefs.setInt(_kForeground, _statusOverlayForeground!);
+    }
+    if (_statusOverlayBackground != null) {
+      await prefs.setInt(_kBackground, _statusOverlayBackground!);
+    }
+  }
+
+  @override
+  Future<void> setStatusOverlay(bool value) async {
+    _statusOverlay = value;
+    await setBool(_kOverlay, value);
+  }
+
+  @override
+  Future<void> setStatusOverlayTime(bool value) async {
+    _statusOverlayTime = value;
+    await setBool(_kTime, value);
+  }
+
+  @override
+  Future<void> setStatusOverlayBattery(bool value) async {
+    _statusOverlayBattery = value;
+    await setBool(_kBattery, value);
+  }
+
+  @override
+  Future<void> setStatusOverlayNetwork(bool value) async {
+    _statusOverlayNetwork = value;
+    await setBool(_kNetwork, value);
+  }
+
+  @override
+  Future<void> setStatusOverlayPage(bool value) async {
+    _statusOverlayPage = value;
+    await setBool(_kPage, value);
+  }
+
+  @override
+  Future<void> setStatusOverlayFps(bool value) async {
+    _statusOverlayFps = value;
+    await setBool(_kFps, value);
+  }
+
+  @override
+  Future<void> setStatusOverlayOrder(List<String> value) async {
+    final sanitized = sanitizeReaderStatusOrder(value, statusOverlaySegmentIds);
+    if (listEquals(_statusOverlayOrder, sanitized)) return;
+    _statusOverlayOrder = sanitized;
+    await setStringList(_kOrder, sanitized);
+  }
+
+  @override
+  Future<void> setStatusOverlayPosition(int value) async {
+    final clamped = value.clamp(0, 5);
+    _statusOverlayPosition = clamped;
+    await setInt(_kPosition, clamped);
+  }
+
+  @override
+  Future<void> setStatusOverlayOpacity(double value) async {
+    final clamped = value.clamp(0.0, 1.0);
+    _statusOverlayOpacity = clamped;
+    await setDouble(_kOpacity, clamped);
+  }
+
+  @override
+  Future<void> setStatusOverlayForeground(int? value) async {
+    if (_statusOverlayForeground == value) return;
+    _statusOverlayForeground = value;
+    await (value == null ? remove(_kForeground) : setInt(_kForeground, value));
+  }
+
+  @override
+  Future<void> setStatusOverlayBackground(int? value) async {
+    if (_statusOverlayBackground == value) return;
+    _statusOverlayBackground = value;
+    await (value == null ? remove(_kBackground) : setInt(_kBackground, value));
+  }
 }
 
 /// 保留输入顺序、剔除未知 id、去重，并把缺失的段位按默认顺序补到末尾。

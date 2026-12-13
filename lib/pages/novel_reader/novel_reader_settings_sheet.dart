@@ -16,6 +16,7 @@ import '../../theme/novel_reader_theme.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/app_platform.dart';
 import '../../utils/font_manager.dart';
+import '../../widgets/app_confirm_dialog.dart';
 import '../../widgets/app_sheet.dart';
 import '../../widgets/collapsible_content.dart';
 import '../../widgets/collapsible_switch_tile.dart';
@@ -144,7 +145,7 @@ class _NovelReaderSettingsSheetState extends State<NovelReaderSettingsSheet> {
         children: [
           if (widget.showHeader) ...[
             Text(
-              l10n.novelReaderSettings,
+              l10n.readerSettingsTitle,
               style: tt.titleMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: AppSpacing.xl),
@@ -383,7 +384,7 @@ class _NovelReaderSettingsSheetState extends State<NovelReaderSettingsSheet> {
             const SizedBox(height: AppSpacing.sm),
             ReaderSettingsFold(
               key: const ValueKey('novel-page-turn-settings'),
-              title: l10n.readerPageSection,
+              title: l10n.readerPageMode,
               titleStyle: tt.bodyLarge,
               icon: Icons.auto_stories_outlined,
               child: Column(

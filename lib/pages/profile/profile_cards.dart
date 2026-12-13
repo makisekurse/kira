@@ -37,7 +37,7 @@ extension _ProfileCards on _ProfilePageState {
         ListTile(
           key: const ValueKey('profile-reader-settings-entry'),
           leading: const _SettingIcon(icon: Icons.chrome_reader_mode_outlined),
-          title: Text(l10n.readerSettingsPageTitle),
+          title: Text(l10n.readerSettingsTitle),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.pushNamed(AppRoutes.readerSettings),
         ),
@@ -70,7 +70,7 @@ extension _ProfileCards on _ProfilePageState {
         // 退回「第 N 页」，总比整段进度消失好。
         progress: record.totalPage > 1
             ? '${record.page}/${record.totalPage}'
-            : l10n.continueReadingPageLabel(record.page),
+            : l10n.favoriteImagesPageLabel(record.page),
         tt: tt,
         cs: cs,
       ),
@@ -339,7 +339,7 @@ extension _ProfileCards on _ProfilePageState {
 
   /// 入口只展示当前漫画身份，不能借用独立的轻小说账号。
   String _accountDisplayName(AppLocalizations l10n) {
-    if (!_user.isLoggedIn) return l10n.notLoggedInTitle;
+    if (!_user.isLoggedIn) return l10n.accountCenterNotLoggedIn;
     final nickname = _user.nickname?.trim() ?? '';
     final username = _user.username?.trim() ?? '';
     if (nickname.isNotEmpty) return nickname;

@@ -18,6 +18,7 @@ import '../utils/app_logger.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/novel_download_manager.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/comic_info_chips.dart';
 import '../widgets/local_content_list_page.dart';
 import 'comic_detail_page.dart'
@@ -210,24 +211,14 @@ class _LocalNovelDetailPageState extends ConsumerState<LocalNovelDetailPage> {
     if (_selectedVolumeIds.isEmpty) return;
     final count = _selectedVolumeIds.length;
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.novelDeleteLocalVolumesTitle),
-        content: Text(l10n.novelDeleteLocalVolumesContent(count)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.novelDeleteLocalVolumesTitle,
+      content: l10n.novelDeleteLocalVolumesContent(count),
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
     await _downloads.deleteVolumes(
       widget.pathWord,
       _selectedVolumeIds.toList(growable: false),
@@ -330,6 +321,10 @@ class _LocalNovelDetailPageState extends ConsumerState<LocalNovelDetailPage> {
                           child: Image.file(
                             File(local.coverPath!),
                             fit: BoxFit.cover,
+                            cacheWidth:
+                                (120 * MediaQuery.devicePixelRatioOf(context))
+                                    .round()
+                                    .clamp(120, 480),
                             errorBuilder: (_, _, _) => ColoredBox(
                               color: cs.surfaceContainerHighest,
                               child: Icon(
@@ -588,20 +583,6 @@ class _LocalNovelDetailPageState extends ConsumerState<LocalNovelDetailPage> {
             ),
         ],
       ),
-    );
-  }
-}
-
-/// 兼容旧的独立入口：单独打开本地轻小说列表。
-class LocalNovelsStandalonePage extends StatelessWidget {
-  const LocalNovelsStandalonePage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.novelLocalTitle)),
-      body: const LocalNovelsPage(),
     );
   }
 }

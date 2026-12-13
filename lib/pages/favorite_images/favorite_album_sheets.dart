@@ -5,6 +5,7 @@ import '../../models/favorite_image.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
+import '../../utils/dir_stats.dart';
 import '../../utils/favorite_image_store.dart';
 import '../../utils/time_format.dart';
 import '../../utils/toast.dart';
@@ -12,15 +13,7 @@ import '../../widgets/app_sheet.dart';
 import '../../widgets/text_controller_scope.dart';
 
 /// 格式化文件体积（B / KB / MB / GB）。
-String formatFavoriteBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  final kb = bytes / 1024;
-  if (kb < 1024) return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
-  final mb = kb / 1024;
-  if (mb < 1024) return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
-  final gb = mb / 1024;
-  return '${gb.toStringAsFixed(2)} GB';
-}
+String formatFavoriteBytes(int bytes) => formatStorageBytes(bytes);
 
 /// 生成单张图片的页码 / 跨页展示文案。
 String formatFavoritePageLabel(FavoriteImage image, AppLocalizations l10n) {
@@ -226,7 +219,7 @@ Future<void> showManageFavoriteAlbumsSheet(
               onPressed: singleImage == null && selected.isEmpty
                   ? null
                   : () => Navigator.of(sheetContext).pop(true),
-              child: Text(l10n.favoriteImagesSaveButton),
+              child: Text(l10n.commentSettingsSaveButton),
             ),
           ],
         );
@@ -297,7 +290,7 @@ Future<void> showEditFavoriteNoteSheet(
               if (image.note.isNotEmpty)
                 TextButton(
                   onPressed: () => Navigator.of(sheetContext).pop(''),
-                  child: Text(l10n.favoriteImagesClearButton),
+                  child: Text(l10n.cacheClearButton),
                 ),
               const Spacer(),
               TextButton(
@@ -308,7 +301,7 @@ Future<void> showEditFavoriteNoteSheet(
               FilledButton(
                 onPressed: () =>
                     Navigator.of(sheetContext).pop(controller.text),
-                child: Text(l10n.favoriteImagesSaveButton),
+                child: Text(l10n.commentSettingsSaveButton),
               ),
             ],
           ),
@@ -341,7 +334,7 @@ Future<void> showFavoriteImageInfoSheet(
         if (album.id == aid) album.name,
   ];
   final qualityLabel = !image.isEnhanced
-      ? l10n.favoriteImagesInfoQualityOriginal
+      ? l10n.readerRestoreStatusOriginal
       : (image.enhancedLabel != null && image.enhancedLabel!.isNotEmpty
             ? l10n.favoriteImagesInfoQualityEnhanced(image.enhancedLabel!)
             : l10n.favoriteImagesInfoQualityEnhancedPlain);
@@ -378,7 +371,7 @@ Future<void> showFavoriteImageInfoSheet(
             value: image.chapterOrVolumeName,
           ),
         _InfoRow(
-          label: l10n.favoriteImagesInfoPage,
+          label: l10n.readerStatusPage,
           value: formatFavoritePageLabel(image, l10n),
         ),
         _InfoRow(
@@ -397,7 +390,7 @@ Future<void> showFavoriteImageInfoSheet(
               : albumNames.join(' · '),
         ),
         _InfoRow(
-          label: l10n.favoriteImagesInfoSavedAt,
+          label: l10n.sortByFavoriteTime,
           value: TimeFormat.relative(image.createdAt, l10n),
         ),
       ],

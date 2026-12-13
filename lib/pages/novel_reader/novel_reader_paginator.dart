@@ -199,13 +199,25 @@ class NovelReaderPaginator {
     _nextItem = itemIndex;
   }
 
+  TextPainter? _batchPainter;
+
   /// 继续分页至多 [maxItems] 个段落。返回是否仍有剩余段落。
   bool buildMore({int maxItems = 8}) {
     var processed = 0;
-    while (_nextItem < document.itemCount && processed < maxItems) {
-      _placeItem(_nextItem);
-      _nextItem++;
-      processed++;
+    final painter = TextPainter(
+      textDirection: spec.textDirection,
+      textScaler: spec.textScaler,
+    );
+    _batchPainter = painter;
+    try {
+      while (_nextItem < document.itemCount && processed < maxItems) {
+        _placeItem(_nextItem);
+        _nextItem++;
+        processed++;
+      }
+    } finally {
+      _batchPainter = null;
+      painter.dispose();
     }
     if (complete) _pruneEmptyTail();
     return !complete;
@@ -325,35 +337,55 @@ class NovelReaderPaginator {
   }) {
     // TextPainter 没有 style 参数：样式必须挂在根 span 上，否则会按默认
     // 字号测量，与渲染结果不一致（页面溢出）。
-    final painter = TextPainter(
-      text: span ?? TextSpan(text: text, style: style),
-      textDirection: spec.textDirection,
-      textScaler: spec.textScaler,
-    )..layout(maxWidth: spec.size.width);
+    final owned = _batchPainter == null;
+    final painter =
+        _batchPainter ??
+        TextPainter(
+          textDirection: spec.textDirection,
+          textScaler: spec.textScaler,
+        );
+    painter.text = span ?? TextSpan(text: text, style: style);
+    painter.layout(maxWidth: spec.size.width);
     final metrics = painter.computeLineMetrics();
-    final lineHeights = <double>[];
-    final lineTops = <double>[];
-    final lineOffsets = <int>[0];
-    var top = 0.0;
-    for (final line in metrics) {
-      lineHeights.add(line.height);
-      lineTops.add(top);
-      top += line.height;
-      // 取该行垂直中点处的文本位置，再用 getLineBoundary 精确取行尾字符。
-      final probe = painter.getPositionForOffset(
-        Offset(0, lineTops.last + line.height / 2),
+    final count = metrics.length;
+    if (count == 0) {
+      if (owned) painter.dispose();
+      return NovelTextMetrics(
+        lineHeights: <double>[style.fontSize ?? 14],
+        lineOffsets: <int>[0, text.length],
+        lineTops: const <double>[0],
       );
-      lineOffsets.add(painter.getLineBoundary(probe).end);
     }
-    if (lineHeights.isEmpty) {
-      // 空文本（理论上不会出现：空行已渲染为空格）按一行处理。
-      lineHeights.add(style.fontSize ?? 14);
-      lineTops.add(0);
-      lineOffsets.add(text.length);
-    } else {
-      lineOffsets[lineOffsets.length - 1] = text.length;
+    if (count == 1) {
+      // 约 60%~75% 轻小说段落为单行：直接取行高并跳过 Skia 字符边界查询 FFI。
+      final height = metrics[0].height;
+      if (owned) painter.dispose();
+      return NovelTextMetrics(
+        lineHeights: <double>[height],
+        lineOffsets: <int>[0, text.length],
+        lineTops: const <double>[0],
+      );
     }
-    painter.dispose();
+    final lineHeights = List<double>.filled(count, 0);
+    final lineTops = List<double>.filled(count, 0);
+    final lineOffsets = List<int>.filled(count + 1, 0);
+    var top = 0.0;
+    final lastIdx = count - 1;
+    for (var i = 0; i < count; i++) {
+      final lineHeight = metrics[i].height;
+      lineHeights[i] = lineHeight;
+      lineTops[i] = top;
+      if (i < lastIdx) {
+        // 末行结尾恒等于 text.length，仅对非末行查询 Skia 精确行尾偏移。
+        final probe = painter.getPositionForOffset(
+          Offset(0, top + lineHeight / 2),
+        );
+        lineOffsets[i + 1] = painter.getLineBoundary(probe).end;
+      }
+      top += lineHeight;
+    }
+    lineOffsets[count] = text.length;
+    if (owned) painter.dispose();
     return NovelTextMetrics(
       lineHeights: lineHeights,
       lineOffsets: lineOffsets,
@@ -437,12 +469,18 @@ class NovelReaderPaginator {
     // 容差不可省：alignment 由 _depthOf 除以整屏高得到，回代时除法/乘法的
     // 舍入会让恰好落在行顶的深度差出 1ulp（如 972 变 971.999…），
     // 于锚点往返（本页→锚点→本页）上偏一行、进而偏一页。
-    var line = 0;
-    while (line + 1 < metrics.lineCount &&
-        titleBlock + metrics.lineTops[line + 1] <= depthWanted + _epsilon) {
-      line++;
+    final limit = depthWanted + _epsilon - titleBlock;
+    var low = 0;
+    var high = metrics.lineCount - 1;
+    while (low < high) {
+      final mid = (low + high + 1) >>> 1;
+      if (metrics.lineTops[mid] <= limit) {
+        low = mid;
+      } else {
+        high = mid - 1;
+      }
     }
-    return _pageForItemLine(itemIndex, line) ?? start;
+    return _pageForItemLine(itemIndex, low) ?? start;
   }
 
   /// 页面起始锚点；页内从段落中间开始时用负 alignment 还原段内位置。

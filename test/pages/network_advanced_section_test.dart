@@ -162,7 +162,7 @@ void main() {
         )!;
         expect(find.text(l10n.networkCopyLoginDomainHint), findsNothing);
         expect(find.text('COPY'), findsNothing);
-        expect(find.text(l10n.networkCopyLoginDomainDefault), findsNothing);
+        expect(find.text(l10n.readerContentsDefaultGroup), findsNothing);
         expect(find.text(l10n.networkCopyLoginDomainCustom), findsNothing);
         expect(getAddField(), findsNothing);
         expect(button('添加'), findsNothing);

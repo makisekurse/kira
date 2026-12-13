@@ -51,13 +51,8 @@ extension _NovelCommentsViewPart on _NovelCommentsSheetState {
                 ),
                 sliver: Builder(
                   builder: (context) {
-                    // 屏蔽过滤在构建时套用，配置变化经 _rebuild 自动刷新。
-                    final entries = groupNovelComments(
-                      _visibleComments,
-                      replyCountOf: (comment) =>
-                          _replyCount(comment, _replyStateOf(comment.id)),
-                      mergeEnabled: widget.replyId == null,
-                    );
+                    // 屏蔽过滤与合并结果经状态缓存，仅在数据/屏蔽/回复数变化时重算。
+                    final entries = _groupedEntries;
                     return SliverList.separated(
                       itemCount: entries.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -316,39 +311,12 @@ extension _NovelCommentsViewPart on _NovelCommentsSheetState {
     _NovelReplyState replyState,
   ) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final actionStyle = theme.textTheme.bodyMedium?.copyWith(
-      color: cs.onSurfaceVariant,
-      fontWeight: FontWeight.w500,
-    );
-    return InkWell(
-      borderRadius: AppRadius.fullR,
+    return CommentExpandRepliesButton(
+      expanded: replyState.expanded,
+      label: replyState.expanded
+          ? l10n.comicCommentCollapseReplies
+          : l10n.novelCommentExpandReplies(_replyCount(comment, replyState)),
       onTap: () => _toggleReplies(comment),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              replyState.expanded
-                  ? Icons.keyboard_arrow_up_rounded
-                  : Icons.keyboard_arrow_down_rounded,
-              size: 18,
-              color: cs.onSurfaceVariant,
-            ),
-            const SizedBox(width: 2),
-            Text(
-              replyState.expanded
-                  ? l10n.novelCommentCollapseReplies
-                  : l10n.novelCommentExpandReplies(
-                      _replyCount(comment, replyState),
-                    ),
-              style: actionStyle,
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -358,132 +326,23 @@ extension _NovelCommentsViewPart on _NovelCommentsSheetState {
     _NovelReplyState replyState,
   ) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final tt = theme.textTheme;
-    final replies = replyState.replies;
     final totalReplies = _replyCount(comment, replyState);
-    final skeletonCount = totalReplies.clamp(
-      1,
-      _NovelCommentsSheetState._replyPageSize,
-    );
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (replyState.loading && replies.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-              child: Column(
-                children: [
-                  for (var index = 0; index < skeletonCount; index++) ...[
-                    if (index > 0) const SizedBox(height: AppSpacing.md),
-                    const CommentReplySkeleton(),
-                  ],
-                ],
-              ),
-            ),
-          if (replyState.error != null && replies.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _errorMessage(
-                        replyState.error,
-                        l10n.novelCommentReplyLoadFailed,
-                      ),
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _loadReplies(comment),
-                    child: Text(l10n.retryButton),
-                  ),
-                ],
-              ),
-            ),
-          if (!replyState.loading &&
-              replies.isEmpty &&
-              replyState.error == null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                l10n.novelCommentEmptyReplies,
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ),
-          for (var i = 0; i < replies.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(left: 12),
-              child: Column(
-                children: [
-                  _buildReplyItem(context, replies[i], comment),
-                  if (i < replies.length - 1)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 12),
-                      child: Divider(
-                        height: 24,
-                        thickness: 0.5,
-                        color: cs.outlineVariant.withValues(alpha: 0.4),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          if (replyState.error != null && replies.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: TextButton.icon(
-                onPressed: replyState.loadingMore
-                    ? null
-                    : () => _loadReplies(comment, loadMore: true),
-                icon: const Icon(Icons.refresh, size: 16),
-                label: Text(l10n.novelCommentRetryLoadMoreReplies),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  minimumSize: const Size(0, 0),
-                ),
-              ),
-            ),
-          if (replyState.error == null &&
-              replies.isNotEmpty &&
-              replies.length < totalReplies)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: TextButton.icon(
-                onPressed: replyState.loadingMore
-                    ? null
-                    : () => _loadReplies(comment, loadMore: true),
-                icon: replyState.loadingMore
-                    ? SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: cs.primary,
-                        ),
-                      )
-                    : const Icon(Icons.expand_more_rounded, size: 18),
-                label: Text(
-                  l10n.novelCommentLoadMoreReplies(
-                    replies.length,
-                    totalReplies,
-                  ),
-                ),
-                style: TextButton.styleFrom(
-                  foregroundColor: cs.primary,
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  minimumSize: const Size(0, 0),
-                ),
-              ),
-            ),
-        ],
+    return CommentReplySection<NovelComment>(
+      replies: replyState.replies,
+      totalReplies: totalReplies,
+      pageSize: _NovelCommentsSheetState._replyPageSize,
+      loading: replyState.loading,
+      loadingMore: replyState.loadingMore,
+      errorText: replyState.error == null
+          ? null
+          : _errorMessage(replyState.error, l10n.comicCommentReplyLoadFailed),
+      loadMoreLabel: l10n.novelCommentLoadMoreReplies(
+        replyState.replies.length,
+        totalReplies,
       ),
+      onRetryInitial: () => _loadReplies(comment),
+      onLoadMore: () => _loadReplies(comment, loadMore: true),
+      itemBuilder: (ctx, reply) => _buildReplyItem(ctx, reply, comment),
     );
   }
 
@@ -494,120 +353,37 @@ extension _NovelCommentsViewPart on _NovelCommentsSheetState {
   ) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final tt = theme.textTheme;
-    // 楼中楼回复目标：与漫画侧一致，回复楼主（OP）时不显示「→ 楼主」。
-    final isReplyToOp = _isReplyToOp(reply, parentComment);
+    final isReplyToOp = isReplyToCommentOp(
+      replyParentUserId: reply.parentUserId,
+      replyParentUserName: reply.parentUserName,
+      opUserId: parentComment.userId,
+      opUserName: parentComment.userName,
+    );
     final parentUserName = reply.parentUserName?.trim() ?? '';
-    final showReplyTarget = !isReplyToOp && parentUserName.isNotEmpty;
-    final showTime = _settings.showTime && reply.createAt.isNotEmpty;
-    final displayName = reply.userName.trim().isEmpty
-        ? l10n.commentSettingsAnonymousUser
-        : reply.userName;
-    final userStyle = tt.labelSmall?.copyWith(
-      color: cs.onSurfaceVariant.withValues(alpha: 0.78),
-      fontWeight: FontWeight.w500,
-    );
-    final replyTargetStyle = userStyle?.copyWith(
-      color: cs.primary.withValues(alpha: 0.9),
-      fontWeight: FontWeight.w600,
-    );
-    final timeStyle = tt.labelSmall?.copyWith(
-      color: cs.onSurfaceVariant.withValues(alpha: 0.72),
-      fontWeight: FontWeight.w400,
-    );
-    final bodyStyle = buildCommentBodyStyle(
-      tt,
-      compact: true,
-    )?.copyWith(height: 1.45);
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return CommentReplyItem(
+      displayName: reply.userName.trim().isEmpty
+          ? l10n.commentSettingsAnonymousUser
+          : reply.userName,
+      avatar: _settings.showAvatar
+          ? AccountAvatar(avatar: reply.userAvatar, radius: 11)
+          : null,
+      replyTargetName: !isReplyToOp && parentUserName.isNotEmpty
+          ? parentUserName
+          : null,
+      timeText: _settings.showTime && reply.createAt.isNotEmpty
+          ? TimeFormat.relativeOf(reply.createAt, l10n)
+          : null,
+      body: ExpandableCommentText(
+        key: ValueKey('novel-comment-text-${reply.id}'),
+        text: reply.comment,
+        style: buildCommentBodyStyle(
+          theme.textTheme,
+          compact: true,
+        )?.copyWith(height: 1.45),
+        backgroundColor: theme.colorScheme.surfaceContainerHigh,
+      ),
       onTap: () => _showPostDialog(replyTo: reply),
       onLongPress: () => _showCommentActionMenu(reply),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_settings.showAvatar) ...[
-            AccountAvatar(avatar: reply.userAvatar, radius: 11),
-            const SizedBox(width: AppSpacing.sm),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: userStyle,
-                            ),
-                          ),
-                          if (showReplyTarget) ...[
-                            const SizedBox(width: AppSpacing.xs),
-                            Icon(
-                              Icons.arrow_right_alt_rounded,
-                              size: 14,
-                              color: cs.onSurfaceVariant.withValues(
-                                alpha: 0.78,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Flexible(
-                              child: Text(
-                                parentUserName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: replyTargetStyle,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (showTime) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      Text(
-                        TimeFormat.relativeOf(reply.createAt, l10n),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: timeStyle,
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                ExpandableCommentText(
-                  key: ValueKey('novel-comment-text-${reply.id}'),
-                  text: reply.comment,
-                  style: bodyStyle,
-                  backgroundColor: cs.surfaceContainerHigh,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
-  }
-
-  bool _isReplyToOp(NovelComment reply, NovelComment parentComment) {
-    final replyParentUserId = reply.parentUserId?.trim() ?? '';
-    final opUserId = parentComment.userId.trim();
-    if (replyParentUserId.isNotEmpty && opUserId.isNotEmpty) {
-      return replyParentUserId == opUserId;
-    }
-    final replyParentUserName = reply.parentUserName?.trim() ?? '';
-    final opUserName = parentComment.userName.trim();
-    if (replyParentUserName.isNotEmpty && opUserName.isNotEmpty) {
-      return replyParentUserName == opUserName;
-    }
-    return false;
   }
 }

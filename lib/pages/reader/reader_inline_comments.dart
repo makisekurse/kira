@@ -427,7 +427,7 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
     final hint = widget.hasNext
         ? (widget.isVerticalScrollEmbedded
               ? l10n.readerInlineCommentsScrollNext
-              : l10n.readerInlineCommentsContinueNext)
+              : l10n.readerContinuePageNextChapter)
         : l10n.readerAlreadyLastChapter;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),

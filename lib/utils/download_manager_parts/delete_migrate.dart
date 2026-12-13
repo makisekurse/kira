@@ -1,20 +1,139 @@
 part of '../download_manager.dart';
 
 extension DownloadManagerDeleteMigratePart on DownloadManager {
+  /// 批量移除多个章节的队列/活动任务与本地文件，只做一次队列与清单落盘。
+  Future<void> _bulkDeleteChaptersForComic(
+    String pathWord,
+    Set<String> chapterUuids, {
+    required bool deletingWholeComic,
+  }) async {
+    if (chapterUuids.isEmpty) return;
+    final keys = {for (final uuid in chapterUuids) _taskKey(pathWord, uuid)};
+    final activeToWait = <_ChapterRun>[];
+
+    for (final key in keys) {
+      _pausedTaskKeys.remove(key);
+      final run = _activeRuns[key];
+      if (run != null) {
+        _cancelledTaskKeys.add(key);
+        run.cancelled = true;
+        final removedJobs = _imageJobs
+            .where((job) => identical(job.run, run))
+            .length;
+        if (removedJobs > 0) {
+          _imageJobs.removeWhere((job) => identical(job.run, run));
+          run.remaining -= removedJobs;
+          if (run.remaining < 0) run.remaining = 0;
+        }
+        if (run.imageJobsDispatched && run.remaining <= 0 && !run.finalizing) {
+          _completeCancelledRun(run);
+        }
+        if (!run.terminated) activeToWait.add(run);
+      } else {
+        _queuedKeys.remove(key);
+      }
+    }
+
+    _queue.removeWhere(
+      (task) => keys.contains(_taskKey(task.pathWord, task.chapter.uuid)),
+    );
+    _batchFailures = _batchFailures
+        .where(
+          (f) => !keys.contains(_taskKey(f.task.pathWord, f.task.chapter.uuid)),
+        )
+        .toList();
+    _batchRunFailures = _batchRunFailures
+        .where(
+          (f) => !keys.contains(_taskKey(f.task.pathWord, f.task.chapter.uuid)),
+        )
+        .toList();
+    final summary = _lastBatchSummary;
+    if (summary != null &&
+        summary.failures.any(
+          (f) => f.pathWord == pathWord && chapterUuids.contains(f.chapterUuid),
+        )) {
+      final remaining = summary.failures
+          .where(
+            (f) =>
+                !(f.pathWord == pathWord &&
+                    chapterUuids.contains(f.chapterUuid)),
+          )
+          .toList();
+      _lastBatchSummary = remaining.isEmpty
+          ? null
+          : DownloadBatchSummary(
+              succeeded: summary.succeeded,
+              finishedAt: summary.finishedAt,
+              failures: remaining,
+            );
+    }
+
+    if (activeToWait.isNotEmpty) {
+      await _persistQueueState();
+      await Future.wait([for (final run in activeToWait) run.done]);
+    }
+    await _deleteWriteTail;
+
+    final comicChapters = _manifest[pathWord];
+    if (comicChapters != null) {
+      for (final uuid in chapterUuids) {
+        comicChapters.remove(uuid);
+      }
+      if (comicChapters.isEmpty) {
+        _manifest.remove(pathWord);
+      } else if (!deletingWholeComic) {
+        await _touchLocalComic(pathWord);
+      }
+    }
+
+    if (!deletingWholeComic) {
+      const batchSize = 8;
+      final list = chapterUuids.toList(growable: false);
+      for (var i = 0; i < list.length; i += batchSize) {
+        final end = (i + batchSize < list.length) ? i + batchSize : list.length;
+        await Future.wait([
+          for (var j = i; j < end; j++)
+            () async {
+              final dir = _chapterDirectory(pathWord, list[j]);
+              if (await dir.exists()) await dir.delete(recursive: true);
+            }(),
+        ]);
+      }
+    }
+  }
+
   Future<void> deleteChapters(
     String pathWord,
     Iterable<String> chapterUuids,
   ) async {
     await init();
-    for (final chapterUuid in chapterUuids.toSet()) {
-      await deleteQueuedChapter(pathWord, chapterUuid);
-    }
+    final targets = chapterUuids.toSet();
+    if (targets.isEmpty) return;
+    await _bulkDeleteChaptersForComic(
+      pathWord,
+      targets,
+      deletingWholeComic: false,
+    );
     if ((_manifest[pathWord]?.isEmpty ?? true) &&
         !_hasQueuedOrActiveTaskForComic(pathWord)) {
-      await _removeLocalComic(pathWord);
+      final prepare = _comicPrepares[pathWord];
+      if (prepare != null) {
+        try {
+          await prepare;
+        } catch (e, st) {
+          unawaited(AppLogger.instance.recordWarning(e, stackTrace: st));
+        }
+      }
+      if ((_manifest[pathWord]?.isEmpty ?? true) &&
+          !_hasQueuedOrActiveTaskForComic(pathWord)) {
+        await _removeLocalComic(pathWord);
+      }
     }
+    await _persistManifest();
     await _persistQueueState();
     _notifyListeners();
+    _signalScheduler();
+    _wakeImageWorkers();
   }
 
   Future<void> deleteLocalComics(Iterable<String> pathWords) async {
@@ -35,18 +154,30 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
             .where((failure) => failure.task.pathWord == pathWord)
             .map((failure) => failure.task.chapter.uuid),
       };
-      for (final chapterUuid in chapterUuids) {
-        await deleteQueuedChapter(pathWord, chapterUuid);
-      }
+      await _bulkDeleteChaptersForComic(
+        pathWord,
+        chapterUuids,
+        deletingWholeComic: true,
+      );
       _manifest.remove(pathWord);
       _pausedTaskKeys.removeWhere(
         (key) => _decodeTaskKey(key).pathWord == pathWord,
       );
+      final prepare = _comicPrepares[pathWord];
+      if (prepare != null) {
+        try {
+          await prepare;
+        } catch (e, st) {
+          unawaited(AppLogger.instance.recordWarning(e, stackTrace: st));
+        }
+      }
       await _removeLocalComic(pathWord);
     }
     await _persistManifest();
     await _persistQueueState();
     _notifyListeners();
+    _signalScheduler();
+    _wakeImageWorkers();
   }
 
   /// 变更下载根目录，并把已下载内容迁移过去。

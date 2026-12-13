@@ -25,8 +25,13 @@ double _maxCharactersWidth(
       textDirection: TextDirection.ltr,
       textScaler: scaler,
       maxLines: 1,
-    )..layout();
-    return painter.size.width;
+    );
+    try {
+      painter.layout();
+      return painter.size.width;
+    } finally {
+      painter.dispose();
+    }
   }
 
   return math.max(widthOf('0' * characters), widthOf('字' * characters));
@@ -39,8 +44,13 @@ double _labelTextWidth(BuildContext context, String text, TextStyle? style) {
     textDirection: TextDirection.ltr,
     textScaler: MediaQuery.textScalerOf(context),
     maxLines: 1,
-  )..layout();
-  return painter.size.width;
+  );
+  try {
+    painter.layout();
+    return painter.size.width;
+  } finally {
+    painter.dispose();
+  }
 }
 
 /// RikkaHub `Select` 的 Flutter 版：胶囊形触发器（tonal 叠色）+ 箭头随
@@ -186,7 +196,7 @@ class _SelectTileState<T> extends State<SelectTile<T>> {
       return (width: preferredWidth, horizontalOffset: 0);
     }
     // 宽菜单向屏幕内平移；再宽也不能超出安全区两侧。
-    final padding = MediaQuery.of(context).padding;
+    final padding = MediaQuery.paddingOf(context);
     final left = padding.left + AppSpacing.sm;
     final right = overlayBox.size.width - padding.right - AppSpacing.sm;
     final width = math.min(preferredWidth, math.max(0.0, right - left));
@@ -228,7 +238,7 @@ class _SelectTileState<T> extends State<SelectTile<T>> {
     final overlayBox =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (box == null || overlayBox == null) return double.infinity;
-    final padding = MediaQuery.of(context).padding;
+    final padding = MediaQuery.paddingOf(context);
     final triggerTop = box.localToGlobal(Offset.zero, ancestor: overlayBox).dy;
     final available = openUpward
         ? triggerTop - padding.top - AppSpacing.sm

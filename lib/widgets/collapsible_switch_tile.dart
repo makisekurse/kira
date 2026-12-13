@@ -73,7 +73,7 @@ class CollapsibleSwitchTile extends StatelessWidget {
               key: expandKey,
               tooltip: expanded
                   ? l10n.chapterCommentsCollapse
-                  : l10n.chapterCommentsExpand,
+                  : l10n.tagsExpandAll,
               onPressed: onToggleExpanded,
               icon: AnimatedRotation(
                 key: ValueKey(prefersReducedMotion(context)),

@@ -315,7 +315,7 @@ class _LoginPageState extends State<LoginPage> {
         _showError(
           blocked
               ? l10n.profileLoginIpBlockedHint
-              : l10n.copyAccountInterfaceLoginFailed(NetworkError.message(e)),
+              : l10n.profileLoginFailedDetail(NetworkError.message(e)),
           warning: blocked,
           detail: blocked ? extractIpBlockedServerMessage(e) : null,
         );
@@ -520,7 +520,7 @@ class _LoginPageState extends State<LoginPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.copyOnly ? l10n.copyAccountLoginTitle : l10n.profileLoginTitle,
+          widget.copyOnly ? l10n.novelReaderCopyLogin : l10n.profileLoginButton,
         ),
         actions: [
           IconButton(
@@ -696,7 +696,7 @@ class _LoginPageState extends State<LoginPage> {
         controller: _usernameCtrl,
         focusNode: _usernameFocus,
         decoration: InputDecoration(
-          labelText: l10n.profileUsernameLabel,
+          labelText: l10n.backupWebDavUsername,
           prefixIcon: const Icon(Icons.person_outline),
           border: OutlineInputBorder(borderRadius: AppRadius.mdR),
         ),
@@ -710,7 +710,7 @@ class _LoginPageState extends State<LoginPage> {
         focusNode: _passwordFocus,
         obscureText: _obscure,
         decoration: InputDecoration(
-          labelText: l10n.profilePasswordLabel,
+          labelText: l10n.backupWebDavPassword,
           prefixIcon: const Icon(Icons.lock_outline),
           suffixIcon: IconButton(
             icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),

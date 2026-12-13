@@ -51,6 +51,7 @@ class SecureCredentialStore {
     _keyCopyAccount,
   };
   static const _allKeys = {..._credentialKeys, _keyMigrated};
+  static const legacyMigrationKeys = _allKeys;
 
   /// Recognizes both current records and their unprefixed legacy aliases.
   static String? logicalKeyForPreference(String key) {

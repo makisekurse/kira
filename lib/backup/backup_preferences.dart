@@ -64,6 +64,20 @@ class SharedBackupPreferences implements BackupPreferences {
     },
   );
 
+  /// 读取指定非凭据偏好键，避免仅读少量设置项时全量拷贝 SharedPreferences。
+  Future<Map<String, Object>> readKeys(Iterable<String> keys) async {
+    final prefs = await SharedPreferences.getInstance();
+    final snapshot = <String, Object>{};
+    for (final key in keys) {
+      if (secureAccountKeys.contains(key)) continue;
+      final value = prefs.get(key);
+      if (value != null) {
+        snapshot[key] = value is List<String> ? List<String>.of(value) : value;
+      }
+    }
+    return snapshot;
+  }
+
   @override
   Future<void> write(String key, Object value) async {
     final prefs = await SharedPreferences.getInstance();

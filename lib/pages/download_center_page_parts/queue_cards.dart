@@ -1,5 +1,149 @@
 part of '../download_center_page.dart';
 
+class _QueueTaskCardShell extends StatelessWidget {
+  const _QueueTaskCardShell({
+    required this.selected,
+    required this.selecting,
+    required this.onToggleSelect,
+    required this.title,
+    required this.subtitle,
+    required this.statusWidget,
+    required this.paused,
+    required this.onTogglePause,
+    required this.secondaryTooltip,
+    required this.secondaryIcon,
+    required this.onSecondaryPressed,
+    this.leading,
+    this.selectIconSize,
+    this.errorText,
+    this.progressValue,
+    this.progressLabel,
+  });
+
+  final bool selected;
+  final bool selecting;
+  final VoidCallback? onToggleSelect;
+  final Widget? leading;
+  final double? selectIconSize;
+  final String title;
+  final String subtitle;
+  final Widget statusWidget;
+  final bool paused;
+  final VoidCallback? onTogglePause;
+  final String secondaryTooltip;
+  final IconData secondaryIcon;
+  final VoidCallback? onSecondaryPressed;
+  final String? errorText;
+  final double? progressValue;
+  final String? progressLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Card(
+      color: selected ? cs.primaryContainer : cs.surfaceBright,
+      child: InkWell(
+        borderRadius: AppRadius.mdR,
+        onTap: selecting ? onToggleSelect : null,
+        onLongPress: selecting ? null : onToggleSelect,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (selecting) ...[
+                    Icon(
+                      selected
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                      size: selectIconSize,
+                      color: selected ? cs.primary : cs.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                  ],
+                  if (leading != null) ...[
+                    leading!,
+                    const SizedBox(width: AppSpacing.md),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.labelMedium?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        statusWidget,
+                      ],
+                    ),
+                  ),
+                  if (!selecting) ...[
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: paused
+                          ? l10n.downloadResumeButton
+                          : l10n.downloadPauseButton,
+                      onPressed: onTogglePause,
+                      icon: Icon(
+                        paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: secondaryTooltip,
+                      onPressed: onSecondaryPressed,
+                      icon: Icon(secondaryIcon),
+                    ),
+                  ],
+                ],
+              ),
+              if (errorText != null && errorText!.trim().isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  errorText!,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.labelSmall?.copyWith(color: cs.error),
+                ),
+              ],
+              if (progressValue != null && progressLabel != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                ClipRRect(
+                  borderRadius: AppRadius.xsR,
+                  child: LinearProgressIndicator(value: progressValue),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  progressLabel!,
+                  style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _NovelQueueTaskCard extends StatelessWidget {
   const _NovelQueueTaskCard({
     required this.task,
@@ -29,123 +173,39 @@ class _NovelQueueTaskCard extends StatelessWidget {
         status == NovelDownloadStatus.queued ||
         status == NovelDownloadStatus.downloading;
     final canResume = status == NovelDownloadStatus.paused;
-    final canRetry = {
+    final canRetry = const {
       NovelDownloadStatus.failed,
       NovelDownloadStatus.partial,
       NovelDownloadStatus.unauthorized,
       NovelDownloadStatus.locked,
       NovelDownloadStatus.needsRepair,
     }.contains(status);
-    final progress = task.total > 0 ? task.progress.clamp(0.0, 1.0) : 0.0;
+    final showProgress =
+        status == NovelDownloadStatus.downloading ||
+        status == NovelDownloadStatus.queued ||
+        status == NovelDownloadStatus.partial;
 
-    return Card(
-      color: selected ? cs.primaryContainer : cs.surfaceBright,
-      child: InkWell(
-        borderRadius: AppRadius.mdR,
-        onTap: selecting ? onToggleSelect : null,
-        onLongPress: selecting ? null : onToggleSelect,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  if (selecting) ...[
-                    Icon(
-                      selected
-                          ? Icons.check_circle
-                          : Icons.radio_button_unchecked,
-                      color: selected ? cs.primary : cs.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                  ],
-                  _NovelTaskCover(task: task, colorScheme: cs),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          task.bookName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tt.labelMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          task.volumeName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tt.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          _statusText(l10n),
-                          style: tt.labelSmall?.copyWith(
-                            color: _statusColor(cs),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!selecting) ...[
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: canResume
-                          ? l10n.downloadResumeButton
-                          : l10n.downloadPauseButton,
-                      onPressed: canPause || canResume ? onTogglePause : null,
-                      icon: Icon(
-                        canResume
-                            ? Icons.play_arrow_rounded
-                            : Icons.pause_rounded,
-                      ),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      tooltip: canRetry ? l10n.retryButton : l10n.deleteButton,
-                      onPressed: canRetry ? onRetry : onDelete,
-                      icon: Icon(
-                        canRetry ? Icons.refresh : Icons.delete_outline,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              // 失败原因一直存在 task.error 里却从未展示过；用户只能看到
-              // 「下载失败」四个字，既无法判断原因也无法反馈。
-              if (task.error != null && task.error!.trim().isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  task.error!,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: tt.labelSmall?.copyWith(color: cs.error),
-                ),
-              ],
-              if (status == NovelDownloadStatus.downloading ||
-                  status == NovelDownloadStatus.queued ||
-                  status == NovelDownloadStatus.partial) ...[
-                const SizedBox(height: AppSpacing.sm),
-                ClipRRect(
-                  borderRadius: AppRadius.xsR,
-                  child: LinearProgressIndicator(value: progress),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  '${task.completed}/${task.total}',
-                  style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
-            ],
-          ),
-        ),
+    return _QueueTaskCardShell(
+      selected: selected,
+      selecting: selecting,
+      onToggleSelect: onToggleSelect,
+      leading: _NovelTaskCover(task: task, colorScheme: cs),
+      title: task.bookName,
+      subtitle: task.volumeName,
+      statusWidget: Text(
+        _statusText(l10n),
+        style: tt.labelSmall?.copyWith(color: _statusColor(cs)),
       ),
+      paused: canResume,
+      onTogglePause: canPause || canResume ? onTogglePause : null,
+      secondaryTooltip: canRetry ? l10n.retryButton : l10n.deleteButton,
+      secondaryIcon: canRetry ? Icons.refresh : Icons.delete_outline,
+      onSecondaryPressed: canRetry ? onRetry : onDelete,
+      errorText: task.error,
+      progressValue: showProgress
+          ? (task.total > 0 ? task.progress.clamp(0.0, 1.0) : 0.0)
+          : null,
+      progressLabel: showProgress ? '${task.completed}/${task.total}' : null,
     );
   }
 
@@ -284,105 +344,37 @@ class _ComicQueueTaskCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return Card(
-      color: selected ? cs.primaryContainer : cs.surfaceBright,
-      child: InkWell(
-        borderRadius: AppRadius.mdR,
-        onTap: selecting ? onToggleSelect : null,
-        onLongPress: selecting ? null : onToggleSelect,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  if (selecting) ...[
-                    Icon(
-                      selected
-                          ? Icons.check_circle
-                          : Icons.radio_button_unchecked,
-                      size: 22,
-                      color: selected ? cs.primary : cs.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          task.comicName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tt.labelMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          task.chapterName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tt.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        _comicStatusLabel(context, cs, tt),
-                      ],
-                    ),
-                  ),
-                  if (!selecting) ...[
-                    IconButton(
-                      onPressed: onTogglePause,
-                      visualDensity: VisualDensity.compact,
-                      tooltip: task.status == ComicDownloadTaskStatus.paused
-                          ? l10n.downloadResumeButton
-                          : l10n.downloadPauseButton,
-                      icon: Icon(
-                        task.status == ComicDownloadTaskStatus.paused
-                            ? Icons.play_arrow_rounded
-                            : Icons.pause_rounded,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: onDelete,
-                      visualDensity: VisualDensity.compact,
-                      tooltip: l10n.deleteButton,
-                      icon: const Icon(Icons.delete_outline),
-                    ),
-                  ],
-                ],
-              ),
-              if (task.status != ComicDownloadTaskStatus.pending &&
-                  task.progress != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                ClipRRect(
-                  borderRadius: AppRadius.xsR,
-                  child: LinearProgressIndicator(value: task.progress!.ratio),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  task.progress!.failed > 0
-                      ? l10n.downloadProgressPartial(
-                          (task.progress!.ratio * 100).toStringAsFixed(0),
-                          task.progress!.completed,
-                          task.progress!.total,
-                          task.progress!.failed,
-                        )
-                      : l10n.downloadProgressCount(
-                          (task.progress!.ratio * 100).toStringAsFixed(0),
-                          task.progress!.completed,
-                          task.progress!.total,
-                        ),
-                  style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+    final progress = task.status != ComicDownloadTaskStatus.pending
+        ? task.progress
+        : null;
+    return _QueueTaskCardShell(
+      selected: selected,
+      selecting: selecting,
+      selectIconSize: 22,
+      onToggleSelect: onToggleSelect,
+      title: task.comicName,
+      subtitle: task.chapterName,
+      statusWidget: _comicStatusLabel(context, cs, tt),
+      paused: task.status == ComicDownloadTaskStatus.paused,
+      onTogglePause: onTogglePause,
+      secondaryTooltip: l10n.deleteButton,
+      secondaryIcon: Icons.delete_outline,
+      onSecondaryPressed: onDelete,
+      progressValue: progress?.ratio,
+      progressLabel: progress == null
+          ? null
+          : progress.failed > 0
+          ? l10n.downloadProgressPartial(
+              (progress.ratio * 100).toStringAsFixed(0),
+              progress.completed,
+              progress.total,
+              progress.failed,
+            )
+          : l10n.downloadProgressCount(
+              (progress.ratio * 100).toStringAsFixed(0),
+              progress.completed,
+              progress.total,
+            ),
     );
   }
 

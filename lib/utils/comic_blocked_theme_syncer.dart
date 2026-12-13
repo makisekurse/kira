@@ -7,6 +7,7 @@ import '../models/api_ordering.dart';
 import '../models/comic.dart' hide Theme;
 import '../models/general_settings.dart';
 import 'app_logger.dart';
+import 'comic_theme_enricher.dart';
 import 'comic_theme_index.dart';
 
 /// 已屏蔽题材反向索引同步器（Layer 1 主力引擎）。
@@ -390,6 +391,50 @@ class ComicBlockedThemeSyncer {
       }
     }
     return null;
+  }
+
+  /// 统一的漫画列表过滤索引触发入口（供首页/发现/搜索/排行/推荐/专题等页面共用）：
+  /// 同步已屏蔽题材的反向索引，并在存在非豁免屏蔽题材时把当前可见漫画送入补全队列。
+  void kickIndexing({
+    required GeneralSettings settings,
+    ApiClient? api,
+    required ComicThemeIndex themeIndex,
+    required Iterable<Comic> visibleComics,
+    required String scope,
+    String preferredSource = 'copy',
+    Set<String> exemptThemes = const <String>{},
+    bool alwaysEnrich = false,
+  }) {
+    if (!settings.isComicFilterActive || settings.comicBlockedThemes.isEmpty) {
+      return;
+    }
+    unawaited(
+      syncBlockedThemes(
+        settings.comicBlockedThemes,
+        api: api,
+        settings: settings,
+        themeIndex: themeIndex,
+        preferredSource: preferredSource,
+      ),
+    );
+    if (exemptThemes.isNotEmpty) {
+      final exemptNormalized = exemptThemes
+          .map(GeneralSettings.normalizeThemePathWord)
+          .toSet();
+      final hasNonExempt = settings.comicBlockedThemeSet.any(
+        (pw) => !exemptNormalized.contains(pw),
+      );
+      if (!hasNonExempt) return;
+    }
+    if (visibleComics.isEmpty) return;
+    ComicThemeEnricher.instance.enqueue(
+      visibleComics,
+      scope: scope,
+      alwaysEnrich: alwaysEnrich,
+      api: api,
+      settings: settings,
+      themeIndex: themeIndex,
+    );
   }
 
   @visibleForTesting

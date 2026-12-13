@@ -6,27 +6,18 @@ import '../l10n/app_localizations.dart';
 import '../models/novel_reader_settings.dart';
 import '../models/reader_settings.dart';
 import '../models/user_manager.dart';
-import '../theme/app_icon_sizes.dart';
-import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
-import '../utils/app_platform.dart';
 import '../utils/font_manager.dart';
-import '../utils/image_load_stats.dart';
 import '../utils/sr_disk_cache.dart';
 import '../utils/sr_queue_manager.dart';
 import '../widgets/app_sheet.dart';
-import '../widgets/collapsible_content.dart';
-import '../widgets/collapsible_switch_tile.dart';
+import '../widgets/comic_reader_settings_body.dart';
 import '../widgets/reader_settings_fold.dart';
-import '../widgets/reader_status_settings.dart';
-import '../widgets/settings_section.dart';
 import 'novel_reader/novel_reader_settings_sheet.dart';
-import 'reader/reader_long_press_zoom.dart';
 import 'reader/reader_sr_model_manager.dart';
 import 'reader/reader_sr_model_sheet.dart';
 
 part 'reader_settings/comic_reader_quality_card.dart';
-part 'reader_settings/comic_reader_settings_tab.dart';
 
 /// 独立「阅读设置」页面：在「我的」页无需打开漫画/小说即可预先调整全部阅读与画质配置。
 /// 底层与阅读器内设置面板共用 [UserManager().reader] 与 [NovelReaderSettings]。
@@ -112,6 +103,14 @@ class _ReaderSettingsPageState extends State<ReaderSettingsPage>
     return chosen == FontManager.defaultFontId ? null : chosen;
   }
 
+  Widget _buildComicTab() => const SingleChildScrollView(
+    padding: EdgeInsets.all(AppSpacing.lg),
+    child: ComicReaderSettingsBody(
+      inReader: false,
+      qualitySection: _ComicReaderQualityCard(),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -120,7 +119,7 @@ class _ReaderSettingsPageState extends State<ReaderSettingsPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.readerSettingsPageTitle),
+        title: Text(l10n.readerSettingsTitle),
         bottom: showNovel && tabController != null
             ? TabBar(
                 controller: tabController,
@@ -140,12 +139,9 @@ class _ReaderSettingsPageState extends State<ReaderSettingsPage>
       body: showNovel && tabController != null
           ? TabBarView(
               controller: tabController,
-              children: [
-                const _ComicReaderSettingsTab(),
-                _buildNovelTab(context),
-              ],
+              children: [_buildComicTab(), _buildNovelTab(context)],
             )
-          : const _ComicReaderSettingsTab(),
+          : _buildComicTab(),
     );
   }
 

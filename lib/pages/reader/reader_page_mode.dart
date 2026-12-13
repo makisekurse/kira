@@ -140,47 +140,67 @@ extension _ReaderPageMode on _ReaderPageState {
     });
   }
 
-  void _prevPage({
-    bool forceInstant = false,
-    bool suppressBoundaryToast = false,
-  }) {
-    if (_detail == null) return;
-    if (_pageItems.isEmpty && _chain.isNotEmpty) {
-      _rebuildSpreads();
-    }
-    final curItem = _pageItems.isEmpty
+  int _resolvedCurrentPageItem() {
+    if (_pageItems.isEmpty && _chain.isNotEmpty) _rebuildSpreads();
+    return _pageItems.isEmpty
         ? 0
         : (_programmaticTargetPageItem ?? _currentPageItemIndex).clamp(
             0,
             _pageItems.length - 1,
           );
+  }
+
+  void _stepToPageItem(
+    int targetIdx, {
+    required bool forceInstant,
+    required bool forward,
+  }) {
+    final target = _pageItems[targetIdx];
+    switch (target) {
+      case ReaderSpreadPageItem(:final spread):
+        final (ci, li) = _resolveChainImage(spread.firstGlobalIndex);
+        final chapterChanged = _syncActiveChapterFromGlobal(ci);
+        _activeChapterEndUuid = null;
+        _currentPage = li + 1;
+        final beforeSeq = _onPageChangedSeq;
+        _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
+        if (_onPageChangedSeq == beforeSeq) {
+          _setState(() {});
+          _saveReadingHistory();
+        }
+        if (forward && chapterChanged) {
+          unawaited(_preloadComments());
+        }
+      case ReaderChapterEndPageItem(:final chapterIndex, :final chapterUuid):
+        _syncActiveChapterFromGlobal(chapterIndex);
+        _activeChapterEndUuid = chapterUuid;
+        _currentPage = _chain[chapterIndex].contents.length;
+        final beforeSeq = _onPageChangedSeq;
+        _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
+        if (_onPageChangedSeq == beforeSeq) {
+          _setState(() {});
+        }
+        if (forward &&
+            chapterIndex == _chain.length - 1 &&
+            _chain.last.next != null &&
+            !_loadingNextChainChapter) {
+          unawaited(_appendNextChapterToChain());
+        }
+      case ReaderCatalogExitPageItem():
+        if (forward) {
+          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
+        }
+    }
+  }
+
+  void _prevPage({
+    bool forceInstant = false,
+    bool suppressBoundaryToast = false,
+  }) {
+    if (_detail == null) return;
+    final curItem = _resolvedCurrentPageItem();
     if (curItem > 0) {
-      final targetIdx = curItem - 1;
-      final target = _pageItems[targetIdx];
-      switch (target) {
-        case ReaderSpreadPageItem(:final spread):
-          final (ci, li) = _resolveChainImage(spread.firstGlobalIndex);
-          _syncActiveChapterFromGlobal(ci);
-          _activeChapterEndUuid = null;
-          _currentPage = li + 1;
-          final beforeSeq = _onPageChangedSeq;
-          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
-          if (_onPageChangedSeq == beforeSeq) {
-            _setState(() {});
-            _saveReadingHistory();
-          }
-        case ReaderChapterEndPageItem(:final chapterIndex, :final chapterUuid):
-          _syncActiveChapterFromGlobal(chapterIndex);
-          _activeChapterEndUuid = chapterUuid;
-          _currentPage = _chain[chapterIndex].contents.length;
-          final beforeSeq = _onPageChangedSeq;
-          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
-          if (_onPageChangedSeq == beforeSeq) {
-            _setState(() {});
-          }
-        case ReaderCatalogExitPageItem():
-          break;
-      }
+      _stepToPageItem(curItem - 1, forceInstant: forceInstant, forward: false);
       return;
     }
 
@@ -389,50 +409,9 @@ extension _ReaderPageMode on _ReaderPageState {
     bool suppressBoundaryToast = false,
   }) {
     if (_detail == null) return;
-    if (_pageItems.isEmpty && _chain.isNotEmpty) {
-      _rebuildSpreads();
-    }
-    final curItem = _pageItems.isEmpty
-        ? 0
-        : (_programmaticTargetPageItem ?? _currentPageItemIndex).clamp(
-            0,
-            _pageItems.length - 1,
-          );
+    final curItem = _resolvedCurrentPageItem();
     if (curItem + 1 < _pageItems.length) {
-      final targetIdx = curItem + 1;
-      final target = _pageItems[targetIdx];
-      switch (target) {
-        case ReaderSpreadPageItem(:final spread):
-          final (ci, li) = _resolveChainImage(spread.firstGlobalIndex);
-          final chapterChanged = _syncActiveChapterFromGlobal(ci);
-          _activeChapterEndUuid = null;
-          _currentPage = li + 1;
-          final beforeSeq = _onPageChangedSeq;
-          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
-          if (_onPageChangedSeq == beforeSeq) {
-            _setState(() {});
-            _saveReadingHistory();
-          }
-          if (chapterChanged) {
-            unawaited(_preloadComments());
-          }
-        case ReaderChapterEndPageItem(:final chapterIndex, :final chapterUuid):
-          _syncActiveChapterFromGlobal(chapterIndex);
-          _activeChapterEndUuid = chapterUuid;
-          _currentPage = _chain[chapterIndex].contents.length;
-          final beforeSeq = _onPageChangedSeq;
-          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
-          if (_onPageChangedSeq == beforeSeq) {
-            _setState(() {});
-          }
-          if (chapterIndex == _chain.length - 1 &&
-              _chain.last.next != null &&
-              !_loadingNextChainChapter) {
-            unawaited(_appendNextChapterToChain());
-          }
-        case ReaderCatalogExitPageItem():
-          _jumpPageControllerTo(targetIdx, forceInstant: forceInstant);
-      }
+      _stepToPageItem(curItem + 1, forceInstant: forceInstant, forward: true);
       return;
     }
 

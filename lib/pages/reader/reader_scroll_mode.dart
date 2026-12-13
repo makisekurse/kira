@@ -259,7 +259,6 @@ extension _ReaderScrollMode on _ReaderPageState {
     // 平移）：这里跳过，否则其焦点位移与下面按下的同一位移都会被应用，
     // 同一帧产生双份移动。
     if (_scrollZoomController.isScaleGestureActive) return;
-    if (_scrollZoomController.isScaleGestureActive) return;
     _scrollPanGestureActive = true;
     _panVelocityTracker.addPosition(event.timeStamp, event.position);
     _scrollZoomController.pan(
@@ -357,6 +356,10 @@ extension _ReaderScrollMode on _ReaderPageState {
                 (n.scrollDelta ?? 0).abs() > 0) {
               _systemUi.setToolbarVisible(false);
               _setState(() => _showToolbar = false);
+            }
+            if (n is! ScrollUpdateNotification &&
+                n is! OverscrollNotification) {
+              return false;
             }
             if (_continuousReading) {
               if (n is OverscrollNotification &&

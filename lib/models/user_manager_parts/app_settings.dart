@@ -41,25 +41,42 @@ extension UserManagerAppSettingsPart on UserManager {
     }
   }
 
+  Future<void> _savePrefString(
+    String key,
+    String? value, {
+    bool notify = true,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value == null || value.isEmpty) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setString(key, value);
+    }
+    if (notify) _notifyListeners();
+  }
+
+  Future<void> _savePrefBool(String key, bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(key, value);
+    _notifyListeners();
+  }
+
+  Future<void> _savePrefInt(String key, int value, {bool notify = true}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(key, value);
+    if (notify) _notifyListeners();
+  }
+
   Future<void> setSkippedUpdateVersion(String? version) async {
     _skippedUpdateVersion = version;
-    final prefs = await SharedPreferences.getInstance();
-    if (version == null || version.isEmpty) {
-      await prefs.remove(UserManager._keySkippedUpdateVersion);
-    } else {
-      await prefs.setString(UserManager._keySkippedUpdateVersion, version);
-    }
-    _notifyListeners();
+    await _savePrefString(UserManager._keySkippedUpdateVersion, version);
   }
 
   Future<void> setUpdateMirrorPrefix(String value) async {
     final normalized = UserManager.normalizeUpdateMirrorPrefix(value);
     if (_updateMirrorPrefix == normalized) return;
-
     _updateMirrorPrefix = normalized;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(UserManager._keyUpdateMirrorPrefix, normalized);
-    _notifyListeners();
+    await _savePrefString(UserManager._keyUpdateMirrorPrefix, normalized);
   }
 
   /// 添加自定义镜像源。地址先规范化（去空白 + 补尾斜杠），与内置项或已有
@@ -70,7 +87,6 @@ extension UserManagerAppSettingsPart on UserManager {
         _customUpdateMirrorPrefixes.contains(prefix)) {
       return false;
     }
-
     _customUpdateMirrorPrefixes = [..._customUpdateMirrorPrefixes, prefix];
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
@@ -86,7 +102,6 @@ extension UserManagerAppSettingsPart on UserManager {
   Future<void> removeCustomUpdateMirrorPrefix(String prefix) async {
     final normalized = UserManager.normalizeUpdateMirrorPrefix(prefix);
     if (!_customUpdateMirrorPrefixes.contains(normalized)) return;
-
     _customUpdateMirrorPrefixes = _customUpdateMirrorPrefixes
         .where((e) => e != normalized)
         .toList(growable: true);
@@ -109,24 +124,18 @@ extension UserManagerAppSettingsPart on UserManager {
     final next = value == 'beta' ? 'beta' : 'stable';
     if (_updateChannel == next) return;
     _updateChannel = next;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(UserManager._keyUpdateChannel, next);
-    _notifyListeners();
+    await _savePrefString(UserManager._keyUpdateChannel, next);
   }
 
   Future<void> setUseUpdateMirror(bool value) async {
     if (_useUpdateMirror == value) return;
     _useUpdateMirror = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(UserManager._keyUseUpdateMirror, value);
-    _notifyListeners();
+    await _savePrefBool(UserManager._keyUseUpdateMirror, value);
   }
 
   Future<void> setDisclaimerAccepted(bool accepted) async {
     _disclaimerAccepted = accepted;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(UserManager._keyDisclaimerAccepted, accepted);
-    _notifyListeners();
+    await _savePrefBool(UserManager._keyDisclaimerAccepted, accepted);
   }
 
   Future<void> setApiRoute(int route) => network.setApiRoute(route);
@@ -159,21 +168,13 @@ extension UserManagerAppSettingsPart on UserManager {
   Future<void> setRemoteNoticeEnabled(bool enabled) async {
     if (_remoteNoticeEnabled == enabled) return;
     _remoteNoticeEnabled = enabled;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(UserManager._keyRemoteNoticeEnabled, enabled);
-    _notifyListeners();
+    await _savePrefBool(UserManager._keyRemoteNoticeEnabled, enabled);
   }
 
   Future<void> setLocale(String locale) async {
     if (_locale == locale) return;
     _locale = locale;
-    final prefs = await SharedPreferences.getInstance();
-    if (locale.isEmpty) {
-      await prefs.remove(UserManager._keyLocale);
-    } else {
-      await prefs.setString(UserManager._keyLocale, locale);
-    }
-    _notifyListeners();
+    await _savePrefString(UserManager._keyLocale, locale);
   }
 
   Future<void> setBannerVisible(bool visible) =>
@@ -182,18 +183,14 @@ extension UserManagerAppSettingsPart on UserManager {
   Future<void> setMangaHomeSource(String source) async {
     if (_mangaHomeSource == source) return;
     _mangaHomeSource = source;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(UserManager._keyMangaHomeSource, source);
-    _notifyListeners();
+    await _savePrefString(UserManager._keyMangaHomeSource, source);
   }
 
   /// 「发现」页的数据源与首页独立：在发现页切源不改变首页。
   Future<void> setDiscoverSource(String source) async {
     if (_discoverSource == source) return;
     _discoverSource = source;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(UserManager._keyDiscoverSource, source);
-    _notifyListeners();
+    await _savePrefString(UserManager._keyDiscoverSource, source);
   }
 
   /// 记住搜索页停留的标签，下次冷启动直接回到这一页。
@@ -204,28 +201,21 @@ extension UserManagerAppSettingsPart on UserManager {
     final next = index.clamp(0, 1);
     if (_searchTabIndex == next) return;
     _searchTabIndex = next;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(UserManager._keySearchTabIndex, next);
+    await _savePrefInt(UserManager._keySearchTabIndex, next, notify: false);
   }
 
   Future<void> setCopyApiHost(String value) async {
     final normalized = UserManager.normalizeCopyApiHost(value);
     if (_copyApiHost == normalized) return;
-
     _copyApiHost = normalized;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(UserManager._keyCopyApiHost, normalized);
-    _notifyListeners();
+    await _savePrefString(UserManager._keyCopyApiHost, normalized);
   }
 
   Future<void> setCopyLoginHost(String value) async {
     final normalized = UserManager.normalizeCopyLoginHost(value);
     if (_copyLoginHost == normalized) return;
-
     _copyLoginHost = normalized;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(UserManager._keyCopyLoginHost, normalized);
-    _notifyListeners();
+    await _savePrefString(UserManager._keyCopyLoginHost, normalized);
   }
 
   Future<void> _persistCustomCopyLoginHosts(SharedPreferences prefs) =>
@@ -239,7 +229,6 @@ extension UserManagerAppSettingsPart on UserManager {
   Future<bool> addCustomCopyLoginHost(String value) async {
     final host = value.trim();
     if (host.isEmpty || copyLoginHostChoices.contains(host)) return false;
-
     _customCopyLoginHosts = [..._customCopyLoginHosts, host];
     final prefs = await SharedPreferences.getInstance();
     await _persistCustomCopyLoginHosts(prefs);
@@ -250,7 +239,6 @@ extension UserManagerAppSettingsPart on UserManager {
   /// 删除自定义登录域名。若删的是当前启用域名，回落到内置默认。
   Future<void> removeCustomCopyLoginHost(String host) async {
     if (!_customCopyLoginHosts.contains(host)) return;
-
     _customCopyLoginHosts = _customCopyLoginHosts
         .where((e) => e != host)
         .toList(growable: true);
@@ -277,7 +265,6 @@ extension UserManagerAppSettingsPart on UserManager {
     if (copyLoginHostChoices.where((e) => e != oldHost).contains(host)) {
       return false;
     }
-
     _customCopyLoginHosts = [
       for (final h in _customCopyLoginHosts)
         if (h == oldHost) host else h,
@@ -295,47 +282,37 @@ extension UserManagerAppSettingsPart on UserManager {
   Future<void> setCopyAppVersion(String value) async {
     final normalized = UserManager.normalizeCopyAppVersion(value);
     if (_copyAppVersion == normalized) return;
-
     _copyAppVersion = normalized;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(UserManager._keyCopyAppVersion, normalized);
-    _notifyListeners();
+    await _savePrefString(UserManager._keyCopyAppVersion, normalized);
   }
 
   Future<void> setCopyVersionCode(String value) async {
     final normalized = UserManager.normalizeCopyVersionCode(value);
     if (_copyVersionCode == normalized) return;
-
     _copyVersionCode = normalized;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(UserManager._keyCopyVersionCode, normalized);
-    _notifyListeners();
+    await _savePrefString(UserManager._keyCopyVersionCode, normalized);
   }
 
   Future<void> setCopyAutoUpdate(bool enabled) async {
     if (_copyAutoUpdate == enabled) return;
     _copyAutoUpdate = enabled;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(UserManager._keyCopyAutoUpdate, enabled);
-    _notifyListeners();
+    await _savePrefBool(UserManager._keyCopyAutoUpdate, enabled);
   }
 
   /// 记录「本次启动已尝试自动更新 COPY 高级设置」，内部调用。
   Future<void> markCopySettingsUpdated() async {
     final now = DateTime.now().millisecondsSinceEpoch;
     _copySettingsUpdatedAt = now;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(UserManager._keyCopySettingsUpdatedAt, now);
-    _notifyListeners();
+    await _savePrefInt(UserManager._keyCopySettingsUpdatedAt, now);
   }
 
   Future<void> setCopyHomeSectionCollapsed(String key, bool collapsed) async {
     if (_copyHomeSectionCollapsed[key] == collapsed) return;
     _copyHomeSectionCollapsed = {..._copyHomeSectionCollapsed, key: collapsed};
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
+    await _savePrefString(
       UserManager._keyCopyHomeSectionCollapsed,
       jsonEncode(_copyHomeSectionCollapsed),
+      notify: false,
     );
   }
 }

@@ -5,27 +5,12 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
     required String title,
     required String content,
     required String actionLabel,
-  }) async {
-    final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(content),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(actionLabel),
-          ),
-        ],
-      ),
-    );
-    return confirmed == true;
-  }
+  }) => showConfirmDialog(
+    context,
+    title: title,
+    content: content,
+    confirmLabel: actionLabel,
+  );
 
   /// 一键清理弹窗：按分项勾选与精确体积展示清理范围，默认仅勾选真正可再生项，
   /// 自动跳过跨设备导入/已下载章节超分成果与已导出的 `.kirapack` 暂存资源包。
@@ -169,8 +154,9 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
                     Container(
                       padding: const EdgeInsets.all(AppSpacing.sm),
                       decoration: BoxDecoration(
-                        color: AppStatusColors.warning(cs)
-                            .withValues(alpha: 0.12),
+                        color: AppStatusColors.warning(
+                          cs,
+                        ).withValues(alpha: 0.12),
                         borderRadius: AppRadius.smR,
                       ),
                       child: Text(
@@ -432,47 +418,19 @@ extension _CacheSectionCleanupExtra on _CacheManagementPageState {
   }) async {
     if (_skipSrDeleteConfirmInSession) return true;
     final l10n = AppLocalizations.of(context)!;
-    var skipInSession = false;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(title),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(content),
-              const SizedBox(height: AppSpacing.sm),
-              CheckboxListTile(
-                key: const ValueKey('cache-sr-skip-confirm-checkbox'),
-                value: skipInSession,
-                onChanged: (v) =>
-                    setDialogState(() => skipInSession = v == true),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('本次会话连续删除不再确认'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.deleteButton),
-            ),
-          ],
-        ),
-      ),
+    final result = await showConfirmWithCheckboxDialog(
+      context,
+      title: title,
+      content: content,
+      checkboxLabel: '本次会话连续删除不再确认',
+      confirmLabel: l10n.deleteButton,
+      checkboxKey: const ValueKey('cache-sr-skip-confirm-checkbox'),
+      useListTile: true,
     );
-    if (confirmed == true && skipInSession && mounted) {
+    if (result.confirmed && result.checked && mounted) {
       _setState(() => _skipSrDeleteConfirmInSession = true);
     }
-    return confirmed == true;
+    return result.confirmed;
   }
 
   Future<void> _deleteSelectedSrChapters() async {

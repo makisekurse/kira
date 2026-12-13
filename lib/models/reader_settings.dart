@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
@@ -152,10 +153,13 @@ enum SrCacheFormat {
 ///
 /// Each field change notifies only the listeners of *this* store,
 /// not the entire app — enabling fine-grained rebuilds.
-class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
+class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   static final ReaderSettings _instance = ReaderSettings._();
   factory ReaderSettings() => _instance;
   ReaderSettings._();
+
+  @override
+  String get statusOverlayKeyPrefix => 'reader_status_overlay';
 
   static const double defaultSharpness = 0.0;
   static const double defaultSharpnessRestore = 0.20;
@@ -213,17 +217,6 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   static const _keyViewerLandscapeRotation = 'image_viewer_landscape_rotation';
   static const _keyImageLoadTimeout = 'image_load_timeout';
   static const _keyImageRetryCount = 'image_retry_count';
-  static const _keyStatusOverlay = 'reader_status_overlay';
-  static const _keyStatusOverlayTime = 'reader_status_overlay_time';
-  static const _keyStatusOverlayBattery = 'reader_status_overlay_battery';
-  static const _keyStatusOverlayNetwork = 'reader_status_overlay_network';
-  static const _keyStatusOverlayPage = 'reader_status_overlay_page';
-  static const _keyStatusOverlayFps = 'reader_status_overlay_fps';
-  static const _keyStatusOverlayOrder = 'reader_status_overlay_order';
-  static const _keyStatusOverlayPosition = 'reader_status_overlay_position';
-  static const _keyStatusOverlayOpacity = 'reader_status_overlay_opacity';
-  static const _keyStatusOverlayForeground = 'reader_status_overlay_foreground';
-  static const _keyStatusOverlayBackground = 'reader_status_overlay_background';
   static const _keyReadingStatsEnabled = 'reader_reading_stats_enabled';
   static const _keyReadingStatsChartStyle = 'reader_reading_stats_chart_style';
   static const _keyReadingStatsShowOverview =
@@ -312,21 +305,6 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   int _viewerLandscapeRotation = 1;
   int _imageLoadTimeout = 15;
   int _imageRetryCount = 1;
-  bool _statusOverlay = false;
-  bool _statusOverlayTime = true;
-  bool _statusOverlayBattery = true;
-  bool _statusOverlayNetwork = true;
-  bool _statusOverlayPage = false;
-  bool _statusOverlayFps = false;
-  List<String> _statusOverlayOrder = List.of(defaultStatusOverlayOrder);
-  // 0=左上 1=顶部中间 2=右上(默认) 3=右下 4=底部中间 5=左下
-  int _statusOverlayPosition = 2;
-  // 0.0(透明)~1.0(全黑)，默认即原 Color(0xB3000000) 的 alpha≈0.7
-  double _statusOverlayOpacity = 0.7;
-
-  /// null=默认配色（白字黑底）；手动指定后以 ARGB 覆盖。
-  int? _statusOverlayForeground;
-  int? _statusOverlayBackground;
   bool _readingStatsEnabled = false;
 
   /// 阅读活跃度图表样式：0=热力图（默认），1=条形图。
@@ -436,26 +414,6 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   int get viewerLandscapeRotation => _viewerLandscapeRotation;
   int get imageLoadTimeout => _imageLoadTimeout;
   int get imageRetryCount => _imageRetryCount;
-  @override
-  bool get statusOverlay => _statusOverlay;
-  @override
-  bool get statusOverlayTime => _statusOverlayTime;
-  @override
-  bool get statusOverlayBattery => _statusOverlayBattery;
-  @override
-  bool get statusOverlayNetwork => _statusOverlayNetwork;
-  @override
-  bool get statusOverlayPage => _statusOverlayPage;
-  @override
-  bool get statusOverlayFps => _statusOverlayFps;
-  @override
-  int get statusOverlayPosition => _statusOverlayPosition;
-  @override
-  double get statusOverlayOpacity => _statusOverlayOpacity;
-  @override
-  int? get statusOverlayForeground => _statusOverlayForeground;
-  @override
-  int? get statusOverlayBackground => _statusOverlayBackground;
   bool get readingStatsEnabled => _readingStatsEnabled;
 
   /// 漫画侧无章节名段位。
@@ -491,10 +449,6 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
       _novelReadingStatsShowActivityChart;
   List<String> get novelReadingStatsSectionOrder =>
       List.unmodifiable(_novelReadingStatsSectionOrder);
-
-  /// 状态显示段位顺序（未知 id 会被剔除，缺失的段位按默认顺序补到末尾）。
-  @override
-  List<String> get statusOverlayOrder => List.unmodifiable(_statusOverlayOrder);
 
   /// 漫画侧段位集合与默认顺序（不含轻小说专属的 `chapter`）。
   @override
@@ -598,20 +552,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     _viewerLandscapeRotation = savedRotation < 0 ? -1 : 1;
     _imageLoadTimeout = prefs.getInt(_keyImageLoadTimeout) ?? 15;
     _imageRetryCount = prefs.getInt(_keyImageRetryCount) ?? 1;
-    _statusOverlay = prefs.getBool(_keyStatusOverlay) ?? false;
-    _statusOverlayTime = prefs.getBool(_keyStatusOverlayTime) ?? true;
-    _statusOverlayBattery = prefs.getBool(_keyStatusOverlayBattery) ?? true;
-    _statusOverlayNetwork = prefs.getBool(_keyStatusOverlayNetwork) ?? true;
-    _statusOverlayPage = prefs.getBool(_keyStatusOverlayPage) ?? false;
-    _statusOverlayFps = prefs.getBool(_keyStatusOverlayFps) ?? false;
-    _statusOverlayPosition = (prefs.getInt(_keyStatusOverlayPosition) ?? 2)
-        .clamp(0, 5);
-    _statusOverlayOpacity = (prefs.getDouble(_keyStatusOverlayOpacity) ?? 0.7)
-        .clamp(0.0, 1.0);
-    _statusOverlayForeground = prefs.getInt(_keyStatusOverlayForeground);
-    _statusOverlayBackground = prefs.getInt(_keyStatusOverlayBackground);
-    final savedOrder = prefs.getStringList(_keyStatusOverlayOrder) ?? const [];
-    _statusOverlayOrder = _sanitizeStatusOverlayOrder(savedOrder);
+    initStatusOverlayFromPrefs(prefs);
     _readingStatsEnabled = prefs.getBool(_keyReadingStatsEnabled) ?? false;
     _readingStatsChartStyle = prefs.getInt(_keyReadingStatsChartStyle) ?? 0;
     _readingStatsShowOverview =
@@ -658,54 +599,85 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
 
   // ── Setters ────────────────────────────────────────────────────────
 
-  Future<void> setMode(int value) async {
+  Future<void> _setBoolIfChanged(
+    bool current,
+    bool next,
+    void Function(bool) assign,
+    String key,
+  ) {
+    if (current == next) return Future<void>.value();
+    assign(next);
+    return setBool(key, next);
+  }
+
+  Future<void> _setIntIfChanged(
+    int current,
+    int next,
+    void Function(int) assign,
+    String key,
+  ) {
+    if (current == next) return Future<void>.value();
+    assign(next);
+    return setInt(key, next);
+  }
+
+  Future<void> _setStringIfChanged<T>(
+    T current,
+    T next,
+    void Function(T) assign,
+    String key,
+    String encoded,
+  ) {
+    if (current == next) return Future<void>.value();
+    assign(next);
+    return setString(key, encoded);
+  }
+
+  Future<void> setMode(int value) {
     _mode = value;
-    await setInt(_keyMode, value);
+    return setInt(_keyMode, value);
   }
 
-  Future<void> setScrollDirection(int value) async {
+  Future<void> setScrollDirection(int value) {
     _scrollDirection = value;
-    await setInt(_keyScrollDirection, value);
+    return setInt(_keyScrollDirection, value);
   }
 
-  Future<void> setPageLayout(ReaderPageLayout value) async {
-    if (_pageLayout == value) return;
-    _pageLayout = value;
-    await setString(_keyPageLayout, value.storageValue);
+  Future<void> setPageLayout(ReaderPageLayout value) => _setStringIfChanged(
+    _pageLayout,
+    value,
+    (v) => _pageLayout = v,
+    _keyPageLayout,
+    value.storageValue,
+  );
+
+  Future<void> setFirstPageSingle(bool value) => _setBoolIfChanged(
+    _firstPageSingle,
+    value,
+    (v) => _firstPageSingle = v,
+    _keyFirstPageSingle,
+  );
+
+  Future<void> _writeSharpnessPair(double sharpness, double restore) async {
+    if (_sharpness == sharpness && _sharpnessRestore == restore) return;
+    _sharpness = sharpness;
+    _sharpnessRestore = restore;
+    final storage = await prefs;
+    await storage.setDouble(_keySharpness, sharpness);
+    await storage.setDouble(_keySharpnessRestore, restore);
+    notifyListeners();
   }
 
-  Future<void> setFirstPageSingle(bool value) async {
-    if (_firstPageSingle == value) return;
-    _firstPageSingle = value;
-    await setBool(_keyFirstPageSingle, value);
-  }
-
-  Future<void> setSharpness(double value) async {
+  Future<void> setSharpness(double value) {
     final normalized = normalizeSharpness(value);
-    final nextRestore = normalized > 0 ? normalized : _sharpnessRestore;
-    final changed =
-        _sharpness != normalized || _sharpnessRestore != nextRestore;
-    if (!changed) return;
-    _sharpness = normalized;
-    _sharpnessRestore = nextRestore;
-    final storage = await prefs;
-    await storage.setDouble(_keySharpness, normalized);
-    await storage.setDouble(_keySharpnessRestore, nextRestore);
-    notifyListeners();
+    return _writeSharpnessPair(
+      normalized,
+      normalized > 0 ? normalized : _sharpnessRestore,
+    );
   }
 
-  Future<void> resetSharpness() async {
-    if (_sharpness == defaultSharpness &&
-        _sharpnessRestore == defaultSharpnessRestore) {
-      return;
-    }
-    _sharpness = defaultSharpness;
-    _sharpnessRestore = defaultSharpnessRestore;
-    final storage = await prefs;
-    await storage.setDouble(_keySharpness, _sharpness);
-    await storage.setDouble(_keySharpnessRestore, _sharpnessRestore);
-    notifyListeners();
-  }
+  Future<void> resetSharpness() =>
+      _writeSharpnessPair(defaultSharpness, defaultSharpnessRestore);
 
   Future<void> setRestoreMode(ReaderRestoreMode value) async {
     final nextLast = value == ReaderRestoreMode.off ? _restoreLastMode : value;
@@ -718,17 +690,22 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     notifyListeners();
   }
 
-  Future<void> setRestoreLevel(ReaderRestoreLevel value) async {
-    if (_restoreLevel == value) return;
-    _restoreLevel = value;
-    await setString(_keyRestoreLevel, value.label);
-  }
+  Future<void> setRestoreLevel(ReaderRestoreLevel value) => _setStringIfChanged(
+    _restoreLevel,
+    value,
+    (v) => _restoreLevel = v,
+    _keyRestoreLevel,
+    value.label,
+  );
 
-  Future<void> setRestoreSoftLevel(ReaderRestoreLevel value) async {
-    if (_restoreSoftLevel == value) return;
-    _restoreSoftLevel = value;
-    await setString(_keyRestoreSoftLevel, value.label);
-  }
+  Future<void> setRestoreSoftLevel(ReaderRestoreLevel value) =>
+      _setStringIfChanged(
+        _restoreSoftLevel,
+        value,
+        (v) => _restoreSoftLevel = v,
+        _keyRestoreSoftLevel,
+        value.label,
+      );
 
   /// 按当前（或关闭前记忆的）修复模式写入对应档位。
   Future<void> setActiveRestoreLevel(ReaderRestoreLevel value) {
@@ -750,24 +727,30 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     await setString(_keyFastUpscaleMode, value.storageValue);
   }
 
-  Future<void> setAiSrEnabled(bool value) async {
-    if (_aiSrEnabled == value) return;
-    _aiSrEnabled = value;
-    await setBool(_keyAiSrEnabled, value);
-  }
+  Future<void> setAiSrEnabled(bool value) => _setBoolIfChanged(
+    _aiSrEnabled,
+    value,
+    (v) => _aiSrEnabled = v,
+    _keyAiSrEnabled,
+  );
 
-  Future<void> setAiSrModelId(String value) async {
+  Future<void> setAiSrModelId(String value) {
     final trimmed = value.trim();
-    if (_aiSrModelId == trimmed) return;
-    _aiSrModelId = trimmed;
-    await setString(_keyAiSrModelId, trimmed);
+    return _setStringIfChanged(
+      _aiSrModelId,
+      trimmed,
+      (v) => _aiSrModelId = v,
+      _keyAiSrModelId,
+      trimmed,
+    );
   }
 
-  Future<void> setSrOnlyLowRes(bool value) async {
-    if (_srOnlyLowRes == value) return;
-    _srOnlyLowRes = value;
-    await setBool(_keySrOnlyLowRes, value);
-  }
+  Future<void> setSrOnlyLowRes(bool value) => _setBoolIfChanged(
+    _srOnlyLowRes,
+    value,
+    (v) => _srOnlyLowRes = v,
+    _keySrOnlyLowRes,
+  );
 
   Future<void> setSrPrefetchNext(bool value) async {
     final targetCount = value
@@ -790,256 +773,196 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     await setBool(_keySrPrefetchNext, enabled);
   }
 
-  Future<void> setSrCacheLimitMb(int value) async {
+  Future<void> setSrCacheLimitMb(int value) {
     final normalized = srCacheLimitMbOptions.contains(value)
         ? value
         : (value <= 0 ? 0 : value.clamp(256, 4096));
-    if (_srCacheLimitMb == normalized) return;
-    _srCacheLimitMb = normalized;
-    await setInt(_keySrCacheLimitMb, normalized);
+    return _setIntIfChanged(
+      _srCacheLimitMb,
+      normalized,
+      (v) => _srCacheLimitMb = v,
+      _keySrCacheLimitMb,
+    );
   }
 
-  Future<void> setSrAutoQueueChapters(int value) async {
-    final clamped = value.clamp(0, 10);
-    if (_srAutoQueueChapters == clamped) return;
-    _srAutoQueueChapters = clamped;
-    await setInt(_keySrAutoQueueChapters, clamped);
-  }
+  Future<void> setSrAutoQueueChapters(int value) => _setIntIfChanged(
+    _srAutoQueueChapters,
+    value.clamp(0, 10),
+    (v) => _srAutoQueueChapters = v,
+    _keySrAutoQueueChapters,
+  );
 
-  Future<void> setSrBgChargingOnly(bool value) async {
-    if (_srBgChargingOnly == value) return;
-    _srBgChargingOnly = value;
-    await setBool(_keySrBgChargingOnly, value);
-  }
+  Future<void> setSrBgChargingOnly(bool value) => _setBoolIfChanged(
+    _srBgChargingOnly,
+    value,
+    (v) => _srBgChargingOnly = v,
+    _keySrBgChargingOnly,
+  );
 
-  Future<void> setSrBgPauseLowBattery(bool value) async {
-    if (_srBgPauseLowBattery == value) return;
-    _srBgPauseLowBattery = value;
-    await setBool(_keySrBgPauseLowBattery, value);
-  }
+  Future<void> setSrBgPauseLowBattery(bool value) => _setBoolIfChanged(
+    _srBgPauseLowBattery,
+    value,
+    (v) => _srBgPauseLowBattery = v,
+    _keySrBgPauseLowBattery,
+  );
 
-  Future<void> setSrPerformanceMode(SrPerformanceMode value) async {
-    if (_srPerformanceMode == value) return;
-    _srPerformanceMode = value;
-    await setString(_keySrPerformanceMode, value.storageValue);
-  }
+  Future<void> setSrPerformanceMode(SrPerformanceMode value) =>
+      _setStringIfChanged(
+        _srPerformanceMode,
+        value,
+        (v) => _srPerformanceMode = v,
+        _keySrPerformanceMode,
+        value.storageValue,
+      );
 
-  Future<void> setSrCacheFormat(SrCacheFormat value) async {
-    if (_srCacheFormat == value) return;
-    _srCacheFormat = value;
-    await setString(_keySrCacheFormat, value.storageValue);
-  }
+  Future<void> setSrCacheFormat(SrCacheFormat value) => _setStringIfChanged(
+    _srCacheFormat,
+    value,
+    (v) => _srCacheFormat = v,
+    _keySrCacheFormat,
+    value.storageValue,
+  );
 
-  Future<void> setSrReuseAnyProfile(bool value) async {
-    if (_srReuseAnyProfile == value) return;
-    _srReuseAnyProfile = value;
-    await setBool(_keySrReuseAnyProfile, value);
-  }
+  Future<void> setSrReuseAnyProfile(bool value) => _setBoolIfChanged(
+    _srReuseAnyProfile,
+    value,
+    (v) => _srReuseAnyProfile = v,
+    _keySrReuseAnyProfile,
+  );
 
-  Future<void> setSrProtectDownloadedCache(bool value) async {
-    if (_srProtectDownloadedCache == value) return;
-    _srProtectDownloadedCache = value;
-    await setBool(_keySrProtectDownloadedCache, value);
-  }
+  Future<void> setSrProtectDownloadedCache(bool value) => _setBoolIfChanged(
+    _srProtectDownloadedCache,
+    value,
+    (v) => _srProtectDownloadedCache = v,
+    _keySrProtectDownloadedCache,
+  );
 
-  Future<void> setSrPersistVulkanCache(bool value) async {
-    if (_srPersistVulkanCache == value) return;
-    _srPersistVulkanCache = value;
-    await setBool(_keySrPersistVulkanCache, value);
-  }
+  Future<void> setSrPersistVulkanCache(bool value) => _setBoolIfChanged(
+    _srPersistVulkanCache,
+    value,
+    (v) => _srPersistVulkanCache = v,
+    _keySrPersistVulkanCache,
+  );
 
-  Future<void> setImageGap(double value) async {
+  Future<void> setImageGap(double value) {
     _imageGap = value;
-    await setDouble(_keyImageGap, value);
+    return setDouble(_keyImageGap, value);
   }
 
-  Future<void> setVolumeKey(bool value) async {
+  Future<void> setVolumeKey(bool value) {
     _volumeKey = value;
-    await setBool(_keyVolumeKey, value);
+    return setBool(_keyVolumeKey, value);
   }
 
-  Future<void> setKeepScreenOn(bool value) async {
-    if (_keepScreenOn == value) return;
-    _keepScreenOn = value;
-    await setBool(_keyKeepScreenOn, value);
-  }
+  Future<void> setKeepScreenOn(bool value) => _setBoolIfChanged(
+    _keepScreenOn,
+    value,
+    (v) => _keepScreenOn = v,
+    _keyKeepScreenOn,
+  );
 
-  Future<void> setInstantPageTurn(bool value) async {
+  Future<void> setInstantPageTurn(bool value) {
     _instantPageTurn = value;
-    await setBool(_keyInstantPageTurn, value);
+    return setBool(_keyInstantPageTurn, value);
   }
 
-  Future<void> setLongPressZoomEnabled(bool value) async {
-    if (_longPressZoomEnabled == value) return;
-    _longPressZoomEnabled = value;
-    await setBool(_keyLongPressZoomEnabled, value);
-  }
+  Future<void> setLongPressZoomEnabled(bool value) => _setBoolIfChanged(
+    _longPressZoomEnabled,
+    value,
+    (v) => _longPressZoomEnabled = v,
+    _keyLongPressZoomEnabled,
+  );
 
-  Future<void> setLongPressZoomPanSensitivity(double value) async {
+  Future<void> setLongPressZoomPanSensitivity(double value) {
     final clamped = value.clamp(1.0, 3.0);
-    if (_longPressZoomPanSensitivity == clamped) return;
+    if (_longPressZoomPanSensitivity == clamped) return Future<void>.value();
     _longPressZoomPanSensitivity = clamped;
-    await setDouble(_keyLongPressZoomPanSensitivity, clamped);
+    return setDouble(_keyLongPressZoomPanSensitivity, clamped);
   }
 
-  Future<void> setPageRTL(bool value) async {
+  Future<void> setPageRTL(bool value) {
     _pageRTL = value;
-    await setBool(_keyPageRTL, value);
+    return setBool(_keyPageRTL, value);
   }
 
-  Future<void> setPageVertical(bool value) async {
+  Future<void> setPageVertical(bool value) {
     _pageVertical = value;
-    await setBool(_keyPageVertical, value);
+    return setBool(_keyPageVertical, value);
   }
 
-  Future<void> setDimming(double value) async {
+  Future<void> setDimming(double value) {
     _dimming = value;
-    await setDouble(_keyDimming, value);
+    return setDouble(_keyDimming, value);
   }
 
-  Future<void> setAutoScrollEnabled(bool value) async {
+  Future<void> setAutoScrollEnabled(bool value) {
     _autoScrollEnabled = value;
-    await setBool(_keyAutoScrollEnabled, value);
+    return setBool(_keyAutoScrollEnabled, value);
   }
 
-  Future<void> setAutoScrollPause(double value) async {
+  Future<void> setAutoScrollPause(double value) {
     _autoScrollPause = value;
-    await setDouble(_keyAutoScrollPause, value);
+    return setDouble(_keyAutoScrollPause, value);
   }
 
-  Future<void> setAutoScrollResume(bool value) async {
+  Future<void> setAutoScrollResume(bool value) {
     _autoScrollResume = value;
-    await setBool(_keyAutoScrollResume, value);
+    return setBool(_keyAutoScrollResume, value);
   }
 
-  Future<void> setAutoScrollResumeDelay(double value) async {
+  Future<void> setAutoScrollResumeDelay(double value) {
     _autoScrollResumeDelay = value;
-    await setDouble(_keyAutoScrollResumeDelay, value);
+    return setDouble(_keyAutoScrollResumeDelay, value);
   }
 
-  Future<void> setAutoScrollDistance(double value) async {
+  Future<void> setAutoScrollDistance(double value) {
     _autoScrollDistance = value;
-    await setDouble(_keyAutoScrollDistance, value);
+    return setDouble(_keyAutoScrollDistance, value);
   }
 
-  Future<void> setContinuousReading(bool value) async {
+  Future<void> setContinuousReading(bool value) {
     _continuousReading = value;
-    await setBool(_keyContinuousReading, value);
+    return setBool(_keyContinuousReading, value);
   }
 
-  Future<void> setChapterEndAction(ReaderChapterEndAction value) async {
-    if (_chapterEndAction == value) return;
-    _chapterEndAction = value;
-    await setString(_keyChapterEndAction, value.storageValue);
-  }
+  Future<void> setChapterEndAction(ReaderChapterEndAction value) =>
+      _setStringIfChanged(
+        _chapterEndAction,
+        value,
+        (v) => _chapterEndAction = v,
+        _keyChapterEndAction,
+        value.storageValue,
+      );
 
-  Future<void> setDoubleTapImageViewer(bool value) async {
-    if (_doubleTapImageViewer == value) return;
-    _doubleTapImageViewer = value;
-    await setBool(_keyDoubleTapImageViewer, value);
-  }
+  Future<void> setDoubleTapImageViewer(bool value) => _setBoolIfChanged(
+    _doubleTapImageViewer,
+    value,
+    (v) => _doubleTapImageViewer = v,
+    _keyDoubleTapImageViewer,
+  );
 
-  Future<void> setViewerAutoRotateLandscape(bool value) async {
-    if (_viewerAutoRotateLandscape == value) return;
-    _viewerAutoRotateLandscape = value;
-    await setBool(_keyViewerAutoRotateLandscape, value);
-  }
+  Future<void> setViewerAutoRotateLandscape(bool value) => _setBoolIfChanged(
+    _viewerAutoRotateLandscape,
+    value,
+    (v) => _viewerAutoRotateLandscape = v,
+    _keyViewerAutoRotateLandscape,
+  );
 
-  Future<void> setViewerLandscapeRotation(int value) async {
-    final next = value < 0 ? -1 : 1;
-    if (_viewerLandscapeRotation == next) return;
-    _viewerLandscapeRotation = next;
-    await setInt(_keyViewerLandscapeRotation, next);
-  }
+  Future<void> setViewerLandscapeRotation(int value) => _setIntIfChanged(
+    _viewerLandscapeRotation,
+    value < 0 ? -1 : 1,
+    (v) => _viewerLandscapeRotation = v,
+    _keyViewerLandscapeRotation,
+  );
 
-  Future<void> setImageLoadTimeout(int value) async {
+  Future<void> setImageLoadTimeout(int value) {
     _imageLoadTimeout = value;
-    await setInt(_keyImageLoadTimeout, value);
+    return setInt(_keyImageLoadTimeout, value);
   }
 
-  Future<void> setImageRetryCount(int value) async {
+  Future<void> setImageRetryCount(int value) {
     _imageRetryCount = value;
-    await setInt(_keyImageRetryCount, value);
-  }
-
-  @override
-  Future<void> setStatusOverlay(bool value) async {
-    _statusOverlay = value;
-    await setBool(_keyStatusOverlay, value);
-  }
-
-  @override
-  Future<void> setStatusOverlayTime(bool value) async {
-    _statusOverlayTime = value;
-    await setBool(_keyStatusOverlayTime, value);
-  }
-
-  @override
-  Future<void> setStatusOverlayBattery(bool value) async {
-    _statusOverlayBattery = value;
-    await setBool(_keyStatusOverlayBattery, value);
-  }
-
-  @override
-  Future<void> setStatusOverlayNetwork(bool value) async {
-    _statusOverlayNetwork = value;
-    await setBool(_keyStatusOverlayNetwork, value);
-  }
-
-  @override
-  Future<void> setStatusOverlayPage(bool value) async {
-    _statusOverlayPage = value;
-    await setBool(_keyStatusOverlayPage, value);
-  }
-
-  @override
-  Future<void> setStatusOverlayFps(bool value) async {
-    _statusOverlayFps = value;
-    await setBool(_keyStatusOverlayFps, value);
-  }
-
-  @override
-  Future<void> setStatusOverlayOrder(List<String> value) async {
-    final sanitized = _sanitizeStatusOverlayOrder(value);
-    if (_listEquals(_statusOverlayOrder, sanitized)) return;
-    _statusOverlayOrder = sanitized;
-    await setStringList(_keyStatusOverlayOrder, sanitized);
-  }
-
-  @override
-  Future<void> setStatusOverlayPosition(int value) async {
-    final clamped = value.clamp(0, 5);
-    _statusOverlayPosition = clamped;
-    await setInt(_keyStatusOverlayPosition, clamped);
-  }
-
-  @override
-  Future<void> setStatusOverlayOpacity(double value) async {
-    final clamped = value.clamp(0.0, 1.0);
-    _statusOverlayOpacity = clamped;
-    await setDouble(_keyStatusOverlayOpacity, clamped);
-  }
-
-  @override
-  Future<void> setStatusOverlayForeground(int? value) async {
-    if (_statusOverlayForeground == value) return;
-    _statusOverlayForeground = value;
-    if (value == null) {
-      await remove(_keyStatusOverlayForeground);
-    } else {
-      await setInt(_keyStatusOverlayForeground, value);
-    }
-  }
-
-  @override
-  Future<void> setStatusOverlayBackground(int? value) async {
-    if (_statusOverlayBackground == value) return;
-    _statusOverlayBackground = value;
-    if (value == null) {
-      await remove(_keyStatusOverlayBackground);
-    } else {
-      await setInt(_keyStatusOverlayBackground, value);
-    }
+    return setInt(_keyImageRetryCount, value);
   }
 
   /// 漫画侧无章节名段位，恒为关闭。
@@ -1050,36 +973,38 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
   @override
   Future<void> setStatusOverlayFollowTheme(bool value) async {}
 
-  Future<void> setReadingStatsEnabled(bool value) async {
+  Future<void> setReadingStatsEnabled(bool value) {
     _readingStatsEnabled = value;
-    await setBool(_keyReadingStatsEnabled, value);
+    return setBool(_keyReadingStatsEnabled, value);
   }
 
-  Future<void> setReadingStatsChartStyle(int value) async {
+  Future<void> setReadingStatsChartStyle(int value) {
     _readingStatsChartStyle = value;
-    await setInt(_keyReadingStatsChartStyle, value);
+    return setInt(_keyReadingStatsChartStyle, value);
   }
 
-  Future<void> setReadingStatsShowOverview(bool value) async {
+  Future<void> setReadingStatsShowOverview(bool value) {
     _readingStatsShowOverview = value;
-    await setBool(_keyReadingStatsShowOverview, value);
+    return setBool(_keyReadingStatsShowOverview, value);
   }
 
-  Future<void> setReadingStatsShowTags(bool value) async {
+  Future<void> setReadingStatsShowTags(bool value) {
     _readingStatsShowTags = value;
-    await setBool(_keyReadingStatsShowTags, value);
+    return setBool(_keyReadingStatsShowTags, value);
   }
 
-  Future<void> setReadingStatsShowActivityChart(bool value) async {
+  Future<void> setReadingStatsShowActivityChart(bool value) {
     _readingStatsShowActivityChart = value;
-    await setBool(_keyReadingStatsShowActivityChart, value);
+    return setBool(_keyReadingStatsShowActivityChart, value);
   }
 
-  Future<void> setReadingStatsSectionOrder(List<String> value) async {
+  Future<void> setReadingStatsSectionOrder(List<String> value) {
     final sanitized = _sanitizeReadingStatsSectionOrder(value);
-    if (_listEquals(_readingStatsSectionOrder, sanitized)) return;
+    if (listEquals(_readingStatsSectionOrder, sanitized)) {
+      return Future<void>.value();
+    }
     _readingStatsSectionOrder = sanitized;
-    await setStringList(_keyReadingStatsSectionOrder, sanitized);
+    return setStringList(_keyReadingStatsSectionOrder, sanitized);
   }
 
   /// 不允许关闭最后一类；拒绝时保持原值，由 UI 提示。
@@ -1140,8 +1065,7 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
     return _writeReadingStatsPreference(
       _keyNovelReadingStatsSectionOrder,
       sanitized,
-      shouldWrite: () =>
-          !_listEquals(_novelReadingStatsSectionOrder, sanitized),
+      shouldWrite: () => !listEquals(_novelReadingStatsSectionOrder, sanitized),
       onSaved: () => _novelReadingStatsSectionOrder = sanitized,
     );
   }
@@ -1200,28 +1124,8 @@ class ReaderSettings extends PrefsStore implements ReaderStatusPrefs {
 }
 
 /// 保留输入顺序、剔除未知 id、去重，并把缺失的段位按默认顺序补到末尾。
-List<String> _sanitizeStatusOverlayOrder(List<String> input) =>
-    sanitizeReaderStatusOrder(input, ReaderSettings.defaultStatusOverlayOrder);
-
-bool _listEquals(List<String> a, List<String> b) {
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) return false;
-  }
-  return true;
-}
-
-/// 保留输入顺序、剔除未知 id、去重，并把缺失的段位按默认顺序补到末尾。
-List<String> _sanitizeReadingStatsSectionOrder(List<String> input) {
-  final seen = <String>{};
-  final sanitized = [
-    for (final id in input)
-      if (ReaderSettings.defaultReadingStatsSectionOrder.contains(id) &&
-          seen.add(id))
-        id,
-    ...ReaderSettings.defaultReadingStatsSectionOrder.where(
-      (id) => !seen.contains(id),
-    ),
-  ];
-  return sanitized;
-}
+List<String> _sanitizeReadingStatsSectionOrder(List<String> input) =>
+    sanitizeReaderStatusOrder(
+      input,
+      ReaderSettings.defaultReadingStatsSectionOrder,
+    );

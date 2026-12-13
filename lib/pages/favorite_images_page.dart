@@ -19,6 +19,7 @@ import '../utils/screen_layout.dart';
 import '../utils/share_origin.dart';
 import '../utils/toast.dart';
 import '../utils/zh_search_normalizer.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_sheet.dart';
 import 'favorite_images/favorite_album_sheets.dart';
 import 'favorite_images/favorite_bookmark_import_sheet.dart';
@@ -66,6 +67,18 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
   final Set<String> _selectedIds = {};
   bool _batchWorking = false;
 
+  int _storeRevision = 0;
+  int _bookmarkRevision = 0;
+  Object? _filteredCacheKey;
+  List<FavoriteImage> _cachedFiltered = const [];
+  Object? _workGroupsCacheKey;
+  List<FavoriteWorkGroup> _cachedWorkGroups = const [];
+  int _cachedPendingBookmarkRevision = -1;
+  int _cachedPendingBookmarkStoreRevision = -1;
+  int _cachedPendingBookmarkCount = 0;
+  int _cachedBothKindsRevision = -1;
+  bool _cachedHasBothSourceKinds = false;
+
   @override
   void initState() {
     super.initState();
@@ -77,7 +90,13 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
 
   Future<void> _initLoad() async {
     await Future.wait([_store.ensureLoaded(), _bookmarks.ensureLoaded()]);
-    if (mounted && _loading) setState(() => _loading = false);
+    if (mounted && _loading) {
+      setState(() {
+        _storeRevision++;
+        _bookmarkRevision++;
+        _loading = false;
+      });
+    }
   }
 
   @override
@@ -91,20 +110,28 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
   }
 
   void _onBookmarksChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() => _bookmarkRevision++);
   }
 
   int get _pendingBookmarkCount {
+    if (_cachedPendingBookmarkRevision == _bookmarkRevision &&
+        _cachedPendingBookmarkStoreRevision == _storeRevision) {
+      return _cachedPendingBookmarkCount;
+    }
     var count = 0;
     for (final b in _bookmarks.bookmarks) {
       if (!_store.isComicPageCollected(b.chapterUuid, b.page)) count++;
     }
-    return count;
+    _cachedPendingBookmarkRevision = _bookmarkRevision;
+    _cachedPendingBookmarkStoreRevision = _storeRevision;
+    return _cachedPendingBookmarkCount = count;
   }
 
   void _onStoreChanged() {
     if (!mounted) return;
     setState(() {
+      _storeRevision++;
       if (_selectedAlbumId != null &&
           !_store.albums.any((a) => a.id == _selectedAlbumId)) {
         _selectedAlbumId = null;
@@ -121,6 +148,9 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
   }
 
   bool get _hasBothSourceKinds {
+    if (_cachedBothKindsRevision == _storeRevision) {
+      return _cachedHasBothSourceKinds;
+    }
     var hasComic = false;
     var hasNovel = false;
     for (final img in _store.images) {
@@ -129,12 +159,23 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
       } else {
         hasNovel = true;
       }
-      if (hasComic && hasNovel) return true;
+      if (hasComic && hasNovel) break;
     }
-    return false;
+    _cachedBothKindsRevision = _storeRevision;
+    return _cachedHasBothSourceKinds = hasComic && hasNovel;
   }
 
   List<FavoriteImage> _filteredImages() {
+    final key = (
+      _storeRevision,
+      _sourceFilter,
+      _filterMode,
+      _selectedAlbumId,
+      _selectedWorkGroupKey,
+      _sortOrder,
+      _query,
+    );
+    if (_filteredCacheKey == key) return _cachedFiltered;
     final normalizedQuery = ZhSearchNormalizer.normalize(_query);
     final result = <FavoriteImage>[];
     for (final img in _store.images) {
@@ -173,7 +214,15 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
           return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
         });
     }
-    return result;
+    _filteredCacheKey = key;
+    return _cachedFiltered = result;
+  }
+
+  List<FavoriteWorkGroup> _workGroupsFor(List<FavoriteImage> filtered) {
+    final key = (identityHashCode(filtered), filtered.length);
+    if (_workGroupsCacheKey == key) return _cachedWorkGroups;
+    _workGroupsCacheKey = key;
+    return _cachedWorkGroups = groupFavoriteImagesByWork(filtered);
   }
 
   void _enterSelection(FavoriteImage image) {
@@ -270,24 +319,13 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
       return;
     }
     if (action == 'delete') {
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(l10n.favoriteImagesDeleteAlbum),
-          content: Text(l10n.favoriteImagesDeleteAlbumConfirm(album.name)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(l10n.deleteButton),
-            ),
-          ],
-        ),
+      final ok = await showConfirmDialog(
+        context,
+        title: l10n.favoriteImagesDeleteAlbum,
+        content: l10n.favoriteImagesDeleteAlbumConfirm(album.name),
+        confirmLabel: l10n.deleteButton,
       );
-      if (ok == true && mounted) {
+      if (ok && mounted) {
         await _store.deleteAlbum(album.id);
         if (mounted) showToast(context, l10n.favoriteImagesAlbumDeleted);
       }
@@ -408,24 +446,13 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
     if (_batchWorking || _selectedIds.isEmpty) return;
     final l10n = AppLocalizations.of(context)!;
     final count = _selectedIds.length;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.favoriteImagesDeleteTitle),
-        content: Text(l10n.favoriteImagesDeleteBatchConfirm(count)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
+    final ok = await showConfirmDialog(
+      context,
+      title: l10n.favoriteImagesDeleteTitle,
+      content: l10n.favoriteImagesDeleteBatchConfirm(count),
+      confirmLabel: l10n.deleteButton,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     final removed = await _store.removeByIds(List<String>.of(_selectedIds));
     if (!mounted) return;
     _exitSelection();
@@ -440,7 +467,7 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
         _filterMode == _FavoriteFilterMode.byWork &&
         _selectedWorkGroupKey == null;
     final workGroups = showingWorkGroups
-        ? groupFavoriteImagesByWork(filtered)
+        ? _workGroupsFor(filtered)
         : const <FavoriteWorkGroup>[];
     final hasImages = _store.images.isNotEmpty;
     final hp = ScreenLayout.horizontalPadding(MediaQuery.sizeOf(context).width);
@@ -565,7 +592,7 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
           PopupMenuButton<_FavoriteSortOrder>(
             key: const ValueKey('favorite-images-sort-menu'),
             icon: const Icon(Icons.sort_rounded),
-            tooltip: l10n.favoriteImagesSortTooltip,
+            tooltip: l10n.sortMethod,
             initialValue: _sortOrder,
             onSelected: (value) => setState(() => _sortOrder = value),
             itemBuilder: (_) => [
@@ -641,9 +668,7 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
                   });
                 },
           child: Text(
-            allSelected
-                ? l10n.favoriteImagesDeselectAll
-                : l10n.favoriteImagesSelectAll,
+            allSelected ? l10n.downloadQueueDeselectAll : l10n.selectAll,
           ),
         ),
       ],
@@ -666,9 +691,7 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
             padding: const EdgeInsets.only(right: AppSpacing.xs + 2),
             child: ChoiceChip(
               key: const ValueKey('favorite-filter-all'),
-              label: Text(
-                '${l10n.favoriteImagesFilterAll} (${_store.imageCount})',
-              ),
+              label: Text('${l10n.searchFilterAll} (${_store.imageCount})'),
               selected: _filterMode == _FavoriteFilterMode.all,
               onSelected: (_) => setState(() {
                 _filterMode = _FavoriteFilterMode.all;
@@ -744,7 +767,7 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
             Padding(
               padding: const EdgeInsets.only(right: AppSpacing.xs + 2),
               child: FilterChip(
-                label: Text(l10n.favoriteImagesSourceComic),
+                label: Text(l10n.comicTabLabel),
                 selected: _sourceFilter == FavoriteImageSourceKind.comic,
                 onSelected: (v) => setState(
                   () =>
@@ -753,7 +776,7 @@ class _FavoriteImagesPageState extends State<FavoriteImagesPage> {
               ),
             ),
             FilterChip(
-              label: Text(l10n.favoriteImagesSourceNovel),
+              label: Text(l10n.novelTitle),
               selected: _sourceFilter == FavoriteImageSourceKind.novel,
               onSelected: (v) => setState(
                 () => _sourceFilter = v ? FavoriteImageSourceKind.novel : null,

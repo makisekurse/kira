@@ -170,8 +170,8 @@ class _WorkGroupCard extends StatelessWidget {
                       const SizedBox(width: AppSpacing.xs),
                       Text(
                         group.sourceKind == FavoriteImageSourceKind.novel
-                            ? l10n.favoriteImagesSourceNovel
-                            : l10n.favoriteImagesSourceComic,
+                            ? l10n.novelTitle
+                            : l10n.comicTabLabel,
                         style: AppTypography.meta(
                           tt,
                         )?.copyWith(color: cs.primary),

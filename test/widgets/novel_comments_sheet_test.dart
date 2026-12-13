@@ -1444,7 +1444,7 @@ void main() {
       findsOneWidget,
     );
     await tester.tap(find.text(l10n.chapterCommentsNoRemindAgain));
-    await tester.tap(find.text(l10n.chapterCommentsBlock));
+    await tester.tap(find.text(l10n.commentSettingsFilteringSection));
     await tester.pumpAndSettle();
     expect(find.text('评论正文'), findsNothing);
     expect(find.text('0/1|1'), findsOneWidget);

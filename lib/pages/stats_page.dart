@@ -9,6 +9,7 @@ import '../utils/app_logger.dart';
 import '../utils/reading_stats.dart';
 import '../utils/screen_layout.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/bar_chart_grid.dart';
 import '../widgets/error_retry_view.dart';
@@ -91,24 +92,14 @@ class _StatsPageState extends State<StatsPage> {
   Future<void> _clearData({required bool isNovel}) async {
     final l10n = AppLocalizations.of(context)!;
     final type = isNovel ? l10n.novelTitle : l10n.comicTabLabel;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.statsClearTypeConfirmTitle(type)),
-        content: Text(l10n.statsClearTypeConfirmContent(type)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton.tonal(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.statsClearButton),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: l10n.statsClearTypeConfirmTitle(type),
+      content: l10n.statsClearTypeConfirmContent(type),
+      confirmLabel: l10n.statsClearButton,
+      tonal: true,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     try {
       await ReadingStats.clear(novel: isNovel);
       if (!mounted) return;
@@ -484,7 +475,7 @@ class _StatsPageState extends State<StatsPage> {
               color: cs.primary.withValues(alpha: 0.6),
             ),
             const SizedBox(height: AppSpacing.lg),
-            Text(l10n.statsEnableTitle, style: tt.titleLarge),
+            Text(l10n.statsTitle, style: tt.titleLarge),
             const SizedBox(height: AppSpacing.xl),
             // 记录内容说明卡
             Card(
@@ -516,7 +507,7 @@ class _StatsPageState extends State<StatsPage> {
                     const SizedBox(height: AppSpacing.sm),
                     _InfoRow(
                       icon: Icons.style_outlined,
-                      text: l10n.statsRecordTags,
+                      text: l10n.statsTopTags,
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     _InfoRow(
@@ -786,7 +777,7 @@ class _OverviewCard extends StatelessWidget {
       _StatCell(
         icon: Icons.book_outlined,
         value: _format(books),
-        label: isNovel ? l10n.statsNovelsRead : l10n.statsComicsRead,
+        label: isNovel ? l10n.statsNovelsRead : l10n.comicTabLabel,
       ),
       _StatCell(
         icon: isNovel ? Icons.library_books_outlined : Icons.list_alt_rounded,
@@ -1149,12 +1140,12 @@ class _SectionReorderList extends StatelessWidget {
       ),
       'tags': (
         icon: Icons.style_outlined,
-        label: l10n.statsSectionTags,
+        label: l10n.statsTopTags,
         value: visibility['tags']!,
       ),
       'activity': (
         icon: Icons.calendar_month_outlined,
-        label: l10n.statsSectionActivity,
+        label: l10n.statsActivityHeatmap,
         value: visibility['activity']!,
       ),
     };

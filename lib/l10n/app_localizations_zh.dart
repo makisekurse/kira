@@ -89,9 +89,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchEmptyResults => '没有找到相关漫画，试试其他关键词';
 
   @override
-  String get searchRequestFailed => '搜索失败，请重试';
-
-  @override
   String get discoverEmptyResults => '暂无符合条件的漫画，试试其他筛选条件';
 
   @override
@@ -294,13 +291,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get batchManage => '批量管理';
 
   @override
-  String get comicLabel => '漫画';
-
-  @override
   String get hasUpdate => '有更新';
-
-  @override
-  String get updateBadge => '更新';
 
   @override
   String refreshedAt(String time) {
@@ -315,9 +306,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sortByRead => '按阅读';
-
-  @override
-  String get sortLabel => '排序';
 
   @override
   String get sortMethod => '排序方式';
@@ -580,11 +568,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get userInfoRefreshFailedToast => '刷新失败，请重试';
 
   @override
-  String userInfoRefreshFailedDetail(String detail) {
-    return '刷新失败：$detail';
-  }
-
-  @override
   String get tokenUnavailableToast => '暂无可复制的令牌';
 
   @override
@@ -638,9 +621,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appearanceThemeMode => '主题模式';
 
   @override
-  String get appearanceSystemMode => '系统';
-
-  @override
   String get appearanceLightMode => '浅色';
 
   @override
@@ -657,9 +637,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appearanceThemeStyle => '主题风格';
-
-  @override
-  String get appearanceThemeColor => '主题配色';
 
   @override
   String get appearanceDynamicColor => '动态颜色';
@@ -680,9 +657,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appearanceAutoSystem => '自动（跟随系统）';
-
-  @override
-  String get appearanceAutoShort => '自动';
 
   @override
   String appearanceAutoRefreshRate(int rate) {
@@ -743,9 +717,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appearanceFontNotDownloaded => '未下载';
 
   @override
-  String get appearanceFontDownloadTitle => '下载字体';
-
-  @override
   String appearanceFontDownloadPrompt(String fontName) {
     return '字体 $fontName 尚未下载，是否现在下载并应用？';
   }
@@ -774,9 +745,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get appearanceCustomFontBadge => '自定义';
-
-  @override
   String get appearanceImportLocalFont => '从本地导入字体';
 
   @override
@@ -797,9 +765,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cacheFontSection => '字体缓存';
-
-  @override
-  String get cacheFontLabel => '下载字体';
 
   @override
   String get cacheFontDesc => '已下载的字体文件，删除后将恢复为系统默认字体。';
@@ -913,9 +878,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get networkCopyLoginDomainHint => '拷贝账号登录接口使用的域名，登录失败时可切换重试';
-
-  @override
-  String get networkCopyLoginDomainDefault => '默认';
 
   @override
   String get networkCopyLoginDomainCustom => '自定义';
@@ -1047,164 +1009,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkNodesSectionTitle => '线路与节点';
 
   @override
-  String get aiConfigTitle => 'AI配置';
-
-  @override
-  String get aiConfigNewChat => '新对话';
-
-  @override
-  String get aiConfigProvidersTitle => 'AI 供应商';
-
-  @override
-  String get aiConfigAdd => '新增';
-
-  @override
-  String aiConfigProviderSummary(int count, String format, String baseUrl) {
-    return '$count 个模型 · $format\n$baseUrl';
-  }
-
-  @override
   String get aiConfigEdit => '编辑';
-
-  @override
-  String get aiConfigCustomProvider => '自定义供应商';
-
-  @override
-  String get aiConfigZhipuName => '智谱清言';
-
-  @override
-  String get aiConfigAddModel => '添加模型';
-
-  @override
-  String get aiConfigModelIdLabel => '模型 ID';
-
-  @override
-  String get aiConfigFillBaseUrlAndApiKey => '请先填写 Base URL 和 API Key';
-
-  @override
-  String aiConfigFetchModelsFailed(String error) {
-    return '获取模型失败：$error';
-  }
-
-  @override
-  String get aiConfigNoAvailableModels => '未获取到可用模型';
-
-  @override
-  String get aiConfigSearchModel => '搜索模型';
-
-  @override
-  String get aiConfigAddSelected => '添加所选';
-
-  @override
-  String get aiConfigAddProvider => '新增供应商';
-
-  @override
-  String get aiConfigEditProvider => '编辑供应商';
-
-  @override
-  String get aiConfigProviderNameLabel => '供应商名称';
-
-  @override
-  String get aiConfigCustomNameLabel => '自定义名称';
-
-  @override
-  String get aiConfigCustomNameHint => 'OpenAI / One API / 自定义';
-
-  @override
-  String get aiConfigApiFormatLabel => '接口格式';
-
-  @override
-  String get aiConfigDefaultModelLabel => '默认模型';
-
-  @override
-  String get aiConfigNoSelection => '未选择';
-
-  @override
-  String get aiConfigFetch => '获取模型';
-
-  @override
-  String get aiConfigClear => '清空';
-
-  @override
-  String get aiConfigGetZhipuApiKey => '获取智谱 API 密钥';
-
-  @override
-  String get aiConfigAgnesName => 'Agnes';
-
-  @override
-  String get aiConfigGetAgnesApiKey => '获取 Agnes API 密钥';
-
-  @override
-  String get aiConfigProviderSaved => '供应商已保存';
-
-  @override
-  String get aiConfigConfigureBaseUrlAndApiKey => '请先配置 Base URL 和 API 密钥';
-
-  @override
-  String get aiConfigModelReturnedEmpty => '(模型未返回内容)';
-
-  @override
-  String aiConfigRequestFailed(String error) {
-    return '请求失败：$error';
-  }
-
-  @override
-  String aiConfigPartialResponseError(String content, String error) {
-    return '$content\n\n[出错：$error]';
-  }
-
-  @override
-  String get aiConfigSessionHistory => '会话历史';
-
-  @override
-  String get aiConfigNewSession => '新会话';
-
-  @override
-  String get aiConfigNoSessionHistory => '暂无历史会话';
-
-  @override
-  String aiConfigMessageCount(int count) {
-    return '$count 条消息';
-  }
-
-  @override
-  String get aiConfigDeleteSession => '删除会话';
-
-  @override
-  String get aiConfigClearSessions => '清空会话';
-
-  @override
-  String get aiConfigProviderConfig => '接口配置';
-
-  @override
-  String get aiConfigClearChat => '清空对话';
-
-  @override
-  String get aiConfigInputHint => '说点什么…';
-
-  @override
-  String get aiConfigSend => '发送';
-
-  @override
-  String get aiConfigReadyEmptyHint => '配置AI后可以在章节评论中用于总结评论和屏蔽剧透';
-
-  @override
-  String get aiConfigSetupEmptyHint => '先在右上角配置接口';
-
-  @override
-  String get aiLegacyDefaultPromptBasic =>
-      '先梳理评论区的主流声音、分歧点、大家吐槽/夸赞的核心内容；之后直抒胸臆，大胆表达你的立场，好坏直接点明，不中和、不打太极；绝对不要虚构漫画剧情，所有内容都基于现有评论；语言干练接地气，用 Markdown 输出一份犀利总结，类似下面的格式：\n### 大家在聊什么 （不超过7项，取多数人讨论的，每一项字数保持在25字以内）\n- 很多人都表示...\n- 有些人觉得...\n- 个别人认为...\n### 我的评论\n（发表你的评论，简短10-20字左右，不要附和他人观点，不是对其他人的看法，而是直接说你自己的看法或吐槽，表现得自然一点）';
-
-  @override
-  String get aiDefaultPromptBasic =>
-      '先梳理评论区的主流声音、分歧点、大家吐槽/夸赞的核心内容；之后直抒胸臆，大胆表达你的立场，好坏直接点明，不中和、不打太极；绝对不要虚构漫画剧情，所有内容都基于现有评论；语言干练接地气，用 Markdown 输出一份犀利总结，类似下面的格式：\n### 大家在聊什么 （不超过7项，取多数人讨论的，每一项字数保持在25字以内）\n- 角色A做了什么...\n- 很多人吐槽...\n- xxxx...\n### 我的评论\n（发表你的评论，简短10-20字左右，不要附和他人观点，不是对其他人的看法，而是直接说你自己的看法或吐槽，表现得自然一点）';
-
-  @override
-  String get aiSpoilerAnalysisPromptAppendix =>
-      '【剧透分析附加要求】\n用户已开启剧透分析。请在遵循上方提示词的基础上，额外满足以下要求：\n- 正文总结中不要复述、描述、暗示或概括任何剧透内容；\n- 可以输出 **剧透警告**，但仅当存在剧透评论时才输出此段，且只能写\"本章评论中有 N（这个N是剧透的数量） 处涉及剧透，已遮罩\"这一句，绝对不要描述、暗示或概括任何剧情/转折/结局；如果没有任何剧透评论则整段省略。\n\n【剧透的判定标准 · 非常重要】\n只有同时满足以下全部条件的评论才应标记为剧透：\n- 明确透露（包含猜测，有些用户会通过猜测进行剧透）了尚未在当前章节及之前出场过的剧情走向、角色命运（死亡、复活、背叛等）或结局结果；\n- 普通的感想（如\"太好看了\"\"画风不错\"）、角色喜爱（如\"XX好帅\"）、对已发生情节的正常讨论、对后续的模糊期待（如\"期待下一话\"）【不算】剧透；\n【机读输出】用户消息中每条评论开头都是它的数字 id（形如 \"81216. xxx: ...\"）。在整篇输出的最末尾追加一个 fenced code block（用三个反引号包裹），里面只放一个 JSON 数字数组，列出【高度剧透嫌疑】的评论 id：\n```\n[81216, 81230]\n```\n如果没有任何高度剧透的评论，依然必须输出该代码块，数组为空：\n```\n[]\n```\n硬性要求：\n1) 必须是整篇输出的最后一段，下面不要再写任何字；\n2) 必须用三个反引号包裹（语言标识写不写都行）；\n3) 中括号里只能有数字和英文逗号，不要写解释、不要带 id= 前缀；\n4) 哪怕没有剧透也要写空数组 []，不能省略整个代码块；\n';
-
-  @override
-  String get aiPromptBasicName => '基础提示词';
 
   @override
   String get noticeCenterTitle => '通知中心';
@@ -1244,15 +1049,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statsTitle => '阅读统计';
 
   @override
-  String continueReadingPageLabel(int page) {
-    return '第 $page 页';
-  }
-
-  @override
   String get continueReadingChapterFallback => '未知章节';
-
-  @override
-  String get statsEnableTitle => '阅读统计';
 
   @override
   String get statsEnableButton => '开启';
@@ -1270,16 +1067,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statsRecordPages => '漫画阅读页数与小说阅读字数';
 
   @override
-  String get statsRecordTags => '常看类型';
-
-  @override
   String get statsRecordHeatmap => '每日阅读活跃度热力图';
 
   @override
   String get statsPrivacyNote => '数据仅保存在本地，不上传服务器，可随时关闭或清除。';
-
-  @override
-  String get statsComicsRead => '漫画';
 
   @override
   String get statsNovelsRead => '小说';
@@ -1387,19 +1178,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get statsBarChartWeekdayMon => '一';
-
-  @override
   String get statsBarChartWeekdayTue => '二';
 
   @override
-  String get statsBarChartWeekdayWed => '三';
-
-  @override
   String get statsBarChartWeekdayThu => '四';
-
-  @override
-  String get statsBarChartWeekdayFri => '五';
 
   @override
   String get statsBarChartWeekdaySat => '六';
@@ -1432,22 +1214,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statsSectionOverview => '概览';
 
   @override
-  String get statsSectionTags => '常看类型';
-
-  @override
-  String get statsSectionActivity => '阅读活跃度';
-
-  @override
   String get statsKeepAtLeastOne => '至少保留一个组件';
 
   @override
   String get statsClearButton => '清除';
-
-  @override
-  String get statsClearConfirmTitle => '清除阅读统计？';
-
-  @override
-  String get statsClearConfirmContent => '将删除全部阅读统计数据，此操作不可恢复。';
 
   @override
   String get statsSettings => '阅读统计设置';
@@ -1467,11 +1237,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String bookmarkRemoveGroupContent(int count) {
     return '该作品有 $count 条书签，取消书签会一并删除。';
-  }
-
-  @override
-  String bookmarkPage(int page) {
-    return '第 $page 页';
   }
 
   @override
@@ -1507,9 +1272,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutBrandTagline => '一个开源免费的漫画阅读软件';
-
-  @override
-  String get notLoggedInTitle => '未登录';
 
   @override
   String get refreshUserButton => '刷新用户';
@@ -1565,9 +1327,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get profileTokenRequired => '请输入令牌';
 
   @override
-  String get profileLoginTitle => '登录';
-
-  @override
   String get profileTokenLoginEntry => '令牌登录';
 
   @override
@@ -1578,11 +1337,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get copyAccountChannelApp => 'App接口';
-
-  @override
-  String copyAccountInterfaceLoginFailed(String detail) {
-    return '登录失败：$detail';
-  }
 
   @override
   String get profileWebLoginPageTitle => '官网登录';
@@ -1600,12 +1354,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String profileCopyAutoLoginRejected(String detail) {
     return '登录被拒绝：$detail';
   }
-
-  @override
-  String get profileUsernameLabel => '用户名';
-
-  @override
-  String get profilePasswordLabel => '密码';
 
   @override
   String get profileTokenLabel => '令牌 (Token)';
@@ -1636,12 +1384,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutInvalidMirrorPrefix => '请输入有效的 http(s) 地址';
-
-  @override
-  String get aboutRestoreDefaultButton => '重置';
-
-  @override
-  String get aboutSaveButton => '保存';
 
   @override
   String get aboutMirrorPrefixSavedToast => '镜像源已保存';
@@ -1806,21 +1548,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cacheDefaultImageDesc => '封面、头像等 CachedNetworkImage 默认使用的图片缓存。';
 
   @override
-  String get commentSettingsEditBuiltInPromptTitle => '编辑内置提示词';
-
-  @override
-  String get commentSettingsEditPromptTitle => '编辑提示词';
-
-  @override
-  String get commentSettingsAddPromptTitle => '添加提示词';
-
-  @override
-  String get commentSettingsNameLabel => '名称';
-
-  @override
-  String get commentSettingsPromptLabel => '提示词';
-
-  @override
   String get commentSettingsResetButton => '重置';
 
   @override
@@ -1831,9 +1558,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get commentSettingsTitle => '评论区设置';
-
-  @override
-  String get commentSettingsLayoutSection => '布局';
 
   @override
   String get commentSettingsCompactLayout => '紧凑布局';
@@ -1874,42 +1598,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commentSettingsFontSizeTitle => '评论内容字体大小';
 
   @override
-  String get chapterCommentsNoSummaryComments => '当前没有可总结的评论';
-
-  @override
-  String get chapterCommentsEnableAiSummaryFirst => '请先在评论区设置中启用 AI 总结';
-
-  @override
-  String chapterCommentsPromptComicLine(String comicName) {
-    return '漫画：$comicName\n';
-  }
-
-  @override
-  String chapterCommentsPromptUser(
-    String comicLine,
-    String chapterName,
-    int count,
-    String snippets,
-  ) {
-    return '$comicLine章节：$chapterName\n共 $count 条不同评论（相同内容已合并）。每条行首数字为该评论的 id：\n\n$snippets';
-  }
-
-  @override
-  String chapterCommentsMergedSnippet(int id, int count, String text) {
-    return '$id. [$count人] $text\n';
-  }
-
-  @override
-  String chapterCommentsSingleSnippet(int id, String userName, String text) {
-    return '$id. $userName: $text\n';
-  }
-
-  @override
-  String chapterCommentsSnippetsTruncated(int count) {
-    return '…（已截断，共 $count 条不同评论）';
-  }
-
-  @override
   String get chapterCommentsDioException => 'Dio 异常';
 
   @override
@@ -1923,9 +1611,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chapterCommentsPosted => '评论已发布';
-
-  @override
-  String get chapterCommentsPostTitle => '发表评论';
 
   @override
   String get chapterCommentsPostHint => '吐槽一下';
@@ -1971,9 +1656,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chapterCommentsNoRemindAgain => '不再提醒';
 
   @override
-  String get chapterCommentsBlock => '屏蔽';
-
-  @override
   String get chapterCommentsPlusOneLengthInvalid => '评论字数需在 3-200 之间，无法 +1';
 
   @override
@@ -1984,12 +1666,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chapterCommentsTitle => '章节评论';
-
-  @override
-  String get chapterCommentsAiSummaryTooltip => 'AI 总结评论';
-
-  @override
-  String get chapterCommentsRegenerateAiSummaryTooltip => '重新生成 AI 总结';
 
   @override
   String chapterCommentsTotalCount(int count) {
@@ -2011,64 +1687,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chapterCommentsNext => '下一话';
 
   @override
-  String get chapterCommentsLoadFailed => '评论加载失败';
-
-  @override
   String get chapterCommentsEmptyTitle => '还没有评论';
 
   @override
   String get chapterCommentsEmptySubtitle => '这个章节暂时没人发言';
 
   @override
-  String get chapterCommentsSwitchModel => '切换模型';
-
-  @override
-  String get chapterCommentsCannotSwitchModelGenerating => '生成中无法切换模型';
-
-  @override
-  String chapterCommentsModelSummary(String model) {
-    return '$model 总结';
-  }
-
-  @override
-  String chapterCommentsActiveModel(String provider, String model) {
-    return '当前模型：$provider / $model';
-  }
-
-  @override
-  String get chapterCommentsReasoning => '思考过程';
-
-  @override
-  String get chapterCommentsGenerating => '正在生成中…';
-
-  @override
   String get chapterCommentsCollapse => '收起';
-
-  @override
-  String get chapterCommentsExpand => '展开';
-
-  @override
-  String chapterCommentsSummaryFailed(String error) {
-    return '生成失败：$error';
-  }
-
-  @override
-  String get chapterCommentsStop => '停止';
-
-  @override
-  String get chapterCommentsRegenerate => '重新生成';
-
-  @override
-  String get chapterCommentsClearSummary => '清除总结';
 
   @override
   String get comicCommentTitle => '漫画评论';
 
   @override
   String get comicCommentSettingsTooltip => '评论设置';
-
-  @override
-  String get comicCommentLoadFailed => '评论加载失败';
 
   @override
   String get comicCommentEmptySubtitle => '这部漫画暂时没人发言';
@@ -2118,9 +1749,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get comicCommentReplyPosted => '回复已发布';
-
-  @override
-  String get comicCommentReplyButton => '回复';
 
   @override
   String get comicCommentExpandFullText => '展开全文';
@@ -2182,9 +1810,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerAutoResumeDelay => '恢复延迟';
 
   @override
-  String get readerPageSection => '翻页';
-
-  @override
   String get readerVolumeKeyPageTurn => '音量键翻页';
 
   @override
@@ -2207,9 +1832,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerStatusTime => '时间';
-
-  @override
-  String get readerStatusNetwork => '网络';
 
   @override
   String get readerStatusBattery => '电量';
@@ -2260,9 +1882,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerStatusOverlayFollowTheme => '跟随阅读主题';
 
   @override
-  String get readerStatusOverlayDefaultColor => '默认';
-
-  @override
   String get readerStatusOverlayColorPicker => '选择颜色';
 
   @override
@@ -2284,9 +1903,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerRetryCount => '重试次数';
-
-  @override
-  String get offButton => '关闭';
 
   @override
   String readerTimes(int count) {
@@ -2527,9 +2143,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appLogDisabledTitle => '日志记录已关闭';
 
   @override
-  String get appLogCopied => '日志已复制';
-
-  @override
   String appLogCopyFailed(String error) {
     return '复制失败：$error';
   }
@@ -2542,14 +2155,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appLogCleared => '错误日志已清空';
-
-  @override
-  String appLogClearFailed(String error) {
-    return '清空失败：$error';
-  }
-
-  @override
-  String get settingsTooltip => '设置';
 
   @override
   String get appLogSettingsTitle => '日志设置';
@@ -2585,9 +2190,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appLogClearLogsTooltip => '清空日志';
-
-  @override
-  String get appLogAllLevels => '全部';
 
   @override
   String get appLogCopyThisLogTooltip => '复制此日志';
@@ -2824,22 +2426,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get downloadQueueDeleteSelectedConfirm => '所选下载任务及已保存的相关文件都会被删除。';
 
   @override
-  String get downloadQueueSelect => '多选';
-
-  @override
-  String get downloadQueueSelectAll => '全选';
-
-  @override
   String get downloadQueueDeselectAll => '取消全选';
-
-  @override
-  String get downloadQueueFilterAll => '全部';
-
-  @override
-  String get downloadQueueFilterDownloading => '下载中';
-
-  @override
-  String get downloadQueueFilterPaused => '已暂停';
 
   @override
   String get downloadQueueDeleteSelected => '删除所选';
@@ -2879,59 +2466,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String downloadBatchRequeued(int count) {
     return '已重新加入下载队列 $count 章';
   }
-
-  @override
-  String get commentSettingsEnableAiSummary => '启用 AI 总结';
-
-  @override
-  String get commentSettingsAiSummaryEnabledDesc => '评论顶部显示 AI 总结按钮';
-
-  @override
-  String get commentSettingsAiSummaryDisabled => '未启用';
-
-  @override
-  String get commentSettingsConfigureAiFirst => '请先在「我的 → AI配置」中配置 API 密钥';
-
-  @override
-  String get commentSettingsCollapseAiComment => '折叠 AI 评论';
-
-  @override
-  String get commentSettingsCollapseAiCommentDesc => '开启后 AI 评论默认折叠，生成中也保持折叠';
-
-  @override
-  String get commentSettingsAutoAiSummary => '自动 AI 总结';
-
-  @override
-  String commentSettingsAutoAiSummaryDesc(int count) {
-    return '评论数 ≥ $count 条时自动生成';
-  }
-
-  @override
-  String get commentSettingsMinCommentCount => '最少已加载评论数';
-
-  @override
-  String get commentSettingsTriggerTiming => '调用时机';
-
-  @override
-  String get commentSettingsTimingOnOpen => '打开评论区时';
-
-  @override
-  String get commentSettingsTimingAfterPreload => '预加载完成后';
-
-  @override
-  String get commentSettingsPreloadRequiredForTiming => '选择“预加载完成后”需要先开启预加载评论。';
-
-  @override
-  String get commentSettingsSpoilerAnalysis => '剧透分析';
-
-  @override
-  String get commentSettingsSpoilerAnalysisDesc => '开启后会在当前提示词后自动追加剧透分析要求';
-
-  @override
-  String get commentSettingsSpoilerWarn => '打开剧透评论弹出提醒';
-
-  @override
-  String get commentSettingsPromptPresets => '提示词预设';
 
   @override
   String get commentSettingsBlacklistSection => '黑名单';
@@ -2976,11 +2510,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerLocalChapterNoRefresh => '本地章节无需刷新';
-
-  @override
-  String readerAutoSummaryFailed(String error) {
-    return '后台自动总结失败：$error';
-  }
 
   @override
   String readerChainChapterFailedDetail(String detail) {
@@ -3140,12 +2669,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get updateCardFailed => '检查更新失败，点击重试';
 
   @override
-  String get updateCardRetry => '重试';
-
-  @override
-  String get updateButtonUpdate => '更新';
-
-  @override
   String get updateManualDownload => '手动下载';
 
   @override
@@ -3161,15 +2684,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get femaleAudience => '女生';
 
   @override
-  String get noticeRefreshFailed => '刷新通知失败，请稍后重试';
-
-  @override
   String noticeRefreshFailedDetail(String detail) {
     return '刷新通知失败：$detail';
   }
-
-  @override
-  String get noticeReadFailed => '读取通知失败';
 
   @override
   String noticeReadFailedDetail(String detail) {
@@ -3237,21 +2754,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerRotateRightShort => '向右';
 
   @override
-  String get spoilerWarningTitle => '剧透警告';
-
-  @override
-  String get spoilerWarningContent => '真的要打开吗？前方是地狱啊！';
-
-  @override
-  String get openButton => '打开';
-
-  @override
-  String get spoilerSuspectedComment => '这是一条高度剧透嫌疑的评论';
-
-  @override
-  String get spoilerTapToView => '含剧透，点击查看';
-
-  @override
   String get alreadyCollectedLabel => '已收藏';
 
   @override
@@ -3302,16 +2804,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupCategoryHistory => '阅读历史';
 
   @override
-  String get backupCategoryStatistics => '阅读统计';
-
-  @override
-  String get backupCategoryBookmarks => '书签';
-
-  @override
   String get backupCategoryAccount => '账号信息';
-
-  @override
-  String get backupCategoryAiConnection => 'AI 配置';
 
   @override
   String get backupEncryption => '备份文件加密';
@@ -3484,9 +2977,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupWebDavPasswordRequired => '请填写密码';
 
   @override
-  String get backupSaveConfiguration => '保存';
-
-  @override
   String get backupWebDavNotConfigured => '未设置服务器';
 
   @override
@@ -3609,9 +3099,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupRecoveryTitle => '恢复本机数据';
 
   @override
-  String get backupOperationFailed => '操作失败，请检查文件权限和可用空间后重试。';
-
-  @override
   String backupOperationFailedDetail(String detail) {
     return '操作失败：$detail';
   }
@@ -3677,12 +3164,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get continueReadingNovel => '继续阅读轻小说';
 
   @override
-  String get historyTabComic => '漫画';
-
-  @override
-  String get historyTabNovel => '轻小说';
-
-  @override
   String get novelHistory => '阅读记录';
 
   @override
@@ -3698,12 +3179,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelStartReading => '开始阅读';
 
   @override
-  String get novelAllThemes => '全部';
-
-  @override
-  String get novelThemes => '题材';
-
-  @override
   String get novelEmptyBooks => '暂无书籍，试试其他题材';
 
   @override
@@ -3714,9 +3189,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get novelThemesFailed => '题材加载失败';
-
-  @override
-  String get novelVolumes => '分卷目录';
 
   @override
   String get novelNoVolumes => '暂无可阅读的分卷';
@@ -3773,9 +3245,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get novelUncollect => '取消收藏';
-
-  @override
-  String get novelCollectFailed => '收藏操作失败，请重试';
 
   @override
   String novelCollectFailedDetail(String detail) {
@@ -3841,21 +3310,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelReplyTitle => '评论回复';
 
   @override
-  String get novelCommentCollapseReplies => '收起回复';
-
-  @override
   String novelCommentExpandReplies(Object count) {
     return '展开 $count 条回复';
   }
-
-  @override
-  String get novelCommentReplyLoadFailed => '回复加载失败';
-
-  @override
-  String get novelCommentRetryLoadMoreReplies => '重试加载更多回复';
-
-  @override
-  String get novelCommentEmptyReplies => '暂无可显示的回复';
 
   @override
   String novelCommentLoadMoreReplies(Object loaded, Object total) {
@@ -3876,9 +3333,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelSerializing => '连载中';
 
   @override
-  String get novelCompleted => '已完结';
-
-  @override
   String get novelReaderTitle => '轻小说阅读器';
 
   @override
@@ -3888,19 +3342,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get novelReaderShowToolbar => '展开工具栏';
 
   @override
-  String get novelReaderContents => '目录';
-
-  @override
   String get novelReaderCatalog => '总目录';
 
   @override
   String get novelReaderVolume => '卷册';
-
-  @override
-  String get novelReaderBookmark => '书签';
-
-  @override
-  String get novelReaderVolumesRetry => '卷册加载失败，重试';
 
   @override
   String novelReaderVolumesRetryDetail(String detail) {
@@ -3912,9 +3357,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get novelReaderNext => '下一卷';
-
-  @override
-  String get novelReaderSettings => '阅读设置';
 
   @override
   String get novelReaderRealisticPageTurn => '仿真翻页';
@@ -4100,9 +3542,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get copyAccountLoginTitle => '登录拷贝账号';
-
-  @override
   String get copyAccountIndependentHint => '仅用于拷贝轻小说。登录、切换或退出此账号都不会改变当前主账号。';
 
   @override
@@ -4149,19 +3588,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accountViewTitle => '查看账号';
 
   @override
-  String get accountViewUsernameLabel => '用户名';
-
-  @override
-  String get accountViewPasswordLabel => '密码';
-
-  @override
   String get accountViewPasswordUnavailable => '未保存密码（该账号未勾选「记住账号」或使用令牌登录）';
-
-  @override
-  String get accountViewTokenLabel => '令牌 (Token)';
-
-  @override
-  String get accountViewCopiedToast => '已复制';
 
   @override
   String get readerPageLayout => '页面布局';
@@ -4225,9 +3652,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerQualityLiveAdjustHint => '点击进入实时放大预览与调节';
 
   @override
-  String get readerQualityBack => '返回';
-
-  @override
   String get readerQualityCompareBefore => '查看原图';
 
   @override
@@ -4235,9 +3659,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerQualityComparingOriginal => '当前显示原图（对比模式）';
-
-  @override
-  String get readerRestoreTitle => '画质修复（Anime4K）';
 
   @override
   String get readerRestoreModeOff => '关';
@@ -4259,14 +3680,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerRestoreStatusProcessing => '修复中，先显示原图';
-
-  @override
-  String get readerRestoreStatusReadyCached => '已修复 · 使用缓存';
-
-  @override
-  String readerRestoreStatusReadyTimed(int ms) {
-    return '已修复 · $ms ms';
-  }
 
   @override
   String get readerRestoreStatusTooLarge => '图片分辨率超出处理上限，显示原图';
@@ -4327,9 +3740,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerAiSrTitle => 'AI 精修 2×（ncnn）';
 
   @override
-  String get readerAiSrSubtitle => '按需下载轻量超分模型，显著提升低清扫图与线条细节';
-
-  @override
   String get readerAiSrManageModels => '模型管理';
 
   @override
@@ -4345,16 +3755,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerAiSrStatusProcessing => 'AI 精修处理中…';
 
   @override
-  String readerAiSrStatusReadyCached(String backend) {
-    return 'AI 精修 · 使用缓存（$backend）';
-  }
-
-  @override
-  String readerAiSrStatusReadyTimed(int ms, String backend) {
-    return 'AI 精修完成 · $ms ms（$backend）';
-  }
-
-  @override
   String get readerAiSrStatusUnavailable => '当前设备不支持 AI 精修，显示原图';
 
   @override
@@ -4362,9 +3762,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerOfflineEnhanceTitle => '离线快速增强（Vulkan）';
-
-  @override
-  String get readerOfflineScaleOff => '关闭';
 
   @override
   String get readerOfflineScale1x => '1× 修复';
@@ -4410,24 +3807,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerSrModelsSheetDesc => '按需下载并校验 SHA-256，自动遵循更新镜像源设置';
 
   @override
-  String get readerSrModelDownload => '下载';
-
-  @override
-  String readerSrModelDownloading(int percent) {
-    return '下载中 $percent%';
-  }
-
-  @override
-  String get readerSrModelCancel => '取消';
-
-  @override
   String get readerSrModelUse => '启用';
 
   @override
   String get readerSrModelInUse => '已启用';
-
-  @override
-  String get readerSrModelDelete => '删除';
 
   @override
   String readerSrModelDeleteConfirm(String name) {
@@ -4464,9 +3847,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get readerViewerOriginalBadge => '原图';
-
-  @override
   String get readerViewerEnhancedBadge => '增强';
 
   @override
@@ -4498,9 +3878,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cacheSrModelClearedToast => '已删除全部 AI 超分模型';
 
   @override
-  String get readerSettingsPageTitle => '阅读设置';
-
-  @override
   String get readerSettingsComicTab => '漫画阅读';
 
   @override
@@ -4523,9 +3900,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cacheOfflineDownloadsLabel => '离线下载（只读）';
 
   @override
-  String get cacheOfflineDownloadsDesc => '离线保存的漫画与轻小说不会被缓存清理触碰，如需管理请前往下载中心';
-
-  @override
   String get cacheOpenDownloadCenter => '前往下载中心';
 
   @override
@@ -4536,11 +3910,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cacheSafeCleanConfirmTitle => '清理安全可再生缓存';
-
-  @override
-  String cacheSafeCleanConfirmContent(String size) {
-    return '将清理图片缓存、轻小说正文缓存、持久化超分缓存与临时/诊断文件（共 $size）。不会触碰偏好设置、账号凭据、阅读历史、书签、字体/AI 模型与离线下载。';
-  }
 
   @override
   String cacheSafeCleanDoneToast(String size) {
@@ -4555,9 +3924,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cacheSrDiskLimitLabel => '缓存容量上限';
-
-  @override
-  String get cacheSrDiskLimitUnlimited => '不限';
 
   @override
   String get cacheSrDiskEmpty => '暂无持久化超分缓存';
@@ -4582,9 +3948,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cacheUpdateApkLabel => '更新安装包临时文件';
-
-  @override
-  String get cacheViewDetails => '展开明细';
 
   @override
   String get cacheKvSearchHint => '搜索键名或值…';
@@ -4641,9 +4004,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerInlineCommentsTitle => '本章评论';
 
   @override
-  String get readerInlineCommentsContinueNext => '继续翻页进入下一话';
-
-  @override
   String get readerInlineCommentsScrollNext => '继续下滑进入下一话';
 
   @override
@@ -4661,18 +4021,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bookshelfSearchHint => '搜索书架（书名 / 作者 / 简繁）…';
 
   @override
-  String get bookshelfFilterAll => '全部';
-
-  @override
-  String get bookshelfFilterUnread => '未读';
-
-  @override
   String get bookshelfFilterDownloaded => '已下载';
-
-  @override
-  String bookshelfSyncingProgress(int loaded, int total) {
-    return '正在同步书架（$loaded/$total）';
-  }
 
   @override
   String bookshelfCheckingUpdatesProgress(int loaded, int total) {
@@ -4779,28 +4128,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get favoriteImagesSearchEmpty => '没有找到匹配的图片';
 
   @override
-  String get favoriteImagesFilterAll => '全部';
-
-  @override
   String get favoriteImagesFilterByWork => '按作品';
-
-  @override
-  String get favoriteImagesSourceAll => '全部来源';
-
-  @override
-  String get favoriteImagesSourceComic => '漫画';
-
-  @override
-  String get favoriteImagesSourceNovel => '轻小说';
 
   @override
   String get favoriteImagesViewMasonry => '切换为瀑布流';
 
   @override
   String get favoriteImagesViewGrid => '切换为网格';
-
-  @override
-  String get favoriteImagesSortTooltip => '排序方式';
 
   @override
   String get favoriteImagesSortNewest => '最新收藏优先';
@@ -4818,12 +4152,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String favoriteImagesSelectedCount(int count) {
     return '已选 $count 张';
   }
-
-  @override
-  String get favoriteImagesSelectAll => '全选';
-
-  @override
-  String get favoriteImagesDeselectAll => '取消全选';
 
   @override
   String get favoriteImagesNewAlbum => '新建画册';
@@ -4928,9 +4256,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get favoriteImagesInfoChapter => '章节 / 分卷';
 
   @override
-  String get favoriteImagesInfoPage => '页码';
-
-  @override
   String get favoriteImagesInfoResolution => '分辨率';
 
   @override
@@ -4940,18 +4265,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get favoriteImagesInfoQuality => '画质版本';
 
   @override
-  String get favoriteImagesInfoQualityOriginal => '原图';
-
-  @override
   String favoriteImagesInfoQualityEnhanced(String label) {
     return '超分高清（$label）';
   }
 
   @override
   String get favoriteImagesInfoQualityEnhancedPlain => '超分高清';
-
-  @override
-  String get favoriteImagesInfoSavedAt => '收藏时间';
 
   @override
   String get favoriteImagesInfoAlbums => '所属画册';
@@ -5047,12 +4366,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String readerFavoriteSpreadRightPage(int page) {
     return '仅收藏右页（第 $page 页）';
   }
-
-  @override
-  String get favoriteImagesSaveButton => '保存';
-
-  @override
-  String get favoriteImagesClearButton => '清空';
 
   @override
   String get favoriteImagesImportBookmarksTitle => '从漫画书签导入';
@@ -5164,9 +4477,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get comicFilterClearAll => '清空';
-
-  @override
   String get comicFilterClearConfirmTitle => '清空屏蔽规则';
 
   @override
@@ -5203,9 +4513,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get comicFilterKeywordInputHint => '输入关键词（如 BL、耽美、ABO）';
 
   @override
-  String get comicFilterKeywordAdd => '添加';
-
-  @override
   String get comicFilterKeywordDuplicate => '该关键词已在屏蔽列表中';
 
   @override
@@ -5218,9 +4525,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get comicFilterPauseAction => '临时关闭';
-
-  @override
-  String get comicFilterResumeAction => '开启屏蔽';
 
   @override
   String get comicFilterAllHiddenTitle => '当前内容均已被屏蔽规则隐藏';
@@ -5373,9 +4677,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get searchEmptyResults => '沒有找到相關漫畫，試試其他關鍵詞';
-
-  @override
-  String get searchRequestFailed => '搜尋失敗，請重試';
 
   @override
   String get discoverEmptyResults => '暫無符合條件的漫畫，試試其他篩選條件';
@@ -5580,13 +4881,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get batchManage => '批量管理';
 
   @override
-  String get comicLabel => '漫畫';
-
-  @override
   String get hasUpdate => '有更新';
-
-  @override
-  String get updateBadge => '更新';
 
   @override
   String refreshedAt(String time) {
@@ -5601,9 +4896,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get sortByRead => '按閱讀';
-
-  @override
-  String get sortLabel => '排序';
 
   @override
   String get sortMethod => '排序方式';
@@ -5866,11 +5158,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get userInfoRefreshFailedToast => '重新整理失敗，請重試';
 
   @override
-  String userInfoRefreshFailedDetail(String detail) {
-    return '重新整理失敗：$detail';
-  }
-
-  @override
   String get tokenUnavailableToast => '暫無可複製的權杖';
 
   @override
@@ -5924,9 +5211,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get appearanceThemeMode => '主題模式';
 
   @override
-  String get appearanceSystemMode => '系統';
-
-  @override
   String get appearanceLightMode => '淺色';
 
   @override
@@ -5943,9 +5227,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get appearanceThemeStyle => '主題風格';
-
-  @override
-  String get appearanceThemeColor => '主題配色';
 
   @override
   String get appearanceDynamicColor => '動態顏色';
@@ -5966,9 +5247,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get appearanceAutoSystem => '自動（跟隨系統）';
-
-  @override
-  String get appearanceAutoShort => '自動';
 
   @override
   String appearanceAutoRefreshRate(int rate) {
@@ -6029,9 +5307,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get appearanceFontNotDownloaded => '未下載';
 
   @override
-  String get appearanceFontDownloadTitle => '下載字型';
-
-  @override
   String appearanceFontDownloadPrompt(String fontName) {
     return '字型 $fontName 尚未下載，是否現在下載並套用？';
   }
@@ -6060,9 +5335,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get appearanceCustomFontBadge => '自訂';
-
-  @override
   String get appearanceImportLocalFont => '從本機匯入字型';
 
   @override
@@ -6083,9 +5355,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get cacheFontSection => '字型快取';
-
-  @override
-  String get cacheFontLabel => '下載字型';
 
   @override
   String get cacheFontDesc => '已下載的字型的字型檔案，刪除後將恢復為系統預設字型。';
@@ -6199,9 +5468,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get networkCopyLoginDomainHint => '拷貝帳號登入介面使用的域名，登入失敗時可切換重試';
-
-  @override
-  String get networkCopyLoginDomainDefault => '預設';
 
   @override
   String get networkCopyLoginDomainCustom => '自訂';
@@ -6333,164 +5599,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get networkNodesSectionTitle => '線路與節點';
 
   @override
-  String get aiConfigTitle => 'AI 設定';
-
-  @override
-  String get aiConfigNewChat => '新對話';
-
-  @override
-  String get aiConfigProvidersTitle => 'AI 供應商';
-
-  @override
-  String get aiConfigAdd => '新增';
-
-  @override
-  String aiConfigProviderSummary(int count, String format, String baseUrl) {
-    return '$count 個模型 · $format\n$baseUrl';
-  }
-
-  @override
   String get aiConfigEdit => '編輯';
-
-  @override
-  String get aiConfigCustomProvider => '自訂供應商';
-
-  @override
-  String get aiConfigZhipuName => '智譜清言';
-
-  @override
-  String get aiConfigAddModel => '新增模型';
-
-  @override
-  String get aiConfigModelIdLabel => '模型 ID';
-
-  @override
-  String get aiConfigFillBaseUrlAndApiKey => '請先填寫 Base URL 和 API Key';
-
-  @override
-  String aiConfigFetchModelsFailed(String error) {
-    return '獲取模型失敗：$error';
-  }
-
-  @override
-  String get aiConfigNoAvailableModels => '未獲取到可用模型';
-
-  @override
-  String get aiConfigSearchModel => '搜尋模型';
-
-  @override
-  String get aiConfigAddSelected => '新增所選';
-
-  @override
-  String get aiConfigAddProvider => '新增供應商';
-
-  @override
-  String get aiConfigEditProvider => '編輯供應商';
-
-  @override
-  String get aiConfigProviderNameLabel => '供應商名稱';
-
-  @override
-  String get aiConfigCustomNameLabel => '自訂名稱';
-
-  @override
-  String get aiConfigCustomNameHint => 'OpenAI / One API / 自訂';
-
-  @override
-  String get aiConfigApiFormatLabel => '介面格式';
-
-  @override
-  String get aiConfigDefaultModelLabel => '預設模型';
-
-  @override
-  String get aiConfigNoSelection => '未選擇';
-
-  @override
-  String get aiConfigFetch => '獲取模型';
-
-  @override
-  String get aiConfigClear => '清空';
-
-  @override
-  String get aiConfigGetZhipuApiKey => '獲取智譜 API 金鑰';
-
-  @override
-  String get aiConfigAgnesName => 'Agnes';
-
-  @override
-  String get aiConfigGetAgnesApiKey => '獲取 Agnes API 金鑰';
-
-  @override
-  String get aiConfigProviderSaved => '供應商已儲存';
-
-  @override
-  String get aiConfigConfigureBaseUrlAndApiKey => '請先設定 Base URL 和 API 金鑰';
-
-  @override
-  String get aiConfigModelReturnedEmpty => '(模型未返回內容)';
-
-  @override
-  String aiConfigRequestFailed(String error) {
-    return '請求失敗：$error';
-  }
-
-  @override
-  String aiConfigPartialResponseError(String content, String error) {
-    return '$content\n\n[出錯：$error]';
-  }
-
-  @override
-  String get aiConfigSessionHistory => '會話歷史';
-
-  @override
-  String get aiConfigNewSession => '新會話';
-
-  @override
-  String get aiConfigNoSessionHistory => '暫無歷史會話';
-
-  @override
-  String aiConfigMessageCount(int count) {
-    return '$count 條訊息';
-  }
-
-  @override
-  String get aiConfigDeleteSession => '刪除會話';
-
-  @override
-  String get aiConfigClearSessions => '清空會話';
-
-  @override
-  String get aiConfigProviderConfig => '介面設定';
-
-  @override
-  String get aiConfigClearChat => '清空對話';
-
-  @override
-  String get aiConfigInputHint => '說點什麼…';
-
-  @override
-  String get aiConfigSend => '傳送';
-
-  @override
-  String get aiConfigReadyEmptyHint => '設定 AI 後可以在章節評論中用於總結評論和屏蔽劇透';
-
-  @override
-  String get aiConfigSetupEmptyHint => '先在右上角設定介面';
-
-  @override
-  String get aiLegacyDefaultPromptBasic =>
-      '先梳理評論區的主流聲音、分歧點、大家吐槽/誇讚的核心內容；之後直抒胸臆，大膽表達你的立場，好壞直接點明，不中和、不打太極；絕對不要虛構漫畫劇情，所有內容都基於現有評論；語言幹練接地氣，用 Markdown 輸出一份犀利總結，類似下面的格式：\n### 大家在聊什麼 （不超過7項，取多數人討論的，每一項字數保持在25字以內）\n- 很多人都表示...\n- 有些人覺得...\n- 個別人認為...\n### 我的評論\n（發表你的評論，簡短10-20字左右，不要附和他人觀點，不是對其他人的看法，而是直接說你自己的看法或吐槽，表現得自然一點）';
-
-  @override
-  String get aiDefaultPromptBasic =>
-      '先梳理評論區的主流聲音、分歧點、大家吐槽/誇讚的核心內容；之後直抒胸臆，大膽表達你的立場，好壞直接點明，不中和、不打太極；絕對不要虛構漫畫劇情，所有內容都基於現有評論；語言幹練接地氣，用 Markdown 輸出一份犀利總結，類似下面的格式：\n### 大家在聊什麼 （不超過7項，取多數人討論的，每一項字數保持在25字以內）\n- 角色A做了什麼...\n- 很多人吐槽...\n- xxxx...\n### 我的評論\n（發表你的評論，簡短10-20字左右，不要附和他人觀點，不是對其他人的看法，而是直接說你自己的看法或吐槽，表現得自然一點）';
-
-  @override
-  String get aiSpoilerAnalysisPromptAppendix =>
-      '【劇透分析附加要求】\n使用者已開啟劇透分析。請在遵循上方提示詞的基礎上，額外滿足以下要求：\n- 正文總結中不要複述、描述、暗示或概括任何劇透內容；\n- 可以輸出 **劇透警告**，但僅當存在劇透評論時才輸出此段，且只能寫\"本章評論中有 N（這個N是劇透的數量） 處涉及劇透，已遮罩\"這一句，絕對不要描述、暗示或概括任何劇情/轉折/結局；如果沒有任何劇透評論則整段省略。\n\n【劇透的判定標準 · 非常重要】\n只有同時滿足以下全部條件的評論才應標記為劇透：\n- 明確透露（包含猜測，有些使用者會透過猜測進行劇透）了尚未在目前章節及之前出場過的劇情走向、角色命運（死亡、復活、背叛等）或結局結果；\n- 普通的感想（如\"太好看了\"\"畫風不錯\"）、角色喜愛（如\"XX好帥\"）、對已發生情節的正常討論、對後續的模糊期待（如\"期待下一話\"）【不算】劇透；\n【機讀輸出】使用者訊息中每條評論開頭都是它的數字 id（形如 \"81216. xxx: ...\"）。在整篇輸出的最末尾追加一個 fenced code block（用三個反引號包裹），裡面只放一個 JSON 數字陣列，列出【高度劇透嫌疑】的評論 id：\n```\n[81216, 81230]\n```\n如果沒有任何高度劇透的評論，依然必須輸出該程式碼區塊，陣列為空：\n```\n[]\n```\n硬性要求：\n1) 必須是整篇輸出的最後一段，下面不要再寫任何字；\n2) 必須用三個反引號包裹（語言標識寫不寫都行）；\n3) 中括號裡只能有數字和英文逗號，不要寫解釋、不要帶 id= 前綴；\n4) 哪怕沒有劇透也要寫空陣列 []，不能省略整個程式碼區塊；\n';
-
-  @override
-  String get aiPromptBasicName => '基礎提示詞';
 
   @override
   String get noticeCenterTitle => '通知中心';
@@ -6530,15 +5639,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get statsTitle => '閱讀統計';
 
   @override
-  String continueReadingPageLabel(int page) {
-    return '第 $page 頁';
-  }
-
-  @override
   String get continueReadingChapterFallback => '未知章節';
-
-  @override
-  String get statsEnableTitle => '閱讀統計';
 
   @override
   String get statsEnableButton => '開啟';
@@ -6556,16 +5657,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get statsRecordPages => '漫畫閱讀頁數與小說閱讀字數';
 
   @override
-  String get statsRecordTags => '常看類型';
-
-  @override
   String get statsRecordHeatmap => '每日閱讀活躍度熱力圖';
 
   @override
   String get statsPrivacyNote => '資料僅儲存在本地，不上傳伺服器，可隨時關閉或清除。';
-
-  @override
-  String get statsComicsRead => '漫畫';
 
   @override
   String get statsNovelsRead => '小說';
@@ -6673,19 +5768,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get statsBarChartWeekdayMon => '一';
-
-  @override
   String get statsBarChartWeekdayTue => '二';
 
   @override
-  String get statsBarChartWeekdayWed => '三';
-
-  @override
   String get statsBarChartWeekdayThu => '四';
-
-  @override
-  String get statsBarChartWeekdayFri => '五';
 
   @override
   String get statsBarChartWeekdaySat => '六';
@@ -6718,22 +5804,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get statsSectionOverview => '概覽';
 
   @override
-  String get statsSectionTags => '常看類型';
-
-  @override
-  String get statsSectionActivity => '閱讀活躍度';
-
-  @override
   String get statsKeepAtLeastOne => '至少保留一個元件';
 
   @override
   String get statsClearButton => '清除';
-
-  @override
-  String get statsClearConfirmTitle => '清除閱讀統計？';
-
-  @override
-  String get statsClearConfirmContent => '將刪除全部閱讀統計資料，此操作不可復原。';
 
   @override
   String get statsSettings => '閱讀統計設置';
@@ -6753,11 +5827,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String bookmarkRemoveGroupContent(int count) {
     return '該作品有 $count 條書籤，取消書籤會一併刪除。';
-  }
-
-  @override
-  String bookmarkPage(int page) {
-    return '第 $page 頁';
   }
 
   @override
@@ -6793,9 +5862,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get aboutBrandTagline => '一個開源免費的漫畫閱讀軟體';
-
-  @override
-  String get notLoggedInTitle => '未登入';
 
   @override
   String get refreshUserButton => '重新整理使用者';
@@ -6851,9 +5917,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get profileTokenRequired => '請輸入權杖';
 
   @override
-  String get profileLoginTitle => '登入';
-
-  @override
   String get profileTokenLoginEntry => '權杖登入';
 
   @override
@@ -6864,11 +5927,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get copyAccountChannelApp => 'App介面';
-
-  @override
-  String copyAccountInterfaceLoginFailed(String detail) {
-    return '登入失敗：$detail';
-  }
 
   @override
   String get profileWebLoginPageTitle => '官網登入';
@@ -6886,12 +5944,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String profileCopyAutoLoginRejected(String detail) {
     return '登入被拒絕：$detail';
   }
-
-  @override
-  String get profileUsernameLabel => '使用者名稱';
-
-  @override
-  String get profilePasswordLabel => '密碼';
 
   @override
   String get profileTokenLabel => '權杖 (Token)';
@@ -6922,12 +5974,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get aboutInvalidMirrorPrefix => '請輸入有效的 http(s) 地址';
-
-  @override
-  String get aboutRestoreDefaultButton => '重置';
-
-  @override
-  String get aboutSaveButton => '儲存';
 
   @override
   String get aboutMirrorPrefixSavedToast => '鏡像源已儲存';
@@ -7092,21 +6138,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get cacheDefaultImageDesc => '封面、頭像等 CachedNetworkImage 預設使用的圖片快取。';
 
   @override
-  String get commentSettingsEditBuiltInPromptTitle => '編輯內建提示詞';
-
-  @override
-  String get commentSettingsEditPromptTitle => '編輯提示詞';
-
-  @override
-  String get commentSettingsAddPromptTitle => '新增提示詞';
-
-  @override
-  String get commentSettingsNameLabel => '名稱';
-
-  @override
-  String get commentSettingsPromptLabel => '提示詞';
-
-  @override
   String get commentSettingsResetButton => '重設';
 
   @override
@@ -7117,9 +6148,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get commentSettingsTitle => '評論區設定';
-
-  @override
-  String get commentSettingsLayoutSection => '版面配置';
 
   @override
   String get commentSettingsCompactLayout => '緊湊版面';
@@ -7160,42 +6188,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get commentSettingsFontSizeTitle => '評論內容字型大小';
 
   @override
-  String get chapterCommentsNoSummaryComments => '目前沒有可總結的評論';
-
-  @override
-  String get chapterCommentsEnableAiSummaryFirst => '請先在評論區設定中啟用 AI 總結';
-
-  @override
-  String chapterCommentsPromptComicLine(String comicName) {
-    return '漫畫：$comicName\n';
-  }
-
-  @override
-  String chapterCommentsPromptUser(
-    String comicLine,
-    String chapterName,
-    int count,
-    String snippets,
-  ) {
-    return '$comicLine章節：$chapterName\n共 $count 條不同評論（相同內容已合併）。每條行首數字為該評論的 id：\n\n$snippets';
-  }
-
-  @override
-  String chapterCommentsMergedSnippet(int id, int count, String text) {
-    return '$id. [$count人] $text\n';
-  }
-
-  @override
-  String chapterCommentsSingleSnippet(int id, String userName, String text) {
-    return '$id. $userName: $text\n';
-  }
-
-  @override
-  String chapterCommentsSnippetsTruncated(int count) {
-    return '…（已截斷，共 $count 條不同評論）';
-  }
-
-  @override
   String get chapterCommentsDioException => 'Dio 異常';
 
   @override
@@ -7209,9 +6201,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get chapterCommentsPosted => '評論已發布';
-
-  @override
-  String get chapterCommentsPostTitle => '發表評論';
 
   @override
   String get chapterCommentsPostHint => '吐槽一下';
@@ -7257,9 +6246,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get chapterCommentsNoRemindAgain => '不再提醒';
 
   @override
-  String get chapterCommentsBlock => '封鎖';
-
-  @override
   String get chapterCommentsPlusOneLengthInvalid => '評論字數需在 3-200 之間，無法 +1';
 
   @override
@@ -7270,12 +6256,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get chapterCommentsTitle => '章節評論';
-
-  @override
-  String get chapterCommentsAiSummaryTooltip => 'AI 總結評論';
-
-  @override
-  String get chapterCommentsRegenerateAiSummaryTooltip => '重新生成 AI 總結';
 
   @override
   String chapterCommentsTotalCount(int count) {
@@ -7297,64 +6277,19 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get chapterCommentsNext => '下一話';
 
   @override
-  String get chapterCommentsLoadFailed => '評論載入失敗';
-
-  @override
   String get chapterCommentsEmptyTitle => '還沒有評論';
 
   @override
   String get chapterCommentsEmptySubtitle => '這個章節暫時沒人發言';
 
   @override
-  String get chapterCommentsSwitchModel => '切換模型';
-
-  @override
-  String get chapterCommentsCannotSwitchModelGenerating => '生成中無法切換模型';
-
-  @override
-  String chapterCommentsModelSummary(String model) {
-    return '$model 總結';
-  }
-
-  @override
-  String chapterCommentsActiveModel(String provider, String model) {
-    return '目前模型：$provider / $model';
-  }
-
-  @override
-  String get chapterCommentsReasoning => '思考過程';
-
-  @override
-  String get chapterCommentsGenerating => '正在生成中…';
-
-  @override
   String get chapterCommentsCollapse => '收起';
-
-  @override
-  String get chapterCommentsExpand => '展開';
-
-  @override
-  String chapterCommentsSummaryFailed(String error) {
-    return '生成失敗：$error';
-  }
-
-  @override
-  String get chapterCommentsStop => '停止';
-
-  @override
-  String get chapterCommentsRegenerate => '重新生成';
-
-  @override
-  String get chapterCommentsClearSummary => '清除總結';
 
   @override
   String get comicCommentTitle => '漫畫評論';
 
   @override
   String get comicCommentSettingsTooltip => '評論設定';
-
-  @override
-  String get comicCommentLoadFailed => '評論載入失敗';
 
   @override
   String get comicCommentEmptySubtitle => '這部漫畫暫時沒人發言';
@@ -7404,9 +6339,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get comicCommentReplyPosted => '回覆已發布';
-
-  @override
-  String get comicCommentReplyButton => '回覆';
 
   @override
   String get comicCommentExpandFullText => '展開全文';
@@ -7468,9 +6400,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get readerAutoResumeDelay => '恢復延遲';
 
   @override
-  String get readerPageSection => '翻頁';
-
-  @override
   String get readerVolumeKeyPageTurn => '音量鍵翻頁';
 
   @override
@@ -7493,9 +6422,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerStatusTime => '時間';
-
-  @override
-  String get readerStatusNetwork => '網路';
 
   @override
   String get readerStatusBattery => '電量';
@@ -7546,9 +6472,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get readerStatusOverlayFollowTheme => '跟隨閱讀主題';
 
   @override
-  String get readerStatusOverlayDefaultColor => '預設';
-
-  @override
   String get readerStatusOverlayColorPicker => '選擇顏色';
 
   @override
@@ -7570,9 +6493,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerRetryCount => '重試次數';
-
-  @override
-  String get offButton => '關閉';
 
   @override
   String readerTimes(int count) {
@@ -7813,9 +6733,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get appLogDisabledTitle => '日誌記錄已關閉';
 
   @override
-  String get appLogCopied => '日誌已複製';
-
-  @override
   String appLogCopyFailed(String error) {
     return '複製失敗：$error';
   }
@@ -7828,14 +6745,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get appLogCleared => '錯誤日誌已清空';
-
-  @override
-  String appLogClearFailed(String error) {
-    return '清空失敗：$error';
-  }
-
-  @override
-  String get settingsTooltip => '設定';
 
   @override
   String get appLogSettingsTitle => '日誌設定';
@@ -7871,9 +6780,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get appLogClearLogsTooltip => '清空日誌';
-
-  @override
-  String get appLogAllLevels => '全部';
 
   @override
   String get appLogCopyThisLogTooltip => '複製此日誌';
@@ -8110,22 +7016,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get downloadQueueDeleteSelectedConfirm => '所選下載任務及已儲存的相關檔案都會被刪除。';
 
   @override
-  String get downloadQueueSelect => '多選';
-
-  @override
-  String get downloadQueueSelectAll => '全選';
-
-  @override
   String get downloadQueueDeselectAll => '取消全選';
-
-  @override
-  String get downloadQueueFilterAll => '全部';
-
-  @override
-  String get downloadQueueFilterDownloading => '下載中';
-
-  @override
-  String get downloadQueueFilterPaused => '已暫停';
 
   @override
   String get downloadQueueDeleteSelected => '刪除所選';
@@ -8165,59 +7056,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String downloadBatchRequeued(int count) {
     return '已重新加入下載佇列 $count 章';
   }
-
-  @override
-  String get commentSettingsEnableAiSummary => '啟用 AI 總結';
-
-  @override
-  String get commentSettingsAiSummaryEnabledDesc => '評論頂部顯示 AI 總結按鈕';
-
-  @override
-  String get commentSettingsAiSummaryDisabled => '未啟用';
-
-  @override
-  String get commentSettingsConfigureAiFirst => '請先在「我的 → AI配置」中配置 API 密鑰';
-
-  @override
-  String get commentSettingsCollapseAiComment => '折疊 AI 評論';
-
-  @override
-  String get commentSettingsCollapseAiCommentDesc => '開啟後 AI 評論預設折疊，生成中也保持折疊';
-
-  @override
-  String get commentSettingsAutoAiSummary => '自動 AI 總結';
-
-  @override
-  String commentSettingsAutoAiSummaryDesc(int count) {
-    return '評論數 ≥ $count 條時自動生成';
-  }
-
-  @override
-  String get commentSettingsMinCommentCount => '最少已載入評論數';
-
-  @override
-  String get commentSettingsTriggerTiming => '呼叫時機';
-
-  @override
-  String get commentSettingsTimingOnOpen => '打開評論區時';
-
-  @override
-  String get commentSettingsTimingAfterPreload => '預載完成後';
-
-  @override
-  String get commentSettingsPreloadRequiredForTiming => '選擇「預載完成後」需要先開啟預載評論。';
-
-  @override
-  String get commentSettingsSpoilerAnalysis => '劇透分析';
-
-  @override
-  String get commentSettingsSpoilerAnalysisDesc => '開啟後會在目前提示詞後自動追加劇透分析要求';
-
-  @override
-  String get commentSettingsSpoilerWarn => '打開劇透評論彈出提醒';
-
-  @override
-  String get commentSettingsPromptPresets => '提示詞預設';
 
   @override
   String get commentSettingsBlacklistSection => '黑名單';
@@ -8262,11 +7100,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerLocalChapterNoRefresh => '本地章節無需重新整理';
-
-  @override
-  String readerAutoSummaryFailed(String error) {
-    return '背景自動總結失敗：$error';
-  }
 
   @override
   String readerChainChapterFailedDetail(String detail) {
@@ -8426,12 +7259,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get updateCardFailed => '檢查更新失敗，點擊重試';
 
   @override
-  String get updateCardRetry => '重試';
-
-  @override
-  String get updateButtonUpdate => '更新';
-
-  @override
   String get updateManualDownload => '手動下載';
 
   @override
@@ -8447,15 +7274,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get femaleAudience => '女生';
 
   @override
-  String get noticeRefreshFailed => '重新整理通知失敗，請稍後重試';
-
-  @override
   String noticeRefreshFailedDetail(String detail) {
     return '重新整理通知失敗：$detail';
   }
-
-  @override
-  String get noticeReadFailed => '讀取通知失敗';
 
   @override
   String noticeReadFailedDetail(String detail) {
@@ -8523,21 +7344,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get readerRotateRightShort => '向右';
 
   @override
-  String get spoilerWarningTitle => '劇透警告';
-
-  @override
-  String get spoilerWarningContent => '真的要打開嗎？前方是地獄啊！';
-
-  @override
-  String get openButton => '打開';
-
-  @override
-  String get spoilerSuspectedComment => '這是一條高度劇透嫌疑的評論';
-
-  @override
-  String get spoilerTapToView => '含劇透，點擊查看';
-
-  @override
   String get alreadyCollectedLabel => '已收藏';
 
   @override
@@ -8588,16 +7394,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get backupCategoryHistory => '閱讀歷史';
 
   @override
-  String get backupCategoryStatistics => '閱讀統計';
-
-  @override
-  String get backupCategoryBookmarks => '書籤';
-
-  @override
   String get backupCategoryAccount => '帳號資訊';
-
-  @override
-  String get backupCategoryAiConnection => 'AI 設定';
 
   @override
   String get backupEncryption => '備份檔案加密';
@@ -8770,9 +7567,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get backupWebDavPasswordRequired => '請填寫密碼';
 
   @override
-  String get backupSaveConfiguration => '儲存';
-
-  @override
   String get backupWebDavNotConfigured => '未設定伺服器';
 
   @override
@@ -8895,9 +7689,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get backupRecoveryTitle => '回復本機資料';
 
   @override
-  String get backupOperationFailed => '操作失敗，請檢查檔案權限和可用空間後重試。';
-
-  @override
   String backupOperationFailedDetail(String detail) {
     return '操作失敗：$detail';
   }
@@ -8963,12 +7754,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get continueReadingNovel => '繼續閱讀輕小說';
 
   @override
-  String get historyTabComic => '漫畫';
-
-  @override
-  String get historyTabNovel => '輕小說';
-
-  @override
   String get novelHistory => '閱讀記錄';
 
   @override
@@ -8984,12 +7769,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get novelStartReading => '開始閱讀';
 
   @override
-  String get novelAllThemes => '全部';
-
-  @override
-  String get novelThemes => '題材';
-
-  @override
   String get novelEmptyBooks => '暫無書籍，試試其他題材';
 
   @override
@@ -9000,9 +7779,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get novelThemesFailed => '題材載入失敗';
-
-  @override
-  String get novelVolumes => '分卷目錄';
 
   @override
   String get novelNoVolumes => '暫無可閱讀的分卷';
@@ -9059,9 +7835,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get novelUncollect => '取消收藏';
-
-  @override
-  String get novelCollectFailed => '收藏操作失敗，請重試';
 
   @override
   String novelCollectFailedDetail(String detail) {
@@ -9127,21 +7900,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get novelReplyTitle => '評論回覆';
 
   @override
-  String get novelCommentCollapseReplies => '收起回覆';
-
-  @override
   String novelCommentExpandReplies(Object count) {
     return '展開 $count 條回覆';
   }
-
-  @override
-  String get novelCommentReplyLoadFailed => '回覆載入失敗';
-
-  @override
-  String get novelCommentRetryLoadMoreReplies => '重試載入更多回覆';
-
-  @override
-  String get novelCommentEmptyReplies => '暫無可顯示的回覆';
 
   @override
   String novelCommentLoadMoreReplies(Object loaded, Object total) {
@@ -9162,9 +7923,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get novelSerializing => '連載中';
 
   @override
-  String get novelCompleted => '已完結';
-
-  @override
   String get novelReaderTitle => '輕小說閱讀器';
 
   @override
@@ -9174,19 +7932,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get novelReaderShowToolbar => '展開工具列';
 
   @override
-  String get novelReaderContents => '目錄';
-
-  @override
   String get novelReaderCatalog => '總目錄';
 
   @override
   String get novelReaderVolume => '卷冊';
-
-  @override
-  String get novelReaderBookmark => '書籤';
-
-  @override
-  String get novelReaderVolumesRetry => '卷冊載入失敗，重試';
 
   @override
   String novelReaderVolumesRetryDetail(String detail) {
@@ -9198,9 +7947,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get novelReaderNext => '下一卷';
-
-  @override
-  String get novelReaderSettings => '閱讀設定';
 
   @override
   String get novelReaderRealisticPageTurn => '仿真翻頁';
@@ -9386,9 +8132,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get copyAccountLoginTitle => '登入拷貝帳號';
-
-  @override
   String get copyAccountIndependentHint => '僅用於拷貝輕小說。登入、切換或登出此帳號都不會改變目前主帳號。';
 
   @override
@@ -9435,19 +8178,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get accountViewTitle => '檢視帳號';
 
   @override
-  String get accountViewUsernameLabel => '使用者名稱';
-
-  @override
-  String get accountViewPasswordLabel => '密碼';
-
-  @override
   String get accountViewPasswordUnavailable => '未儲存密碼（該帳號未勾選「記住帳號」或使用權杖登入）';
-
-  @override
-  String get accountViewTokenLabel => '權杖 (Token)';
-
-  @override
-  String get accountViewCopiedToast => '已複製';
 
   @override
   String get readerPageLayout => '頁面佈局';
@@ -9511,9 +8242,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get readerQualityLiveAdjustHint => '點擊進入即時放大預覽與調節';
 
   @override
-  String get readerQualityBack => '返回';
-
-  @override
   String get readerQualityCompareBefore => '檢視原圖';
 
   @override
@@ -9521,9 +8249,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerQualityComparingOriginal => '目前顯示原圖（對比模式）';
-
-  @override
-  String get readerRestoreTitle => '畫質修復（Anime4K）';
 
   @override
   String get readerRestoreModeOff => '關';
@@ -9545,14 +8270,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerRestoreStatusProcessing => '修復中，先顯示原圖';
-
-  @override
-  String get readerRestoreStatusReadyCached => '已修復 · 使用快取';
-
-  @override
-  String readerRestoreStatusReadyTimed(int ms) {
-    return '已修復 · $ms ms';
-  }
 
   @override
   String get readerRestoreStatusTooLarge => '圖片解析度超出處理上限，顯示原圖';
@@ -9613,9 +8330,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get readerAiSrTitle => 'AI 精修 2×（ncnn）';
 
   @override
-  String get readerAiSrSubtitle => '按需下載輕量超分模型，顯著提升低清掃圖與線條細節';
-
-  @override
   String get readerAiSrManageModels => '模型管理';
 
   @override
@@ -9631,16 +8345,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get readerAiSrStatusProcessing => 'AI 精修處理中…';
 
   @override
-  String readerAiSrStatusReadyCached(String backend) {
-    return 'AI 精修 · 使用快取（$backend）';
-  }
-
-  @override
-  String readerAiSrStatusReadyTimed(int ms, String backend) {
-    return 'AI 精修完成 · $ms ms（$backend）';
-  }
-
-  @override
   String get readerAiSrStatusUnavailable => '目前裝置不支援 AI 精修，顯示原圖';
 
   @override
@@ -9648,9 +8352,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerOfflineEnhanceTitle => '離線快速增強（Vulkan）';
-
-  @override
-  String get readerOfflineScaleOff => '關閉';
 
   @override
   String get readerOfflineScale1x => '1× 修復';
@@ -9696,24 +8397,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get readerSrModelsSheetDesc => '按需下載並校驗 SHA-256，自動遵循更新鏡像源設定';
 
   @override
-  String get readerSrModelDownload => '下載';
-
-  @override
-  String readerSrModelDownloading(int percent) {
-    return '下載中 $percent%';
-  }
-
-  @override
-  String get readerSrModelCancel => '取消';
-
-  @override
   String get readerSrModelUse => '啟用';
 
   @override
   String get readerSrModelInUse => '已啟用';
-
-  @override
-  String get readerSrModelDelete => '刪除';
 
   @override
   String readerSrModelDeleteConfirm(String name) {
@@ -9750,9 +8437,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get readerViewerOriginalBadge => '原圖';
-
-  @override
   String get readerViewerEnhancedBadge => '增強';
 
   @override
@@ -9784,9 +8468,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get cacheSrModelClearedToast => '已刪除全部 AI 超分模型';
 
   @override
-  String get readerSettingsPageTitle => '閱讀設定';
-
-  @override
   String get readerSettingsComicTab => '漫畫閱讀';
 
   @override
@@ -9809,9 +8490,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get cacheOfflineDownloadsLabel => '離線下載（唯讀）';
 
   @override
-  String get cacheOfflineDownloadsDesc => '離線儲存的漫畫與輕小說不會被快取清理觸碰，如需管理請前往下載中心';
-
-  @override
   String get cacheOpenDownloadCenter => '前往下載中心';
 
   @override
@@ -9822,11 +8500,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get cacheSafeCleanConfirmTitle => '清理安全可再生快取';
-
-  @override
-  String cacheSafeCleanConfirmContent(String size) {
-    return '將清理圖片快取、輕小說正文快取、持久化超分快取與暫存/診斷檔案（共 $size）。不會觸碰偏好設定、帳號憑證、閱讀歷史、書籤、字型/AI 模型與離線下載。';
-  }
 
   @override
   String cacheSafeCleanDoneToast(String size) {
@@ -9841,9 +8514,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get cacheSrDiskLimitLabel => '快取容量上限';
-
-  @override
-  String get cacheSrDiskLimitUnlimited => '不限';
 
   @override
   String get cacheSrDiskEmpty => '暫無持久化超分快取';
@@ -9868,9 +8538,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get cacheUpdateApkLabel => '更新安裝包暫存檔案';
-
-  @override
-  String get cacheViewDetails => '展開明細';
 
   @override
   String get cacheKvSearchHint => '搜尋鍵名或值…';
@@ -9927,9 +8594,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get readerInlineCommentsTitle => '本章評論';
 
   @override
-  String get readerInlineCommentsContinueNext => '繼續翻頁進入下一話';
-
-  @override
   String get readerInlineCommentsScrollNext => '繼續下滑進入下一話';
 
   @override
@@ -9947,18 +8611,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get bookshelfSearchHint => '搜尋書架（書名 / 作者 / 簡繁）…';
 
   @override
-  String get bookshelfFilterAll => '全部';
-
-  @override
-  String get bookshelfFilterUnread => '未讀';
-
-  @override
   String get bookshelfFilterDownloaded => '已下載';
-
-  @override
-  String bookshelfSyncingProgress(int loaded, int total) {
-    return '正在同步書架（$loaded/$total）';
-  }
 
   @override
   String bookshelfCheckingUpdatesProgress(int loaded, int total) {
@@ -10065,28 +8718,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get favoriteImagesSearchEmpty => '沒有找到符合的圖片';
 
   @override
-  String get favoriteImagesFilterAll => '全部';
-
-  @override
   String get favoriteImagesFilterByWork => '按作品';
-
-  @override
-  String get favoriteImagesSourceAll => '全部來源';
-
-  @override
-  String get favoriteImagesSourceComic => '漫畫';
-
-  @override
-  String get favoriteImagesSourceNovel => '輕小說';
 
   @override
   String get favoriteImagesViewMasonry => '切換為瀑布流';
 
   @override
   String get favoriteImagesViewGrid => '切換為網格';
-
-  @override
-  String get favoriteImagesSortTooltip => '排序方式';
 
   @override
   String get favoriteImagesSortNewest => '最新收藏優先';
@@ -10104,12 +8742,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String favoriteImagesSelectedCount(int count) {
     return '已選 $count 張';
   }
-
-  @override
-  String get favoriteImagesSelectAll => '全選';
-
-  @override
-  String get favoriteImagesDeselectAll => '取消全選';
 
   @override
   String get favoriteImagesNewAlbum => '新增畫冊';
@@ -10214,9 +8846,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get favoriteImagesInfoChapter => '章節 / 分卷';
 
   @override
-  String get favoriteImagesInfoPage => '頁碼';
-
-  @override
   String get favoriteImagesInfoResolution => '解析度';
 
   @override
@@ -10226,18 +8855,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get favoriteImagesInfoQuality => '畫質版本';
 
   @override
-  String get favoriteImagesInfoQualityOriginal => '原圖';
-
-  @override
   String favoriteImagesInfoQualityEnhanced(String label) {
     return '超分高畫質（$label）';
   }
 
   @override
   String get favoriteImagesInfoQualityEnhancedPlain => '超分高畫質';
-
-  @override
-  String get favoriteImagesInfoSavedAt => '收藏時間';
 
   @override
   String get favoriteImagesInfoAlbums => '所屬畫冊';
@@ -10333,12 +8956,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String readerFavoriteSpreadRightPage(int page) {
     return '僅收藏右頁（第 $page 頁）';
   }
-
-  @override
-  String get favoriteImagesSaveButton => '儲存';
-
-  @override
-  String get favoriteImagesClearButton => '清空';
 
   @override
   String get favoriteImagesImportBookmarksTitle => '從漫畫書籤匯入';
@@ -10450,9 +9067,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get comicFilterClearAll => '清空';
-
-  @override
   String get comicFilterClearConfirmTitle => '清空屏蔽規則';
 
   @override
@@ -10489,9 +9103,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get comicFilterKeywordInputHint => '輸入關鍵字（如 BL、耽美、ABO）';
 
   @override
-  String get comicFilterKeywordAdd => '新增';
-
-  @override
   String get comicFilterKeywordDuplicate => '該關鍵字已在屏蔽列表中';
 
   @override
@@ -10504,9 +9115,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get comicFilterPauseAction => '暫時關閉';
-
-  @override
-  String get comicFilterResumeAction => '開啟屏蔽';
 
   @override
   String get comicFilterAllHiddenTitle => '目前內容均已被屏蔽規則隱藏';

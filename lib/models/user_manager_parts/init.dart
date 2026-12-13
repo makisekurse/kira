@@ -246,17 +246,18 @@ extension UserManagerInitPart on UserManager {
     final secure = SecureCredentialStore();
     if (persistMigrations) {
       try {
-        await secure.migrateFromSharedPreferences(
-          {for (final key in prefs.getKeys()) key: prefs.get(key)},
-          (key) async {
-            try {
-              await _requireAccountWrite(prefs.remove(key));
-            } catch (error, stack) {
-              await prefs.reload();
-              Error.throwWithStackTrace(error, stack);
-            }
-          },
-        );
+        final legacySnapshot = <String, Object?>{
+          for (final key in SecureCredentialStore.legacyMigrationKeys)
+            if (prefs.containsKey(key)) key: prefs.get(key),
+        };
+        await secure.migrateFromSharedPreferences(legacySnapshot, (key) async {
+          try {
+            await _requireAccountWrite(prefs.remove(key));
+          } catch (error, stack) {
+            await prefs.reload();
+            Error.throwWithStackTrace(error, stack);
+          }
+        });
       } catch (error, stack) {
         unawaited(
           AppLogger.instance.recordWarning(

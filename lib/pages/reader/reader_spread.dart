@@ -148,11 +148,21 @@ List<ReaderSpread> buildReaderSpreads({
   return spreads;
 }
 
-/// 查找包含指定全局原始页索引的页组下标。
+/// 查找包含指定全局原始页索引的页组下标（页组按全局页索引严格递增，O(log S) 二分查找）。
 int spreadIndexForGlobalPage(List<ReaderSpread> spreads, int globalIndex) {
   if (spreads.isEmpty) return 0;
-  for (var i = 0; i < spreads.length; i++) {
-    if (spreads[i].globalIndices.contains(globalIndex)) return i;
+  var low = 0;
+  var high = spreads.length - 1;
+  while (low <= high) {
+    final mid = (low + high) >>> 1;
+    final spread = spreads[mid];
+    if (globalIndex < spread.firstGlobalIndex) {
+      high = mid - 1;
+    } else if (globalIndex > spread.lastGlobalIndex) {
+      low = mid + 1;
+    } else {
+      return mid;
+    }
   }
   return globalIndex <= 0 ? 0 : spreads.length - 1;
 }

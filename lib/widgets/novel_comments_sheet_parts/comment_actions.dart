@@ -26,9 +26,19 @@ extension _NovelCommentsActionsPart on _NovelCommentsSheetState {
       !_user.isCommentGroupSpam(comment.comment);
 
   /// 主列表按屏蔽配置过滤后的可见评论；无任何屏蔽时直接复用原始列表。
-  List<NovelComment> get _visibleComments => !_hasBlockFilters
+  List<NovelComment> get _visibleComments =>
+      _cachedVisibleComments ??= !_hasBlockFilters
       ? _comments.items
       : _comments.items.where(_isCommentVisible).toList(growable: false);
+
+  /// 缓存分组后的评论条目，避免展开回复/悬浮按钮测高/样式切换时重复 O(N) 合并。
+  List<NovelCommentDisplayEntry> get _groupedEntries =>
+      _cachedGroupedEntries ??= groupNovelComments(
+        _visibleComments,
+        replyCountOf: (comment) =>
+            _replyCount(comment, _replyStateOf(comment.id)),
+        mergeEnabled: widget.replyId == null,
+      );
 
   /// 已加载评论中被屏蔽隐藏的条数，用于标题栏「显示数/总数|屏蔽数」。
   int get _blockedCount =>
@@ -61,93 +71,22 @@ extension _NovelCommentsActionsPart on _NovelCommentsSheetState {
     final content = (entry?.content ?? comment.comment).trim();
     if (content.isEmpty) return;
 
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-      ),
-      builder: (sheetContext) {
-        final cs = Theme.of(sheetContext).colorScheme;
-        final tt = Theme.of(sheetContext).textTheme;
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      l10n.chapterCommentsActionTitle,
-                      style: tt.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: l10n.closeButton,
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    borderRadius: AppRadius.mdR,
-                    border: Border.all(color: cs.outlineVariant),
-                  ),
-                  child: Text(
-                    content,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: tt.bodyMedium,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ListTile(
-                  leading: const Icon(Icons.copy_outlined),
-                  title: Text(l10n.copyButton),
-                  onTap: () => Navigator.of(sheetContext).pop('copy'),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.add_comment_outlined),
-                  title: const Text('+1'),
-                  subtitle: Text(l10n.chapterCommentsPlusOneSubtitle),
-                  onTap: () => Navigator.of(sheetContext).pop('plus_one'),
-                ),
-                if (entry?.isMerged != true)
-                  ListTile(
-                    leading: const Icon(Icons.block_outlined),
-                    title: Text(l10n.chapterCommentsBlockUser),
-                    subtitle: Text(
-                      l10n.chapterCommentsHideUserComments(comment.userName),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onTap: () => Navigator.of(sheetContext).pop('block'),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
+    final action = await showCommentActionSheet(
+      context,
+      content: content,
+      userName: comment.userName,
+      canBlock: entry?.isMerged != true,
     );
-
     if (!mounted || action == null) return;
-    if (action == 'copy') {
-      await Clipboard.setData(ClipboardData(text: content));
-      if (!mounted) return;
-      showToast(context, l10n.comicCommentCopied);
-    } else if (action == 'plus_one') {
-      await _plusOneComment(content);
-    } else if (action == 'block') {
-      await _blockCommentUser(comment);
+    switch (action) {
+      case CommentSheetAction.copy:
+        await Clipboard.setData(ClipboardData(text: content));
+        if (!mounted) return;
+        showToast(context, l10n.comicCommentCopied);
+      case CommentSheetAction.plusOne:
+        await _plusOneComment(content);
+      case CommentSheetAction.block:
+        await _blockCommentUser(comment);
     }
   }
 
@@ -201,61 +140,17 @@ extension _NovelCommentsActionsPart on _NovelCommentsSheetState {
       return;
     }
 
-    var noRemind = false;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text(l10n.chapterCommentsBlockUser),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name.isEmpty
-                    ? l10n.chapterCommentsBlockUnnamedConfirm
-                    : l10n.comicCommentBlockNamedConfirm(name),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              GestureDetector(
-                onTap: () => setLocal(() => noRemind = !noRemind),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: Checkbox(
-                        value: noRemind,
-                        onChanged: (v) => setLocal(() => noRemind = v ?? false),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      l10n.chapterCommentsNoRemindAgain,
-                      style: Theme.of(ctx).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.chapterCommentsBlock),
-            ),
-          ],
-        ),
-      ),
+    final result = await showConfirmWithCheckboxDialog(
+      context,
+      title: l10n.chapterCommentsBlockUser,
+      content: name.isEmpty
+          ? l10n.chapterCommentsBlockUnnamedConfirm
+          : l10n.comicCommentBlockNamedConfirm(name),
+      checkboxLabel: l10n.chapterCommentsNoRemindAgain,
+      confirmLabel: l10n.commentSettingsFilteringSection,
     );
-    if (confirm != true || !mounted) return;
-    if (noRemind) await _user.setCommentBlockNoRemind(true);
+    if (!result.confirmed || !mounted) return;
+    if (result.checked) await _user.setCommentBlockNoRemind(true);
     await _user.blockCommentUser(comment.userId, name);
     if (!mounted) return;
     // UserManager 的变更通知会触发 _rebuild，按新黑名单重过滤。

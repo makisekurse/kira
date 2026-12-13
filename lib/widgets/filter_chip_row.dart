@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
+import 'comic_info_chips.dart';
 
 part 'filter_chip_row_parts/justified_tag_wrap.dart';
 
@@ -244,15 +245,8 @@ class AllTagsGrid extends StatelessWidget {
   });
 
   /// 数量的紧凑显示：11376 -> 1.1万。与漫画详情页 formatPopular 同规则。
-  static String _formatCount(AppLocalizations l10n, int n) {
-    if (n >= 100000000) {
-      return l10n.hundredMillionUnit((n / 100000000).toStringAsFixed(1));
-    }
-    if (n >= 10000) {
-      return l10n.tenThousandUnit((n / 10000).toStringAsFixed(1));
-    }
-    return n.toString();
-  }
+  static String _formatCount(AppLocalizations l10n, int n) =>
+      formatPopularCountL10n(l10n, n);
 
   @override
   Widget build(BuildContext context) {

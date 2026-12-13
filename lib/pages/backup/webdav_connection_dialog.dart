@@ -4,6 +4,7 @@ import '../../backup/webdav_config.dart';
 import '../../l10n/app_localizations.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/dialog_width.dart';
+import '../../widgets/app_confirm_dialog.dart';
 import 'backup_labels.dart';
 
 class WebDavConnectionDialog extends StatefulWidget {
@@ -93,26 +94,15 @@ class _WebDavConnectionDialogState extends State<WebDavConnectionDialog> {
       }
       if (config.server.scheme == 'http') {
         setState(() => _confirming = true);
-        final accepted = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(l10n.backupHttpWarningTitle),
-            content: Text(l10n.backupHttpWarning),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(l10n.cancelButton),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(l10n.backupAcceptRisk),
-              ),
-            ],
-          ),
+        final accepted = await showConfirmDialog(
+          context,
+          title: l10n.backupHttpWarningTitle,
+          content: l10n.backupHttpWarning,
+          confirmLabel: l10n.backupAcceptRisk,
         );
         if (!mounted) return;
         setState(() => _confirming = false);
-        if (accepted != true) return;
+        if (!accepted) return;
       }
       if (!mounted) return;
       Navigator.pop(context, (
@@ -247,7 +237,7 @@ class _WebDavConnectionDialogState extends State<WebDavConnectionDialog> {
             const SizedBox(width: AppSpacing.sm),
             FilledButton(
               onPressed: _confirming ? null : _submit,
-              child: Text(l10n.backupSaveConfiguration),
+              child: Text(l10n.commentSettingsSaveButton),
             ),
           ],
         ),

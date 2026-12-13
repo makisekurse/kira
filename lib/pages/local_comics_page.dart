@@ -18,6 +18,7 @@ import '../utils/reading_history.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/comic_info_chips.dart';
 import '../widgets/local_content_list_page.dart';
 import '../widgets/sr_profile_picker_sheet.dart';
@@ -214,48 +215,11 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
     return group;
   }
 
-  void _openAuthorWorks(comic_model.Author author) {
-    final authorPathWord = author.pathWord.trim();
-    if (authorPathWord.isEmpty) {
-      showToast(
-        context,
-        AppLocalizations.of(context)!.comicDetailAuthorUnavailable,
-        isError: true,
-      );
-      return;
-    }
+  void _openAuthorWorks(comic_model.Author author) =>
+      openComicAuthorWorks(context, author);
 
-    final authorName = author.name.trim().isEmpty
-        ? authorPathWord
-        : author.name.trim();
-    context.pushNamed(
-      AppRoutes.ranking,
-      extra: RankingExtra(
-        authorPathWord: authorPathWord,
-        authorName: authorName,
-      ),
-    );
-  }
-
-  void _openThemeWorks(comic_model.Theme theme) {
-    final themePathWord = theme.pathWord.trim();
-    if (themePathWord.isEmpty) {
-      showToast(
-        context,
-        AppLocalizations.of(context)!.comicDetailThemeUnavailable,
-        isError: true,
-      );
-      return;
-    }
-
-    final themeName = theme.name.trim().isEmpty
-        ? themePathWord
-        : theme.name.trim();
-    context.pushNamed(
-      AppRoutes.ranking,
-      extra: RankingExtra(themePathWord: themePathWord, themeName: themeName),
-    );
-  }
+  void _openThemeWorks(comic_model.Theme theme) =>
+      openComicThemeWorks(context, theme);
 
   /// 渲染当前选中分组的章节网格。
   Widget _buildSelectedGroupChapterSliver(
@@ -384,24 +348,14 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
     if (_selectedChapterIds.isEmpty) return;
     final count = _selectedChapterIds.length;
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.deleteLocalChaptersTitle),
-        content: Text(l10n.deleteChaptersConfirm(count)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.deleteLocalChaptersTitle,
+      content: l10n.deleteChaptersConfirm(count),
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
 
     await _downloads.deleteChapters(widget.pathWord, _selectedChapterIds);
     if (!mounted) return;
@@ -494,6 +448,10 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
                           child: Image.file(
                             File(info.coverPath!),
                             fit: BoxFit.cover,
+                            cacheWidth:
+                                (120 * MediaQuery.devicePixelRatioOf(context))
+                                    .round()
+                                    .clamp(120, 480),
                             errorBuilder: (_, _, _) => Container(
                               color: cs.surfaceContainerHighest,
                               child: Icon(

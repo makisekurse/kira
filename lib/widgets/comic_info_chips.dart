@@ -1,8 +1,49 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/comic.dart' as comic_model;
+import '../routing/app_router.dart';
 import '../theme/app_radius.dart';
+import '../utils/toast.dart';
+
+void openComicAuthorWorks(BuildContext context, comic_model.Author author) {
+  final pathWord = author.pathWord.trim();
+  if (pathWord.isEmpty) {
+    showToast(
+      context,
+      AppLocalizations.of(context)!.comicDetailAuthorUnavailable,
+      isError: true,
+    );
+    return;
+  }
+  context.pushNamed(
+    AppRoutes.ranking,
+    extra: RankingExtra(
+      authorPathWord: pathWord,
+      authorName: author.name.trim().isEmpty ? pathWord : author.name.trim(),
+    ),
+  );
+}
+
+void openComicThemeWorks(BuildContext context, comic_model.Theme theme) {
+  final pathWord = theme.pathWord.trim();
+  if (pathWord.isEmpty) {
+    showToast(
+      context,
+      AppLocalizations.of(context)!.comicDetailThemeUnavailable,
+      isError: true,
+    );
+    return;
+  }
+  context.pushNamed(
+    AppRoutes.ranking,
+    extra: RankingExtra(
+      themePathWord: pathWord,
+      themeName: theme.name.trim().isEmpty ? pathWord : theme.name.trim(),
+    ),
+  );
+}
 
 /// 漫画详情信息区的 chip 组件（作者/状态/地区/主题），供漫画详情页与
 /// 本地漫画详情页共用，保证两处渲染一致。
@@ -69,40 +110,12 @@ class AuthorChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-
-    return Material(
+    return InfoChip(
+      icon: Icons.person_search_outlined,
+      label: author.name,
       color: cs.primaryContainer,
-      borderRadius: AppRadius.lgR,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: AppRadius.lgR,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.person_search_outlined,
-                size: 12,
-                color: cs.onPrimaryContainer,
-              ),
-              const SizedBox(width: 3),
-              Flexible(
-                child: Text(
-                  author.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: cs.onPrimaryContainer,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      textColor: cs.onPrimaryContainer,
+      onTap: onTap,
     );
   }
 }
@@ -169,9 +182,8 @@ class ThemeChip extends StatelessWidget {
   }
 }
 
-/// 热度数字格式化：≥1 亿显示 x.x亿，≥1 万显示 x.x万。
-String formatPopularCount(BuildContext context, int n) {
-  final l10n = AppLocalizations.of(context)!;
+/// 热度数字格式化（直接传入 l10n）：≥1 亿显示 x.x亿，≥1 万显示 x.x万。
+String formatPopularCountL10n(AppLocalizations l10n, int n) {
   if (n >= 100000000) {
     return l10n.hundredMillionUnit((n / 100000000).toStringAsFixed(1));
   }
@@ -180,3 +192,7 @@ String formatPopularCount(BuildContext context, int n) {
   }
   return n.toString();
 }
+
+/// 热度数字格式化：≥1 亿显示 x.x亿，≥1 万显示 x.x万。
+String formatPopularCount(BuildContext context, int n) =>
+    formatPopularCountL10n(AppLocalizations.of(context)!, n);

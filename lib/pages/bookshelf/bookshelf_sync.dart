@@ -24,9 +24,7 @@ extension _BookshelfSync on _BookshelfPageState {
 
   void _appendSearchIndex(Iterable<BookshelfItem> items) {
     if (items.isEmpty) return;
-    final index = Map<String, String>.of(_searchIndex);
-    _appendEntriesToSearchIndex(index, items);
-    _searchIndex = index;
+    _appendEntriesToSearchIndex(_searchIndex, items);
   }
 
   void _appendEntriesToSearchIndex(
@@ -72,20 +70,55 @@ extension _BookshelfSync on _BookshelfPageState {
   int _downloadedChapterCount(BookshelfItem item) =>
       DownloadManager().downloadedChapterIds(item.comic.pathWord).length;
 
-  int get _updatedCount => _items.where(_hasUpdate).length;
+  void _ensureCountsFresh() {
+    final sig = Object.hash(_dataRevision, _lastDownloadedSignature);
+    if (_countsRevision == sig) return;
+    final downloads = DownloadManager();
+    var updated = 0;
+    var unread = 0;
+    var downloaded = 0;
+    for (final item in _items) {
+      if (_hasUpdate(item)) updated++;
+      if (_isUnread(item)) unread++;
+      if (downloads.hasDownloadedChapters(item.comic.pathWord)) downloaded++;
+    }
+    _cachedUpdatedCount = updated;
+    _cachedUnreadCount = unread;
+    _cachedDownloadedCount = downloaded;
+    _countsRevision = sig;
+  }
 
-  int get _unreadCount => _items.where(_isUnread).length;
+  int get _updatedCount {
+    _ensureCountsFresh();
+    return _cachedUpdatedCount;
+  }
 
-  int get _downloadedCount =>
-      _items.where((item) => _downloadedChapterCount(item) > 0).length;
+  int get _unreadCount {
+    _ensureCountsFresh();
+    return _cachedUnreadCount;
+  }
+
+  int get _downloadedCount {
+    _ensureCountsFresh();
+    return _cachedDownloadedCount;
+  }
 
   List<BookshelfItem> _visibleItems() {
+    final cacheKey = (
+      _dataRevision,
+      _lastDownloadedSignature,
+      _filter,
+      _normalizedSearchQuery,
+      _pinUpdates,
+    );
+    if (_visibleCacheKey == cacheKey) return _cachedVisibleItems;
+    final downloads = DownloadManager();
     Iterable<BookshelfItem> result = switch (_filter) {
       _BookshelfFilter.all => _items,
       _BookshelfFilter.updated => _items.where(_hasUpdate),
       _BookshelfFilter.unread => _items.where(_isUnread),
       _BookshelfFilter.downloaded => _items.where(
-        (item) => _downloadedChapterCount(item) > 0,
+        (item) => downloads.hasDownloadedChapters(item.comic.pathWord),
       ),
     };
 
@@ -101,7 +134,7 @@ extension _BookshelfSync on _BookshelfPageState {
       });
     }
 
-    final list = result.toList();
+    var list = result.toList();
     if (_pinUpdates && _filter != _BookshelfFilter.updated && list.length > 1) {
       final updated = <BookshelfItem>[];
       final normal = <BookshelfItem>[];
@@ -112,9 +145,10 @@ extension _BookshelfSync on _BookshelfPageState {
           normal.add(item);
         }
       }
-      return [...updated, ...normal];
+      list = [...updated, ...normal];
     }
-    return list;
+    _visibleCacheKey = cacheKey;
+    return _cachedVisibleItems = list;
   }
 
   Future<
@@ -125,8 +159,8 @@ extension _BookshelfSync on _BookshelfPageState {
     })
   >
   _resolveLocalState(Iterable<BookshelfItem> items) async {
-    Map<String, Set<String>> readChapterIds = const {};
-    Map<String, String> latestChapterNames = const {};
+    Map<String, Set<String>> readChapterIds = {};
+    Map<String, String> latestChapterNames = {};
     try {
       final summary = await ReadingHistory.readBookshelfSummariesForComics(
         items.map((item) => item.comic.pathWord),
@@ -164,9 +198,10 @@ extension _BookshelfSync on _BookshelfPageState {
     final state = await _resolveLocalState(_items);
     if (!mounted || generation != _historyGeneration) return;
     _setState(() {
-      _updatedPathWords = state.updatedPathWords;
-      _localReadChapterIds = state.readChapterIds;
-      _localLatestChapters = state.latestChapterNames;
+      _updatedPathWords = Set<String>.of(state.updatedPathWords);
+      _localReadChapterIds = Map<String, Set<String>>.of(state.readChapterIds);
+      _localLatestChapters = Map<String, String>.of(state.latestChapterNames);
+      _markDataDirty();
     });
   }
 
@@ -181,7 +216,10 @@ extension _BookshelfSync on _BookshelfPageState {
       ),
     );
     if (!mounted) return;
-    _setState(() => _updatedPathWords = const <String>{});
+    _setState(() {
+      _updatedPathWords = <String>{};
+      _markDataDirty();
+    });
   }
 
   /// 后台串行补齐剩余收藏页并在结束时整份写入缓存，彻底消除「有更新」筛选空翻与刷新截断。
@@ -198,6 +236,9 @@ extension _BookshelfSync on _BookshelfPageState {
 
     var syncedAny = false;
     DateTime? syncedCacheTime;
+    final existingPathWords = <String>{
+      for (final item in _items) item.comic.pathWord,
+    };
     try {
       while (mounted &&
           syncGeneration == _syncGeneration &&
@@ -226,18 +267,13 @@ extension _BookshelfSync on _BookshelfPageState {
           break;
         }
 
-        final existingPathWords = <String>{
-          for (final item in _items) item.comic.pathWord,
-        };
         final added = <BookshelfItem>[
           for (final item in data.list)
             if (existingPathWords.add(item.comic.pathWord)) item,
         ];
-        final merged = added.isEmpty ? _items : [..._items, ...added];
+        final nextLen = _items.length + added.length;
         final nextOffset = _offset + data.list.length;
-        final nextTotal = data.total < merged.length
-            ? merged.length
-            : data.total;
+        final nextTotal = data.total < nextLen ? nextLen : data.total;
         final deltaLocal = added.isEmpty
             ? null
             : await _resolveLocalState(added);
@@ -246,21 +282,15 @@ extension _BookshelfSync on _BookshelfPageState {
         final cacheTime = _comicCacheTime ?? DateTime.now();
         _appendSearchIndex(added);
         _setState(() {
-          _items = merged;
-          if (deltaLocal != null) {
-            _updatedPathWords = {
-              ..._updatedPathWords,
-              ...deltaLocal.updatedPathWords,
-            };
-            _localReadChapterIds = {
-              ..._localReadChapterIds,
-              ...deltaLocal.readChapterIds,
-            };
-            _localLatestChapters = {
-              ..._localLatestChapters,
-              ...deltaLocal.latestChapterNames,
-            };
+          if (added.isNotEmpty) {
+            _items.addAll(added);
           }
+          if (deltaLocal != null) {
+            _updatedPathWords.addAll(deltaLocal.updatedPathWords);
+            _localReadChapterIds.addAll(deltaLocal.readChapterIds);
+            _localLatestChapters.addAll(deltaLocal.latestChapterNames);
+          }
+          _markDataDirty();
           ++_historyGeneration;
           _total = nextTotal;
           _offset = nextOffset > nextTotal ? nextTotal : nextOffset;
@@ -330,6 +360,7 @@ extension _BookshelfSync on _BookshelfPageState {
       _setState(() {
         _items = remaining;
         _updatedPathWords = nextUpdated;
+        _markDataDirty();
         _total = nextTotal;
         _offset = nextOffset;
       });

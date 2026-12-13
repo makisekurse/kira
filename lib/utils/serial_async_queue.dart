@@ -1,0 +1,93 @@
+import 'dart:async';
+import 'dart:io';
+
+/// 通用串行异步队列：保证同一资源的异步读写/落盘按入队顺序执行，
+/// 且前一个任务失败不会阻塞后续任务。
+class SerialAsyncQueue {
+  static final Future<void> _done = Future<void>.value();
+
+  Future<void>? _tail;
+
+  /// 当前是否无排队任务。
+  bool get isIdle => _tail == null;
+
+  /// 将 [action] 排到队尾串行执行，并返回其独立结果 Future。
+  /// 可选 [onError] 用于在队尾统一记录失败日志而不阻断后续任务。
+  Future<T> enqueue<T>(
+    FutureOr<T> Function() action, {
+    void Function(Object error, StackTrace stack)? onError,
+  }) {
+    final previous = _tail;
+    final operation = previous == null
+        ? Future<T>.sync(action)
+        : previous.then((_) => action());
+    late final Future<void> tail;
+    void releaseIfIdle() {
+      if (identical(_tail, tail)) _tail = null;
+    }
+
+    tail = operation.then<void>(
+      (_) => releaseIfIdle(),
+      onError: (Object error, StackTrace stack) {
+        releaseIfIdle();
+        onError?.call(error, stack);
+      },
+    );
+    _tail = tail;
+    return operation;
+  }
+
+  /// 等待当前所有已入队操作完成（忽略前序失败，避免阻塞 flush/shutdown）。
+  Future<void> drain() => _tail ?? _done;
+}
+
+Future<void> _atomicWrite(
+  File target,
+  Future<void> Function(File tmp) writer, {
+  String? tempSuffix,
+  bool createParent = true,
+}) async {
+  if (createParent) {
+    final parent = target.parent;
+    if (!await parent.exists()) {
+      await parent.create(recursive: true);
+    }
+  }
+  final tmp = File('${target.path}.${tempSuffix ?? 'tmp'}');
+  await writer(tmp);
+  try {
+    await tmp.rename(target.path);
+  } on FileSystemException {
+    if (await target.exists()) {
+      await target.delete();
+    }
+    await tmp.rename(target.path);
+  }
+}
+
+/// 原子写入字节到目标文件：先写入 `.tmp` 并 `flush: true`，再 rename 覆盖。
+/// 兼容 Windows 上 `rename` 无法直接覆盖已存在文件的行为。
+Future<void> atomicWriteBytes(
+  File target,
+  List<int> bytes, {
+  String? tempSuffix,
+  bool createParent = true,
+}) => _atomicWrite(
+  target,
+  (tmp) => tmp.writeAsBytes(bytes, flush: true),
+  tempSuffix: tempSuffix,
+  createParent: createParent,
+);
+
+/// 原子写入 UTF-8 字符串到目标文件。
+Future<void> atomicWriteString(
+  File target,
+  String content, {
+  String? tempSuffix,
+  bool createParent = true,
+}) => _atomicWrite(
+  target,
+  (tmp) => tmp.writeAsString(content, flush: true),
+  tempSuffix: tempSuffix,
+  createParent: createParent,
+);

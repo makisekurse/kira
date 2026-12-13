@@ -30,8 +30,10 @@ import '../utils/reading_history.dart';
 import '../utils/screen_layout.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_hero.dart';
 import '../widgets/comic_hero_tags.dart';
+import '../widgets/comic_info_chips.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/load_more_footer.dart';
@@ -117,8 +119,8 @@ class _BrowseHistoryPageStateHost extends ConsumerState<BrowseHistoryPage> {
             bottom: showNovel
                 ? TabBar(
                     tabs: [
-                      Tab(text: l10n.historyTabComic),
-                      Tab(text: l10n.historyTabNovel),
+                      Tab(text: l10n.comicTabLabel),
+                      Tab(text: l10n.novelTitle),
                     ],
                   )
                 : null,

@@ -28,7 +28,9 @@ import '../utils/comment_text.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
 import 'account_avatar.dart';
-import 'app_sheet.dart';
+import 'app_confirm_dialog.dart';
+import 'comment_action_sheet.dart';
+import 'comment_shared_widgets.dart';
 import 'comment_skeleton.dart';
 import 'error_retry_view.dart';
 import 'expandable_comment_text.dart';
@@ -37,7 +39,6 @@ import 'merged_comment_content.dart';
 import 'novel_comment_display.dart';
 import 'novel_paged_controller.dart';
 import 'novel_widgets.dart';
-import 'text_controller_scope.dart';
 
 part 'novel_comments_sheet_parts/comment_actions.dart';
 part 'novel_comments_sheet_parts/view.dart';
@@ -122,6 +123,17 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
   int _accountGeneration = 0;
   bool _posting = false;
   double _lastScrollOffset = 0;
+  List<NovelComment>? _cachedVisibleComments;
+  List<NovelCommentDisplayEntry>? _cachedGroupedEntries;
+
+  void _invalidateCommentCache() {
+    _cachedVisibleComments = null;
+    _cachedGroupedEntries = null;
+  }
+
+  void _invalidateGroupedCache() {
+    _cachedGroupedEntries = null;
+  }
 
   @override
   void initState() {
@@ -136,13 +148,17 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
             offset: offset,
           ),
       keyOf: (comment) => comment.id,
-    )..addListener(_rebuild);
-    _user.addListener(_onAccountChanged);
-    // 屏蔽词/黑名单/群广告开关变更后即时重过滤已加载的评论。
-    _user.addListener(_rebuild);
+    )..addListener(_onCommentsChanged);
+    // 统一监听账号切换与屏蔽词/黑名单/群广告开关变更，避免单次通知触发双重重建。
+    _user.addListener(_onUserChanged);
     _settings.addListener(_rebuild);
     _scroll.addListener(_handleScrollDirection);
     unawaited(_comments.refresh());
+  }
+
+  void _onCommentsChanged() {
+    _invalidateCommentCache();
+    _rebuild();
   }
 
   void _rebuild() {
@@ -173,26 +189,29 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
     return false;
   }
 
-  void _onAccountChanged() {
-    if (!mounted || _token == _user.copyToken) return;
-    _token = _user.copyToken;
-    ++_accountGeneration;
-    _posting = false;
-    final dialog = _postDialog;
-    _postDialog = null;
-    if (dialog != null && dialog.isActive) {
-      dialog.navigator?.removeRoute(dialog);
+  void _onUserChanged() {
+    if (!mounted) return;
+    _invalidateCommentCache();
+    if (_token != _user.copyToken) {
+      _token = _user.copyToken;
+      ++_accountGeneration;
+      _posting = false;
+      final dialog = _postDialog;
+      _postDialog = null;
+      if (dialog != null && dialog.isActive) {
+        dialog.navigator?.removeRoute(dialog);
+      }
+      _replyStates.clear();
+      _replyRequests.clear();
+      _comments.clear();
+      unawaited(_comments.loadMore());
     }
-    _replyStates.clear();
-    _replyRequests.clear();
-    _comments.clear();
-    unawaited(_comments.loadMore());
+    _rebuild();
   }
 
   @override
   void dispose() {
-    _user.removeListener(_onAccountChanged);
-    _user.removeListener(_rebuild);
+    _user.removeListener(_onUserChanged);
     _settings.removeListener(_rebuild);
     _scroll.removeListener(_handleScrollDirection);
     _scroll.dispose();
@@ -287,6 +306,7 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
         if (target != null) {
           final current = _replyStateOf(rootId);
           setState(() {
+            _invalidateGroupedCache();
             _replyStates[rootId] = current.copyWith(
               expanded: true,
               total: _replyCount(target, current) + 1,
@@ -347,117 +367,27 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
 
     final generation = _accountGeneration;
     final isReply = replyTo != null;
-    final title = isReply
-        ? l10n.novelCommentReplyTitle(_displayName(replyTo))
-        : l10n.novelPostComment;
-    final hintText = isReply
-        ? l10n.novelCommentReplyHint(_displayName(replyTo))
-        : l10n.novelWriteComment;
-
-    var submitting = false;
-    String? errorText;
-
-    Future<void> submit(
-      BuildContext dialogContext,
-      StateSetter setLocal,
-      TextEditingController controller,
-    ) async {
-      if (!mounted || generation != _accountGeneration) return;
-      final content = controller.text.trim();
-      if (!CommentText.isValid(content)) {
-        setLocal(() => errorText = l10n.chapterCommentsLengthRange);
-        return;
-      }
-      setLocal(() {
-        submitting = true;
-        errorText = null;
-      });
-      final posted = await _post(content, replyId: isReply ? replyTo.id : null);
-      if (!mounted || generation != _accountGeneration) return;
-      if (posted && dialogContext.mounted) {
-        Navigator.of(dialogContext).pop();
-      } else if (dialogContext.mounted) {
-        setLocal(() => submitting = false);
-      }
-    }
-
     final dialog = DialogRoute<void>(
       context: context,
-      builder: (dialogContext) => TextControllerScope(
-        builder: (dialogContext, controller) => StatefulBuilder(
-          builder: (dialogContext, setLocal) {
-            final canSubmit =
-                !submitting && CommentText.isValid(controller.text);
-            return AlertDialog(
-              title: Text(title),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (isReply) ...[
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            dialogContext,
-                          ).colorScheme.surfaceContainerLow,
-                          borderRadius: AppRadius.mdR,
-                        ),
-                        child: Text(
-                          replyTo.comment,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(dialogContext).textTheme.bodySmall,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                    ],
-                    TextField(
-                      controller: controller,
-                      autofocus: true,
-                      enabled: !submitting,
-                      minLines: 3,
-                      maxLines: 6,
-                      maxLength: CommentText.maxLength,
-                      inputFormatters: [
-                        LengthLimitingTextInputFormatter(CommentText.maxLength),
-                      ],
-                      textInputAction: TextInputAction.newline,
-                      decoration: InputDecoration(
-                        hintText: hintText,
-                        helperText: l10n.chapterCommentsLengthHelper,
-                        errorText: errorText,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setLocal(() => errorText = null),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: submitting
-                      ? null
-                      : () => Navigator.of(dialogContext).pop(),
-                  child: Text(l10n.cancelButton),
-                ),
-                FilledButton(
-                  key: const ValueKey('novel-comment-submit'),
-                  onPressed: canSubmit
-                      ? () => submit(dialogContext, setLocal, controller)
-                      : null,
-                  child: submitting
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(isReply ? l10n.novelReply : l10n.novelPostComment),
-                ),
-              ],
-            );
-          },
-        ),
+      builder: (_) => CommentPostDialog(
+        title: isReply
+            ? l10n.novelCommentReplyTitle(_displayName(replyTo))
+            : l10n.novelPostComment,
+        hintText: isReply
+            ? l10n.novelCommentReplyHint(_displayName(replyTo))
+            : l10n.novelWriteComment,
+        submitLabel: isReply ? l10n.novelReply : l10n.novelPostComment,
+        replyQuote: isReply ? replyTo.comment : null,
+        submitKey: const ValueKey('novel-comment-submit'),
+        onSubmit: (content) async {
+          if (!mounted || generation != _accountGeneration) return '';
+          final posted = await _post(
+            content,
+            replyId: isReply ? replyTo.id : null,
+          );
+          if (!mounted || generation != _accountGeneration) return '';
+          return posted ? null : '';
+        },
       ),
     );
     _postDialog = dialog;
@@ -545,6 +475,7 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
       visibleReplies.sort((a, b) => a.createAt.compareTo(b.createAt));
       final latest = _replyStateOf(comment.id);
       setState(() {
+        _invalidateGroupedCache();
         _replyStates[comment.id] = latest.copyWith(
           loading: false,
           loadingMore: false,
@@ -575,52 +506,26 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
 
   // ── Settings ───────────────────────────────────────────────────────────
 
-  Future<void> _showSettings() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-      ),
-      builder: (sheetContext) {
-        final sheetSize = MediaQuery.sizeOf(sheetContext);
-        // 键盘弹出时面板顶边保持不动、底边抬到输入法上方，否则输入法
-        // 会盖住面板底部的屏蔽词输入框（与漫画评论区同款处理）。
-        final keyboard = MediaQuery.viewInsetsOf(sheetContext).bottom;
-        final sheetHeight = (sheetSize.height * 0.85 - keyboard)
-            .clamp(0.0, sheetSize.height)
-            .toDouble();
-        return Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: EdgeInsets.only(bottom: keyboard),
-            child: SizedBox(
-              width: sheetSize.width,
-              height: sheetHeight,
-              child: CommentSettingsPanel(
-                isChapterComments: false,
-                useCompactLayout: false,
-                showUserAvatar: _settings.showAvatar,
-                showUserName: _settings.showUserName,
-                showCommentTime: _settings.showTime,
-                commentFontScale: _settings.fontScale,
-                commentPreload: false,
-                commentInitialPages: 2,
-                onLayoutChanged: (_) {},
-                onShowAvatarChanged: _settings.setShowAvatar,
-                onShowUserNameChanged: _settings.setShowUserName,
-                onShowCommentTimeChanged: _settings.setShowTime,
-                onFontScaleChanged: _settings.setFontScale,
-                onPreloadChanged: (_) {},
-                onInitialPagesChanged: (_) {},
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Future<void> _showSettings() => showCommentSettingsModal(
+    context,
+    child: CommentSettingsPanel(
+      isChapterComments: false,
+      useCompactLayout: false,
+      showUserAvatar: _settings.showAvatar,
+      showUserName: _settings.showUserName,
+      showCommentTime: _settings.showTime,
+      commentFontScale: _settings.fontScale,
+      commentPreload: false,
+      commentInitialPages: 2,
+      onLayoutChanged: (_) {},
+      onShowAvatarChanged: _settings.setShowAvatar,
+      onShowUserNameChanged: _settings.setShowUserName,
+      onShowCommentTimeChanged: _settings.setShowTime,
+      onFontScaleChanged: _settings.setFontScale,
+      onPreloadChanged: (_) {},
+      onInitialPagesChanged: (_) {},
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

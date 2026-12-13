@@ -17,12 +17,14 @@ import '../utils/comment_text.dart';
 import '../utils/network_error.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_sheet.dart';
+import '../widgets/comment_action_sheet.dart';
+import '../widgets/comment_shared_widgets.dart';
 import '../widgets/comment_skeleton.dart';
 import '../widgets/expandable_comment_text.dart';
 import '../widgets/load_more_footer.dart';
 import '../widgets/merged_comment_content.dart';
-import '../widgets/text_controller_scope.dart';
 import 'chapter_comments/comment_paging.dart';
 import 'chapter_comments/comment_scroll_behavior.dart';
 import 'chapter_comments_sheet.dart'
@@ -340,55 +342,18 @@ class _ComicCommentsSheetState extends State<ComicCommentsSheet>
     }
 
     if (_error != null && _comments.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.forum_outlined, size: 40, color: cs.onSurfaceVariant),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                l10n.comicCommentLoadFailed,
-                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _error!,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton.tonal(
-                onPressed: _loadComments,
-                child: Text(l10n.retryButton),
-              ),
-            ],
-          ),
-        ),
+      return CommentStatePlaceholder(
+        title: l10n.novelCommentsFailed,
+        subtitle: _error!,
+        retryLabel: l10n.retryButton,
+        onRetry: _loadComments,
       );
     }
 
     if (_comments.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.forum_outlined, size: 40, color: cs.onSurfaceVariant),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              l10n.chapterCommentsEmptyTitle,
-              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.comicCommentEmptySubtitle,
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-          ],
-        ),
+      return CommentStatePlaceholder(
+        title: l10n.chapterCommentsEmptyTitle,
+        subtitle: l10n.comicCommentEmptySubtitle,
       );
     }
 
@@ -537,41 +502,14 @@ class _ComicCommentsSheetState extends State<ComicCommentsSheet>
     _ComicReplyState replyState,
   ) {
     final l10n = AppLocalizations.of(context)!;
-    final actionStyle = tt.bodyMedium?.copyWith(
-      color: cs.onSurfaceVariant,
-      fontWeight: FontWeight.w500,
-    );
-
-    return InkWell(
-      borderRadius: AppRadius.fullR,
+    return CommentExpandRepliesButton(
+      expanded: replyState.expanded,
+      label: replyState.expanded
+          ? l10n.comicCommentCollapseReplies
+          : l10n.comicCommentExpandReplies(_knownReplyCount(comment)),
       onTap: () => _toggleReplies(comment),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              replyState.expanded
-                  ? Icons.keyboard_arrow_up_rounded
-                  : Icons.keyboard_arrow_down_rounded,
-              size: 18,
-              color: cs.onSurfaceVariant,
-            ),
-            const SizedBox(width: 2),
-            Text(
-              replyState.expanded
-                  ? l10n.comicCommentCollapseReplies
-                  : l10n.comicCommentExpandReplies(_knownReplyCount(comment)),
-              style: actionStyle,
-            ),
-          ],
-        ),
-      ),
     );
   }
-
-  static const _mergedCommentSheetMaxHeightFactor = 0.5;
-  static const _commentRowSpacing = 8.0;
 
   /// 解析评论时间字符串，失败返回 null。
   static DateTime? _parseCommentTime(String dateStr) {

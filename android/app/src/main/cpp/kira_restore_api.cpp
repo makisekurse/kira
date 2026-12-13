@@ -1,19 +1,12 @@
 #include "kira_restore_internal.h"
+#include "kira_native_common.h"
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <fstream>
-#include <mutex>
-
-#ifdef __ANDROID__
-#include <sys/resource.h>
-#endif
 
 namespace kira_restore {
 
@@ -21,48 +14,18 @@ namespace {
 
 constexpr int32_t kMinRestoreDimension = 8;
 constexpr int64_t kMaxRestoreUiYieldMs = 600;
-std::atomic<int32_t> g_restore_cancel_gen{0};
-std::atomic<int32_t> g_restore_ui_busy{0};
-std::mutex g_restore_ui_busy_mu;
-std::condition_variable g_restore_ui_busy_cv;
+kira_native::UiYieldGate g_gate;
 
-void lowerRestoreWorkerThreadPriority() {
-#ifdef __ANDROID__
-  thread_local bool priority_lowered = false;
-  if (!priority_lowered) {
-    priority_lowered = true;
-    setpriority(PRIO_PROCESS, 0, 10);
-  }
-#endif
+inline void lowerRestoreWorkerThreadPriority() {
+  kira_native::lowerWorkerThreadPriority();
 }
 
-bool isRestoreCancelled(int32_t expected_gen) {
-  return expected_gen > 0 &&
-         g_restore_cancel_gen.load(std::memory_order_acquire) != expected_gen;
+inline bool waitWhileRestoreUiBusy(int32_t expected_gen) {
+  return g_gate.waitWhileUiBusy(nullptr, expected_gen, kMaxRestoreUiYieldMs);
 }
 
-bool waitWhileRestoreUiBusy(int32_t expected_gen) {
-  if (g_restore_ui_busy.load(std::memory_order_acquire) == 0) {
-    return isRestoreCancelled(expected_gen);
-  }
-  const auto deadline = std::chrono::steady_clock::now() +
-                        std::chrono::milliseconds(kMaxRestoreUiYieldMs);
-  std::unique_lock<std::mutex> lock(g_restore_ui_busy_mu);
-  while (g_restore_ui_busy.load(std::memory_order_acquire) != 0) {
-    if (isRestoreCancelled(expected_gen)) return true;
-    const auto now = std::chrono::steady_clock::now();
-    if (now >= deadline) break;
-    const auto step = std::min(deadline, now + std::chrono::milliseconds(25));
-    g_restore_ui_busy_cv.wait_until(lock, step);
-  }
-  return isRestoreCancelled(expected_gen);
-}
-
-void copyError(const std::string& msg, char* buf, size_t cap) {
-  if (!buf || cap == 0) return;
-  const size_t n = std::min(msg.size(), cap - 1);
-  std::memcpy(buf, msg.data(), n);
-  buf[n] = '\0';
+inline void copyError(const std::string& msg, char* buf, size_t cap) {
+  kira_native::copyError(msg, buf, cap);
 }
 
 struct PackReader {
@@ -889,34 +852,19 @@ int32_t kira_restore_set_cache_dir(KiraRestoreEngine* engine,
 }
 
 int32_t kira_restore_bump_generation(void) {
-  const int32_t next = kira_restore::g_restore_cancel_gen.fetch_add(
-                           1, std::memory_order_acq_rel) +
-                       1;
-  {
-    std::lock_guard<std::mutex> lock(kira_restore::g_restore_ui_busy_mu);
-  }
-  kira_restore::g_restore_ui_busy_cv.notify_all();
-  return next;
+  return kira_restore::g_gate.bumpGeneration();
 }
 
 int32_t kira_restore_current_generation(void) {
-  return kira_restore::g_restore_cancel_gen.load(std::memory_order_acquire);
+  return kira_restore::g_gate.currentGeneration();
 }
 
 void kira_restore_set_ui_busy(int32_t busy) {
-  const int32_t normalized = busy != 0 ? 1 : 0;
-  const int32_t prev = kira_restore::g_restore_ui_busy.exchange(
-      normalized, std::memory_order_acq_rel);
-  if (prev != 0 && normalized == 0) {
-    {
-      std::lock_guard<std::mutex> lock(kira_restore::g_restore_ui_busy_mu);
-    }
-    kira_restore::g_restore_ui_busy_cv.notify_all();
-  }
+  kira_restore::g_gate.setUiBusy(busy);
 }
 
 int32_t kira_restore_is_ui_busy(void) {
-  return kira_restore::g_restore_ui_busy.load(std::memory_order_acquire);
+  return kira_restore::g_gate.isUiBusy();
 }
 
 int32_t kira_restore_load_model(KiraRestoreEngine* engine,

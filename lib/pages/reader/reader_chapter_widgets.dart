@@ -6,16 +6,20 @@ final _chapterActionButtonStyle = ReaderChrome.outlinedActionStyle;
 /// Shared primary button style for "next chapter" actions.
 final _chapterPrimaryButtonStyle = ReaderChrome.filledActionStyle;
 
-/// Action buttons shown in chapter dividers: catalog and comments.
+/// Action buttons shown in chapter dividers: catalog, comments, and optional next chapter.
 class _ChapterDividerActions extends StatelessWidget {
   final int commentCount;
   final VoidCallback onCatalog;
   final VoidCallback onComments;
+  final bool hasNext;
+  final VoidCallback? onNextChapter;
 
   const _ChapterDividerActions({
     required this.commentCount,
     required this.onCatalog,
     required this.onComments,
+    this.hasNext = false,
+    this.onNextChapter,
   });
 
   @override
@@ -40,6 +44,13 @@ class _ChapterDividerActions extends StatelessWidget {
           ),
           style: _chapterActionButtonStyle,
         ),
+        if (hasNext)
+          FilledButton.icon(
+            onPressed: onNextChapter,
+            icon: const Icon(Icons.skip_next),
+            label: Text(l10n.chapterCommentsNext),
+            style: _chapterPrimaryButtonStyle,
+          ),
       ],
     );
   }
@@ -49,6 +60,48 @@ class _ChapterDividerActions extends StatelessWidget {
 /// 最后一话的「加载下一话」位置同样渲染本条（仅按钮行），
 /// 追加下一话完成替换时内容不变，不会产生跳动。
 const double _chapterBridgeStripHeight = 80;
+
+/// 连续阅读滚动模式的章间/链首桥接容器：横向随内容收缩，竖向固定紧凑高度。
+class _ChapterBridgeStrip extends StatelessWidget {
+  final bool isHorizontalScroll;
+  final double tailExtent;
+  final Widget child;
+
+  const _ChapterBridgeStrip({
+    required this.isHorizontalScroll,
+    required this.tailExtent,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final padded = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: child,
+    );
+    if (isHorizontalScroll) {
+      // 横向滚动时随内容收缩，不占满整屏宽；item 高度被列表紧约束为视口高，
+      // Column 撑满高度后竖直居中，避免 Align/Center 撑满宽度。
+      return ColoredBox(
+        color: ReaderChrome.surface,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: tailExtent),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [padded],
+          ),
+        ),
+      );
+    }
+    return ColoredBox(
+      color: ReaderChrome.surface,
+      child: SizedBox(
+        height: _chapterBridgeStripHeight,
+        child: Center(child: padded),
+      ),
+    );
+  }
+}
 
 /// 直接进入下一话模式下，滚动阅读两话之间的轻量章节分割条。
 class _MinimalChapterBreak extends StatelessWidget {
@@ -122,47 +175,15 @@ class _ChapterDivider extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final actions = _ChapterDividerActions(
+  Widget build(BuildContext context) => _ChapterBridgeStrip(
+    isHorizontalScroll: isHorizontalScroll,
+    tailExtent: tailExtent,
+    child: _ChapterDividerActions(
       commentCount: commentCount,
       onCatalog: onCatalog,
       onComments: onComments,
-    );
-
-    if (isHorizontalScroll) {
-      // 与末尾空白页一致：横向滚动时随内容收缩，不占满整屏宽；
-      // item 高度被列表紧约束为视口高，内容保持竖直居中。
-      // 不能套 Align/Center：宽度有界时它们会撑满约束，退回整屏宽。
-      return ColoredBox(
-        color: ReaderChrome.surface,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: tailExtent),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: actions,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ColoredBox(
-      color: ReaderChrome.surface,
-      child: SizedBox(
-        height: _chapterBridgeStripHeight,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: actions,
-          ),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 /// "First chapter" header shown when there is no previous chapter.
@@ -178,24 +199,21 @@ class _FirstChapterHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final message = Center(
-      child: Text(
-        l10n.readerAlreadyFirstChapter,
-        style: const TextStyle(
-          color: ReaderChrome.onSurfaceSubtle,
-          fontSize: 14,
+    final message = Padding(
+      padding: const EdgeInsets.all(32),
+      child: Center(
+        child: Text(
+          l10n.readerAlreadyFirstChapter,
+          style: const TextStyle(
+            color: ReaderChrome.onSurfaceSubtle,
+            fontSize: 14,
+          ),
         ),
       ),
     );
-
-    if (isHorizontalScroll) {
-      return SizedBox(
-        width: tailExtent,
-        child: Padding(padding: const EdgeInsets.all(32), child: message),
-      );
-    }
-
-    return Padding(padding: const EdgeInsets.all(32), child: message);
+    return isHorizontalScroll
+        ? SizedBox(width: tailExtent, child: message)
+        : message;
   }
 }
 
@@ -216,116 +234,47 @@ class _PrevChapterHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final message = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (isLoading) ...[
-          const SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
+    return _ChapterBridgeStrip(
+      isHorizontalScroll: isHorizontalScroll,
+      tailExtent: tailExtent,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isLoading) ...[
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: ReaderChrome.onSurfaceSubtle,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+          ],
+          Text(
+            isLoading
+                ? l10n.readerLoadingPrevChapter
+                : l10n.readerScrollUpPrevChapter,
+            style: const TextStyle(
               color: ReaderChrome.onSurfaceSubtle,
+              fontSize: 14,
             ),
           ),
-          const SizedBox(width: AppSpacing.sm),
         ],
-        Text(
-          isLoading
-              ? l10n.readerLoadingPrevChapter
-              : l10n.readerScrollUpPrevChapter,
-          style: const TextStyle(
-            color: ReaderChrome.onSurfaceSubtle,
-            fontSize: 14,
-          ),
-        ),
-      ],
-    );
-
-    if (isHorizontalScroll) {
-      // 与章间分隔条一致：横向滚动时随内容收缩，不占满整屏宽；
-      // item 高度被列表紧约束为视口高，Column 撑满高度后竖直居中。
-      // 不能套 Align/Center：宽度有界时它们会撑满约束，退回整屏宽。
-      return ColoredBox(
-        color: ReaderChrome.surface,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: tailExtent),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: message,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ColoredBox(
-      color: ReaderChrome.surface,
-      child: SizedBox(
-        height: _chapterBridgeStripHeight,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: message,
-          ),
-        ),
       ),
     );
   }
 }
 
 /// End-of-chapter action row: catalog, comments, and optional next chapter.
-class _ChapterEndActionsRow extends StatelessWidget {
-  final bool hasNext;
-  final int commentCount;
-  final VoidCallback onCatalog;
-  final VoidCallback onComments;
-  final VoidCallback? onNextChapter;
-
+class _ChapterEndActionsRow extends _ChapterDividerActions {
   const _ChapterEndActionsRow({
-    required this.hasNext,
-    required this.commentCount,
-    required this.onCatalog,
-    required this.onComments,
-    this.onNextChapter,
+    required super.hasNext,
+    required super.commentCount,
+    required super.onCatalog,
+    required super.onComments,
+    super.onNextChapter,
   });
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        OutlinedButton.icon(
-          onPressed: onCatalog,
-          icon: const Icon(Icons.list),
-          label: Text(l10n.chapterCommentsCatalog),
-          style: _chapterActionButtonStyle,
-        ),
-        OutlinedButton.icon(
-          onPressed: onComments,
-          icon: const Icon(Icons.forum_outlined),
-          label: Text(
-            commentCount > 0 ? '$commentCount' : l10n.chapterCommentsComment,
-          ),
-          style: _chapterActionButtonStyle,
-        ),
-        if (hasNext)
-          FilledButton.icon(
-            onPressed: onNextChapter,
-            icon: const Icon(Icons.skip_next),
-            label: Text(l10n.chapterCommentsNext),
-            style: _chapterPrimaryButtonStyle,
-          ),
-      ],
-    );
-  }
 }
 
 /// 翻页模式独立章末过渡页：全屏居中展示章节完成信息与目录/评论/下一话操作，

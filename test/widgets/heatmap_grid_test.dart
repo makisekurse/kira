@@ -4,23 +4,24 @@ import 'package:kira/widgets/heatmap_grid.dart';
 
 import '../test_helpers.dart';
 
+HeatmapCellsPainter _painter(WidgetTester tester) {
+  final customPaint = find.descendant(
+    of: find.byType(HeatmapGrid),
+    matching: find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is HeatmapCellsPainter,
+    ),
+  );
+  expect(customPaint, findsOneWidget);
+  return tester.widget<CustomPaint>(customPaint).painter!
+      as HeatmapCellsPainter;
+}
+
 Color _cellColor(WidgetTester tester, String tooltipMessage) {
-  final tooltip = find.byWidgetPredicate(
-    (widget) => widget is Tooltip && widget.message == tooltipMessage,
-  );
-  expect(tooltip, findsOneWidget);
-
-  final decoratedBox = find.descendant(
-    of: tooltip,
-    matching: find.byType(DecoratedBox),
-  );
-  expect(decoratedBox, findsOneWidget);
-
-  final decoration = tester.widget<DecoratedBox>(decoratedBox).decoration;
-  if (decoration is! BoxDecoration || decoration.color == null) {
-    fail('Heatmap cell must have a BoxDecoration with a color.');
-  }
-  return decoration.color!;
+  final cells = _painter(
+    tester,
+  ).cells.where((c) => c.tooltipMessage == tooltipMessage).toList();
+  expect(cells, hasLength(1));
+  return cells.single.color;
 }
 
 void main() {
@@ -82,5 +83,29 @@ void main() {
       primary.withValues(alpha: 0.75),
     );
     expect(_cellColor(tester, '2020-01-12 · 301 页'), primary);
+
+    // 验证单击单元格仍会弹出包含当日页数的 Tooltip。
+    final paintFinder = find.descendant(
+      of: find.byType(HeatmapGrid),
+      matching: find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is HeatmapCellsPainter,
+      ),
+    );
+    final painter = _painter(tester);
+    final targetCell = painter.cells.firstWhere(
+      (c) => c.tooltipMessage == '2020-01-12 · 301 页',
+    );
+    final stride = painter.cellSize + painter.cellGap;
+    final topLeft = tester.getTopLeft(paintFinder);
+    await tester.tapAt(
+      topLeft +
+          Offset(
+            targetCell.week * stride + painter.cellSize / 2,
+            targetCell.row * stride + painter.cellSize / 2,
+          ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('2020-01-12 · 301 页'), findsOneWidget);
   });
 }

@@ -42,13 +42,10 @@ import '../utils/sr_disk_cache.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
 import '../widgets/app_sheet.dart';
-import '../widgets/collapsible_content.dart';
-import '../widgets/collapsible_switch_tile.dart';
+import '../widgets/comic_reader_settings_body.dart';
 import '../widgets/image_reveal_hold.dart';
 import '../widgets/pinch_zoomable.dart';
-import '../widgets/reader_settings_fold.dart';
 import '../widgets/reader_status_overlay.dart';
-import '../widgets/reader_status_settings.dart';
 import '../widgets/settings_section.dart';
 import 'chapter_comments_sheet.dart';
 import 'reader/chain_scroll_layout.dart';
@@ -71,7 +68,6 @@ part 'reader/reader_chain.dart';
 part 'reader/reader_chapter_data.dart';
 part 'reader/reader_chapter_widgets.dart';
 part 'reader/reader_comments_data.dart';
-part 'reader/reader_image_cache.dart';
 part 'reader/reader_image_pipeline.dart';
 part 'reader/reader_page_mode.dart';
 part 'reader/reader_scroll_mode.dart';
@@ -80,7 +76,7 @@ part 'reader/reader_top_bar.dart';
 part 'reader/reader_widgets.dart';
 
 /// 阅读统计：图片 URL → 归属（漫画 + 章节）。章节加载时登记，图片网络加载
-/// 完成时（`_ReaderImageFileService`）按 URL 反查归属计数。命中缓存不会走到
+/// 完成时（`SharedReaderImageCache`）按 URL 反查归属计数。命中缓存不会走到
 /// 请求层，天然不计入。每次整章加载时清空重建，长度有界。
 final Map<String, ({String pathWord, String chapterUuid})>
 _statsImageOwnerByUrl = {};
@@ -1077,11 +1073,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       }
     }
 
-    final quickPairingTarget = _currentQuickPairingTarget;
+    final effectiveShowToolbar = _showToolbar && !_qualityPanelOpen;
+    final quickPairingTarget = effectiveShowToolbar
+        ? _currentQuickPairingTarget
+        : null;
     final quickPairingActive =
         quickPairingTarget != null &&
         (_pairingRestarts[_currentUuid]?.contains(quickPairingTarget) ?? false);
-    final effectiveShowToolbar = _showToolbar && !_qualityPanelOpen;
 
     final content = AnnotatedRegion<SystemUiOverlayStyle>(
       value: effectiveShowToolbar

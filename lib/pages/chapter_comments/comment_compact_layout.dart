@@ -10,13 +10,30 @@ extension _ChapterCommentCompactLayout on _ChapterCommentsSheetState {
 
     final textTheme = Theme.of(context).textTheme;
     final textScaler = MediaQuery.textScalerOf(context);
+    final l10n = AppLocalizations.of(context)!;
+    final cacheKey = (
+      identityHashCode(entries),
+      entries.length,
+      maxWidth.toStringAsFixed(1),
+      textScaler,
+      _showUserAvatar,
+      _showUserName,
+      _showCommentTime,
+      _commentFontScale,
+      l10n.localeName,
+    );
+    if (_cachedCompactRows != null && _cachedCompactRowsKey == cacheKey) {
+      return _cachedCompactRows!;
+    }
+
     const minWidth = 108.0;
     const compactCardHorizontalPadding = 20.0;
     const compactTextWidthBuffer = 10.0;
     final preferredMaxWidth = maxWidth * 0.8;
+    final compactBodyStyle = buildCommentBodyStyle(textTheme, compact: true);
+    final labelSmall = textTheme.labelSmall;
 
     final estimatedWidths = entries.map((entry) {
-      final compactBodyStyle = buildCommentBodyStyle(textTheme, compact: true);
       final bodyWidth = _measureTextWidth(
         entry.content,
         compactBodyStyle,
@@ -28,6 +45,9 @@ extension _ChapterCommentCompactLayout on _ChapterCommentsSheetState {
         context,
         entry,
         preferredMaxWidth,
+        labelSmall: labelSmall,
+        textScaler: textScaler,
+        l10n: l10n,
       );
 
       var contentWidth = bodyWidth > headerWidth ? bodyWidth : headerWidth;
@@ -104,16 +124,19 @@ extension _ChapterCommentCompactLayout on _ChapterCommentsSheetState {
     }
 
     pushRow();
+    _cachedCompactRows = rows;
+    _cachedCompactRowsKey = cacheKey;
     return rows;
   }
 
   double _estimateCompactHeaderWidth(
     BuildContext context,
     ChapterCommentDisplayEntry entry,
-    double maxWidth,
-  ) {
-    final textTheme = Theme.of(context).textTheme;
-    final textScaler = MediaQuery.textScalerOf(context);
+    double maxWidth, {
+    required TextStyle? labelSmall,
+    required TextScaler textScaler,
+    required AppLocalizations l10n,
+  }) {
     final showCountTag = _shouldShowMergedCountTag(entry.count);
 
     if (entry.isMerged) {
@@ -154,7 +177,7 @@ extension _ChapterCommentCompactLayout on _ChapterCommentsSheetState {
     if (_showUserName) {
       width += _measureTextWidth(
         entry.primaryComment.userName,
-        textTheme.labelSmall,
+        labelSmall,
         textScaler,
         maxWidth,
       );
@@ -163,8 +186,8 @@ extension _ChapterCommentCompactLayout on _ChapterCommentsSheetState {
 
     if (_showCommentTime) {
       width += _measureTextWidth(
-        TimeFormat.relativeOf(entry.createAt, AppLocalizations.of(context)!),
-        textTheme.labelSmall,
+        TimeFormat.relativeOf(entry.createAt, l10n),
+        labelSmall,
         textScaler,
         maxWidth,
       );

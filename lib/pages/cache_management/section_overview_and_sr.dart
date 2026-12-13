@@ -226,7 +226,7 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
   final VoidCallback onResetSkipConfirm;
 
   String _limitLabel(AppLocalizations l10n, int mb) {
-    if (mb <= 0) return l10n.cacheSrDiskLimitUnlimited;
+    if (mb <= 0) return l10n.backupRetentionUnlimited;
     if (mb >= 1024 && mb % 1024 == 0) return '${mb ~/ 1024} GB';
     return '$mb MB';
   }

@@ -103,7 +103,7 @@ class BackupController extends ChangeNotifier {
   /// outside [_run]: it must never block or compete with a real backup.
   Future<Map<BackupCategory, BackupCategorySummary>> measureCategories() async {
     final snapshot = await service.capture();
-    return measureBackupCategories(snapshot);
+    return compute(measureBackupCategories, snapshot);
   }
 
   Future<PreparedBackup> prepare(Set<BackupCategory> categories) =>

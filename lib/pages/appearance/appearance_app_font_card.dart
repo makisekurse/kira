@@ -69,27 +69,14 @@ class _AppFontCardState extends State<_AppFontCard> {
       // Local-only entries (downloaded fonts dropped from the catalog) have
       // no download URL; without a file there is nothing to select.
       if (font == null || font.url.isEmpty) return;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) {
-          final l10n = AppLocalizations.of(ctx)!;
-          return AlertDialog(
-            title: Text(l10n.appearanceFontDownloadTitle),
-            content: Text(l10n.appearanceFontDownloadPrompt(font.name)),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(l10n.cancelButton),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(l10n.appearanceFontDownloadTooltip),
-              ),
-            ],
-          );
-        },
+      final l10n = AppLocalizations.of(context)!;
+      final confirmed = await showConfirmDialog(
+        context,
+        title: l10n.appearanceFontDownloadTooltip,
+        content: l10n.appearanceFontDownloadPrompt(font.name),
+        confirmLabel: l10n.appearanceFontDownloadTooltip,
       );
-      if (confirmed != true) return;
+      if (!confirmed) return;
       await _downloadFont(fontName);
       if (!(_downloadedCache[fontName] ?? false)) return;
     }
@@ -129,32 +116,17 @@ class _AppFontCardState extends State<_AppFontCard> {
   Future<void> _deleteFont(RemoteFontInfo font) async {
     final l10n = AppLocalizations.of(context)!;
     final isCustom = font.isCustom;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          isCustom
-              ? l10n.appearanceCustomFontRemoveTitle
-              : l10n.appearanceFontDeleteTitle,
-        ),
-        content: Text(
-          isCustom
-              ? l10n.appearanceCustomFontRemoveContent(font.name)
-              : l10n.appearanceFontDeleteContent(font.name),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.confirmButton),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirmDialog(
+      context,
+      title: isCustom
+          ? l10n.appearanceCustomFontRemoveTitle
+          : l10n.appearanceFontDeleteTitle,
+      content: isCustom
+          ? l10n.appearanceCustomFontRemoveContent(font.name)
+          : l10n.appearanceFontDeleteContent(font.name),
+      confirmLabel: l10n.confirmButton,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
 
     if (widget.user.theme.appFontFamily == font.name) {
       await widget.user.theme.setAppFontFamily(FontManager.defaultFontId);
@@ -518,7 +490,7 @@ class _AppFontCardState extends State<_AppFontCard> {
     if (font.isCustom) {
       parts.add(
         Text(
-          l10n.appearanceCustomFontBadge,
+          l10n.networkCopyLoginDomainCustom,
           style: TextStyle(
             color: colorScheme.primary,
             fontWeight: FontWeight.w500,

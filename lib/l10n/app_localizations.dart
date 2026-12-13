@@ -235,12 +235,6 @@ abstract class AppLocalizations {
   /// **'没有找到相关漫画，试试其他关键词'**
   String get searchEmptyResults;
 
-  /// No description provided for @searchRequestFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'搜索失败，请重试'**
-  String get searchRequestFailed;
-
   /// No description provided for @discoverEmptyResults.
   ///
   /// In zh, this message translates to:
@@ -613,23 +607,11 @@ abstract class AppLocalizations {
   /// **'批量管理'**
   String get batchManage;
 
-  /// No description provided for @comicLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'漫画'**
-  String get comicLabel;
-
   /// No description provided for @hasUpdate.
   ///
   /// In zh, this message translates to:
   /// **'有更新'**
   String get hasUpdate;
-
-  /// No description provided for @updateBadge.
-  ///
-  /// In zh, this message translates to:
-  /// **'更新'**
-  String get updateBadge;
 
   /// No description provided for @refreshedAt.
   ///
@@ -654,12 +636,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'按阅读'**
   String get sortByRead;
-
-  /// No description provided for @sortLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'排序'**
-  String get sortLabel;
 
   /// No description provided for @sortMethod.
   ///
@@ -1141,12 +1117,6 @@ abstract class AppLocalizations {
   /// **'刷新失败，请重试'**
   String get userInfoRefreshFailedToast;
 
-  /// No description provided for @userInfoRefreshFailedDetail.
-  ///
-  /// In zh, this message translates to:
-  /// **'刷新失败：{detail}'**
-  String userInfoRefreshFailedDetail(String detail);
-
   /// No description provided for @tokenUnavailableToast.
   ///
   /// In zh, this message translates to:
@@ -1249,12 +1219,6 @@ abstract class AppLocalizations {
   /// **'主题模式'**
   String get appearanceThemeMode;
 
-  /// No description provided for @appearanceSystemMode.
-  ///
-  /// In zh, this message translates to:
-  /// **'系统'**
-  String get appearanceSystemMode;
-
   /// No description provided for @appearanceLightMode.
   ///
   /// In zh, this message translates to:
@@ -1291,12 +1255,6 @@ abstract class AppLocalizations {
   /// **'主题风格'**
   String get appearanceThemeStyle;
 
-  /// No description provided for @appearanceThemeColor.
-  ///
-  /// In zh, this message translates to:
-  /// **'主题配色'**
-  String get appearanceThemeColor;
-
   /// No description provided for @appearanceDynamicColor.
   ///
   /// In zh, this message translates to:
@@ -1332,12 +1290,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'自动（跟随系统）'**
   String get appearanceAutoSystem;
-
-  /// No description provided for @appearanceAutoShort.
-  ///
-  /// In zh, this message translates to:
-  /// **'自动'**
-  String get appearanceAutoShort;
 
   /// No description provided for @appearanceAutoRefreshRate.
   ///
@@ -1435,12 +1387,6 @@ abstract class AppLocalizations {
   /// **'未下载'**
   String get appearanceFontNotDownloaded;
 
-  /// No description provided for @appearanceFontDownloadTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载字体'**
-  String get appearanceFontDownloadTitle;
-
   /// No description provided for @appearanceFontDownloadPrompt.
   ///
   /// In zh, this message translates to:
@@ -1489,12 +1435,6 @@ abstract class AppLocalizations {
   /// **'已添加字体 {fontName}'**
   String appearanceCustomFontAdded(String fontName);
 
-  /// No description provided for @appearanceCustomFontBadge.
-  ///
-  /// In zh, this message translates to:
-  /// **'自定义'**
-  String get appearanceCustomFontBadge;
-
   /// No description provided for @appearanceImportLocalFont.
   ///
   /// In zh, this message translates to:
@@ -1530,12 +1470,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'字体缓存'**
   String get cacheFontSection;
-
-  /// No description provided for @cacheFontLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载字体'**
-  String get cacheFontLabel;
 
   /// No description provided for @cacheFontDesc.
   ///
@@ -1740,12 +1674,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'拷贝账号登录接口使用的域名，登录失败时可切换重试'**
   String get networkCopyLoginDomainHint;
-
-  /// No description provided for @networkCopyLoginDomainDefault.
-  ///
-  /// In zh, this message translates to:
-  /// **'默认'**
-  String get networkCopyLoginDomainDefault;
 
   /// No description provided for @networkCopyLoginDomainCustom.
   ///
@@ -1969,299 +1897,11 @@ abstract class AppLocalizations {
   /// **'线路与节点'**
   String get networkNodesSectionTitle;
 
-  /// No description provided for @aiConfigTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'AI配置'**
-  String get aiConfigTitle;
-
-  /// No description provided for @aiConfigNewChat.
-  ///
-  /// In zh, this message translates to:
-  /// **'新对话'**
-  String get aiConfigNewChat;
-
-  /// No description provided for @aiConfigProvidersTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'AI 供应商'**
-  String get aiConfigProvidersTitle;
-
-  /// No description provided for @aiConfigAdd.
-  ///
-  /// In zh, this message translates to:
-  /// **'新增'**
-  String get aiConfigAdd;
-
-  /// No description provided for @aiConfigProviderSummary.
-  ///
-  /// In zh, this message translates to:
-  /// **'{count} 个模型 · {format}\n{baseUrl}'**
-  String aiConfigProviderSummary(int count, String format, String baseUrl);
-
   /// No description provided for @aiConfigEdit.
   ///
   /// In zh, this message translates to:
   /// **'编辑'**
   String get aiConfigEdit;
-
-  /// No description provided for @aiConfigCustomProvider.
-  ///
-  /// In zh, this message translates to:
-  /// **'自定义供应商'**
-  String get aiConfigCustomProvider;
-
-  /// No description provided for @aiConfigZhipuName.
-  ///
-  /// In zh, this message translates to:
-  /// **'智谱清言'**
-  String get aiConfigZhipuName;
-
-  /// No description provided for @aiConfigAddModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'添加模型'**
-  String get aiConfigAddModel;
-
-  /// No description provided for @aiConfigModelIdLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'模型 ID'**
-  String get aiConfigModelIdLabel;
-
-  /// No description provided for @aiConfigFillBaseUrlAndApiKey.
-  ///
-  /// In zh, this message translates to:
-  /// **'请先填写 Base URL 和 API Key'**
-  String get aiConfigFillBaseUrlAndApiKey;
-
-  /// No description provided for @aiConfigFetchModelsFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'获取模型失败：{error}'**
-  String aiConfigFetchModelsFailed(String error);
-
-  /// No description provided for @aiConfigNoAvailableModels.
-  ///
-  /// In zh, this message translates to:
-  /// **'未获取到可用模型'**
-  String get aiConfigNoAvailableModels;
-
-  /// No description provided for @aiConfigSearchModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'搜索模型'**
-  String get aiConfigSearchModel;
-
-  /// No description provided for @aiConfigAddSelected.
-  ///
-  /// In zh, this message translates to:
-  /// **'添加所选'**
-  String get aiConfigAddSelected;
-
-  /// No description provided for @aiConfigAddProvider.
-  ///
-  /// In zh, this message translates to:
-  /// **'新增供应商'**
-  String get aiConfigAddProvider;
-
-  /// No description provided for @aiConfigEditProvider.
-  ///
-  /// In zh, this message translates to:
-  /// **'编辑供应商'**
-  String get aiConfigEditProvider;
-
-  /// No description provided for @aiConfigProviderNameLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'供应商名称'**
-  String get aiConfigProviderNameLabel;
-
-  /// No description provided for @aiConfigCustomNameLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'自定义名称'**
-  String get aiConfigCustomNameLabel;
-
-  /// No description provided for @aiConfigCustomNameHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'OpenAI / One API / 自定义'**
-  String get aiConfigCustomNameHint;
-
-  /// No description provided for @aiConfigApiFormatLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'接口格式'**
-  String get aiConfigApiFormatLabel;
-
-  /// No description provided for @aiConfigDefaultModelLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'默认模型'**
-  String get aiConfigDefaultModelLabel;
-
-  /// No description provided for @aiConfigNoSelection.
-  ///
-  /// In zh, this message translates to:
-  /// **'未选择'**
-  String get aiConfigNoSelection;
-
-  /// No description provided for @aiConfigFetch.
-  ///
-  /// In zh, this message translates to:
-  /// **'获取模型'**
-  String get aiConfigFetch;
-
-  /// No description provided for @aiConfigClear.
-  ///
-  /// In zh, this message translates to:
-  /// **'清空'**
-  String get aiConfigClear;
-
-  /// No description provided for @aiConfigGetZhipuApiKey.
-  ///
-  /// In zh, this message translates to:
-  /// **'获取智谱 API 密钥'**
-  String get aiConfigGetZhipuApiKey;
-
-  /// No description provided for @aiConfigAgnesName.
-  ///
-  /// In zh, this message translates to:
-  /// **'Agnes'**
-  String get aiConfigAgnesName;
-
-  /// No description provided for @aiConfigGetAgnesApiKey.
-  ///
-  /// In zh, this message translates to:
-  /// **'获取 Agnes API 密钥'**
-  String get aiConfigGetAgnesApiKey;
-
-  /// No description provided for @aiConfigProviderSaved.
-  ///
-  /// In zh, this message translates to:
-  /// **'供应商已保存'**
-  String get aiConfigProviderSaved;
-
-  /// No description provided for @aiConfigConfigureBaseUrlAndApiKey.
-  ///
-  /// In zh, this message translates to:
-  /// **'请先配置 Base URL 和 API 密钥'**
-  String get aiConfigConfigureBaseUrlAndApiKey;
-
-  /// No description provided for @aiConfigModelReturnedEmpty.
-  ///
-  /// In zh, this message translates to:
-  /// **'(模型未返回内容)'**
-  String get aiConfigModelReturnedEmpty;
-
-  /// No description provided for @aiConfigRequestFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'请求失败：{error}'**
-  String aiConfigRequestFailed(String error);
-
-  /// No description provided for @aiConfigPartialResponseError.
-  ///
-  /// In zh, this message translates to:
-  /// **'{content}\n\n[出错：{error}]'**
-  String aiConfigPartialResponseError(String content, String error);
-
-  /// No description provided for @aiConfigSessionHistory.
-  ///
-  /// In zh, this message translates to:
-  /// **'会话历史'**
-  String get aiConfigSessionHistory;
-
-  /// No description provided for @aiConfigNewSession.
-  ///
-  /// In zh, this message translates to:
-  /// **'新会话'**
-  String get aiConfigNewSession;
-
-  /// No description provided for @aiConfigNoSessionHistory.
-  ///
-  /// In zh, this message translates to:
-  /// **'暂无历史会话'**
-  String get aiConfigNoSessionHistory;
-
-  /// No description provided for @aiConfigMessageCount.
-  ///
-  /// In zh, this message translates to:
-  /// **'{count} 条消息'**
-  String aiConfigMessageCount(int count);
-
-  /// No description provided for @aiConfigDeleteSession.
-  ///
-  /// In zh, this message translates to:
-  /// **'删除会话'**
-  String get aiConfigDeleteSession;
-
-  /// No description provided for @aiConfigClearSessions.
-  ///
-  /// In zh, this message translates to:
-  /// **'清空会话'**
-  String get aiConfigClearSessions;
-
-  /// No description provided for @aiConfigProviderConfig.
-  ///
-  /// In zh, this message translates to:
-  /// **'接口配置'**
-  String get aiConfigProviderConfig;
-
-  /// No description provided for @aiConfigClearChat.
-  ///
-  /// In zh, this message translates to:
-  /// **'清空对话'**
-  String get aiConfigClearChat;
-
-  /// No description provided for @aiConfigInputHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'说点什么…'**
-  String get aiConfigInputHint;
-
-  /// No description provided for @aiConfigSend.
-  ///
-  /// In zh, this message translates to:
-  /// **'发送'**
-  String get aiConfigSend;
-
-  /// No description provided for @aiConfigReadyEmptyHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'配置AI后可以在章节评论中用于总结评论和屏蔽剧透'**
-  String get aiConfigReadyEmptyHint;
-
-  /// No description provided for @aiConfigSetupEmptyHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'先在右上角配置接口'**
-  String get aiConfigSetupEmptyHint;
-
-  /// No description provided for @aiLegacyDefaultPromptBasic.
-  ///
-  /// In zh, this message translates to:
-  /// **'先梳理评论区的主流声音、分歧点、大家吐槽/夸赞的核心内容；之后直抒胸臆，大胆表达你的立场，好坏直接点明，不中和、不打太极；绝对不要虚构漫画剧情，所有内容都基于现有评论；语言干练接地气，用 Markdown 输出一份犀利总结，类似下面的格式：\n### 大家在聊什么 （不超过7项，取多数人讨论的，每一项字数保持在25字以内）\n- 很多人都表示...\n- 有些人觉得...\n- 个别人认为...\n### 我的评论\n（发表你的评论，简短10-20字左右，不要附和他人观点，不是对其他人的看法，而是直接说你自己的看法或吐槽，表现得自然一点）'**
-  String get aiLegacyDefaultPromptBasic;
-
-  /// No description provided for @aiDefaultPromptBasic.
-  ///
-  /// In zh, this message translates to:
-  /// **'先梳理评论区的主流声音、分歧点、大家吐槽/夸赞的核心内容；之后直抒胸臆，大胆表达你的立场，好坏直接点明，不中和、不打太极；绝对不要虚构漫画剧情，所有内容都基于现有评论；语言干练接地气，用 Markdown 输出一份犀利总结，类似下面的格式：\n### 大家在聊什么 （不超过7项，取多数人讨论的，每一项字数保持在25字以内）\n- 角色A做了什么...\n- 很多人吐槽...\n- xxxx...\n### 我的评论\n（发表你的评论，简短10-20字左右，不要附和他人观点，不是对其他人的看法，而是直接说你自己的看法或吐槽，表现得自然一点）'**
-  String get aiDefaultPromptBasic;
-
-  /// No description provided for @aiSpoilerAnalysisPromptAppendix.
-  ///
-  /// In zh, this message translates to:
-  /// **'【剧透分析附加要求】\n用户已开启剧透分析。请在遵循上方提示词的基础上，额外满足以下要求：\n- 正文总结中不要复述、描述、暗示或概括任何剧透内容；\n- 可以输出 **剧透警告**，但仅当存在剧透评论时才输出此段，且只能写\"本章评论中有 N（这个N是剧透的数量） 处涉及剧透，已遮罩\"这一句，绝对不要描述、暗示或概括任何剧情/转折/结局；如果没有任何剧透评论则整段省略。\n\n【剧透的判定标准 · 非常重要】\n只有同时满足以下全部条件的评论才应标记为剧透：\n- 明确透露（包含猜测，有些用户会通过猜测进行剧透）了尚未在当前章节及之前出场过的剧情走向、角色命运（死亡、复活、背叛等）或结局结果；\n- 普通的感想（如\"太好看了\"\"画风不错\"）、角色喜爱（如\"XX好帅\"）、对已发生情节的正常讨论、对后续的模糊期待（如\"期待下一话\"）【不算】剧透；\n【机读输出】用户消息中每条评论开头都是它的数字 id（形如 \"81216. xxx: ...\"）。在整篇输出的最末尾追加一个 fenced code block（用三个反引号包裹），里面只放一个 JSON 数字数组，列出【高度剧透嫌疑】的评论 id：\n```\n[81216, 81230]\n```\n如果没有任何高度剧透的评论，依然必须输出该代码块，数组为空：\n```\n[]\n```\n硬性要求：\n1) 必须是整篇输出的最后一段，下面不要再写任何字；\n2) 必须用三个反引号包裹（语言标识写不写都行）；\n3) 中括号里只能有数字和英文逗号，不要写解释、不要带 id= 前缀；\n4) 哪怕没有剧透也要写空数组 []，不能省略整个代码块；\n'**
-  String get aiSpoilerAnalysisPromptAppendix;
-
-  /// No description provided for @aiPromptBasicName.
-  ///
-  /// In zh, this message translates to:
-  /// **'基础提示词'**
-  String get aiPromptBasicName;
 
   /// No description provided for @noticeCenterTitle.
   ///
@@ -2329,23 +1969,11 @@ abstract class AppLocalizations {
   /// **'阅读统计'**
   String get statsTitle;
 
-  /// No description provided for @continueReadingPageLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'第 {page} 页'**
-  String continueReadingPageLabel(int page);
-
   /// No description provided for @continueReadingChapterFallback.
   ///
   /// In zh, this message translates to:
   /// **'未知章节'**
   String get continueReadingChapterFallback;
-
-  /// No description provided for @statsEnableTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'阅读统计'**
-  String get statsEnableTitle;
 
   /// No description provided for @statsEnableButton.
   ///
@@ -2377,12 +2005,6 @@ abstract class AppLocalizations {
   /// **'漫画阅读页数与小说阅读字数'**
   String get statsRecordPages;
 
-  /// No description provided for @statsRecordTags.
-  ///
-  /// In zh, this message translates to:
-  /// **'常看类型'**
-  String get statsRecordTags;
-
   /// No description provided for @statsRecordHeatmap.
   ///
   /// In zh, this message translates to:
@@ -2394,12 +2016,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'数据仅保存在本地，不上传服务器，可随时关闭或清除。'**
   String get statsPrivacyNote;
-
-  /// No description provided for @statsComicsRead.
-  ///
-  /// In zh, this message translates to:
-  /// **'漫画'**
-  String get statsComicsRead;
 
   /// No description provided for @statsNovelsRead.
   ///
@@ -2575,35 +2191,17 @@ abstract class AppLocalizations {
   /// **'{count} 页'**
   String statsPagesOnDate(int count);
 
-  /// No description provided for @statsBarChartWeekdayMon.
-  ///
-  /// In zh, this message translates to:
-  /// **'一'**
-  String get statsBarChartWeekdayMon;
-
   /// No description provided for @statsBarChartWeekdayTue.
   ///
   /// In zh, this message translates to:
   /// **'二'**
   String get statsBarChartWeekdayTue;
 
-  /// No description provided for @statsBarChartWeekdayWed.
-  ///
-  /// In zh, this message translates to:
-  /// **'三'**
-  String get statsBarChartWeekdayWed;
-
   /// No description provided for @statsBarChartWeekdayThu.
   ///
   /// In zh, this message translates to:
   /// **'四'**
   String get statsBarChartWeekdayThu;
-
-  /// No description provided for @statsBarChartWeekdayFri.
-  ///
-  /// In zh, this message translates to:
-  /// **'五'**
-  String get statsBarChartWeekdayFri;
 
   /// No description provided for @statsBarChartWeekdaySat.
   ///
@@ -2665,18 +2263,6 @@ abstract class AppLocalizations {
   /// **'概览'**
   String get statsSectionOverview;
 
-  /// No description provided for @statsSectionTags.
-  ///
-  /// In zh, this message translates to:
-  /// **'常看类型'**
-  String get statsSectionTags;
-
-  /// No description provided for @statsSectionActivity.
-  ///
-  /// In zh, this message translates to:
-  /// **'阅读活跃度'**
-  String get statsSectionActivity;
-
   /// No description provided for @statsKeepAtLeastOne.
   ///
   /// In zh, this message translates to:
@@ -2688,18 +2274,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'清除'**
   String get statsClearButton;
-
-  /// No description provided for @statsClearConfirmTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'清除阅读统计？'**
-  String get statsClearConfirmTitle;
-
-  /// No description provided for @statsClearConfirmContent.
-  ///
-  /// In zh, this message translates to:
-  /// **'将删除全部阅读统计数据，此操作不可恢复。'**
-  String get statsClearConfirmContent;
 
   /// No description provided for @statsSettings.
   ///
@@ -2736,12 +2310,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'该作品有 {count} 条书签，取消书签会一并删除。'**
   String bookmarkRemoveGroupContent(int count);
-
-  /// No description provided for @bookmarkPage.
-  ///
-  /// In zh, this message translates to:
-  /// **'第 {page} 页'**
-  String bookmarkPage(int page);
 
   /// No description provided for @bookmarkDeleted.
   ///
@@ -2802,12 +2370,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'一个开源免费的漫画阅读软件'**
   String get aboutBrandTagline;
-
-  /// No description provided for @notLoggedInTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'未登录'**
-  String get notLoggedInTitle;
 
   /// No description provided for @refreshUserButton.
   ///
@@ -2893,12 +2455,6 @@ abstract class AppLocalizations {
   /// **'请输入令牌'**
   String get profileTokenRequired;
 
-  /// No description provided for @profileLoginTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'登录'**
-  String get profileLoginTitle;
-
   /// No description provided for @profileTokenLoginEntry.
   ///
   /// In zh, this message translates to:
@@ -2922,12 +2478,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'App接口'**
   String get copyAccountChannelApp;
-
-  /// No description provided for @copyAccountInterfaceLoginFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'登录失败：{detail}'**
-  String copyAccountInterfaceLoginFailed(String detail);
 
   /// No description provided for @profileWebLoginPageTitle.
   ///
@@ -2958,18 +2508,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'登录被拒绝：{detail}'**
   String profileCopyAutoLoginRejected(String detail);
-
-  /// No description provided for @profileUsernameLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'用户名'**
-  String get profileUsernameLabel;
-
-  /// No description provided for @profilePasswordLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'密码'**
-  String get profilePasswordLabel;
 
   /// No description provided for @profileTokenLabel.
   ///
@@ -3030,18 +2568,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请输入有效的 http(s) 地址'**
   String get aboutInvalidMirrorPrefix;
-
-  /// No description provided for @aboutRestoreDefaultButton.
-  ///
-  /// In zh, this message translates to:
-  /// **'重置'**
-  String get aboutRestoreDefaultButton;
-
-  /// No description provided for @aboutSaveButton.
-  ///
-  /// In zh, this message translates to:
-  /// **'保存'**
-  String get aboutSaveButton;
 
   /// No description provided for @aboutMirrorPrefixSavedToast.
   ///
@@ -3319,36 +2845,6 @@ abstract class AppLocalizations {
   /// **'封面、头像等 CachedNetworkImage 默认使用的图片缓存。'**
   String get cacheDefaultImageDesc;
 
-  /// No description provided for @commentSettingsEditBuiltInPromptTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'编辑内置提示词'**
-  String get commentSettingsEditBuiltInPromptTitle;
-
-  /// No description provided for @commentSettingsEditPromptTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'编辑提示词'**
-  String get commentSettingsEditPromptTitle;
-
-  /// No description provided for @commentSettingsAddPromptTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'添加提示词'**
-  String get commentSettingsAddPromptTitle;
-
-  /// No description provided for @commentSettingsNameLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'名称'**
-  String get commentSettingsNameLabel;
-
-  /// No description provided for @commentSettingsPromptLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'提示词'**
-  String get commentSettingsPromptLabel;
-
   /// No description provided for @commentSettingsResetButton.
   ///
   /// In zh, this message translates to:
@@ -3372,12 +2868,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'评论区设置'**
   String get commentSettingsTitle;
-
-  /// No description provided for @commentSettingsLayoutSection.
-  ///
-  /// In zh, this message translates to:
-  /// **'布局'**
-  String get commentSettingsLayoutSection;
 
   /// No description provided for @commentSettingsCompactLayout.
   ///
@@ -3451,53 +2941,6 @@ abstract class AppLocalizations {
   /// **'评论内容字体大小'**
   String get commentSettingsFontSizeTitle;
 
-  /// No description provided for @chapterCommentsNoSummaryComments.
-  ///
-  /// In zh, this message translates to:
-  /// **'当前没有可总结的评论'**
-  String get chapterCommentsNoSummaryComments;
-
-  /// No description provided for @chapterCommentsEnableAiSummaryFirst.
-  ///
-  /// In zh, this message translates to:
-  /// **'请先在评论区设置中启用 AI 总结'**
-  String get chapterCommentsEnableAiSummaryFirst;
-
-  /// No description provided for @chapterCommentsPromptComicLine.
-  ///
-  /// In zh, this message translates to:
-  /// **'漫画：{comicName}\n'**
-  String chapterCommentsPromptComicLine(String comicName);
-
-  /// No description provided for @chapterCommentsPromptUser.
-  ///
-  /// In zh, this message translates to:
-  /// **'{comicLine}章节：{chapterName}\n共 {count} 条不同评论（相同内容已合并）。每条行首数字为该评论的 id：\n\n{snippets}'**
-  String chapterCommentsPromptUser(
-    String comicLine,
-    String chapterName,
-    int count,
-    String snippets,
-  );
-
-  /// No description provided for @chapterCommentsMergedSnippet.
-  ///
-  /// In zh, this message translates to:
-  /// **'{id}. [{count}人] {text}\n'**
-  String chapterCommentsMergedSnippet(int id, int count, String text);
-
-  /// No description provided for @chapterCommentsSingleSnippet.
-  ///
-  /// In zh, this message translates to:
-  /// **'{id}. {userName}: {text}\n'**
-  String chapterCommentsSingleSnippet(int id, String userName, String text);
-
-  /// No description provided for @chapterCommentsSnippetsTruncated.
-  ///
-  /// In zh, this message translates to:
-  /// **'…（已截断，共 {count} 条不同评论）'**
-  String chapterCommentsSnippetsTruncated(int count);
-
   /// No description provided for @chapterCommentsDioException.
   ///
   /// In zh, this message translates to:
@@ -3527,12 +2970,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'评论已发布'**
   String get chapterCommentsPosted;
-
-  /// No description provided for @chapterCommentsPostTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'发表评论'**
-  String get chapterCommentsPostTitle;
 
   /// No description provided for @chapterCommentsPostHint.
   ///
@@ -3612,12 +3049,6 @@ abstract class AppLocalizations {
   /// **'不再提醒'**
   String get chapterCommentsNoRemindAgain;
 
-  /// No description provided for @chapterCommentsBlock.
-  ///
-  /// In zh, this message translates to:
-  /// **'屏蔽'**
-  String get chapterCommentsBlock;
-
   /// No description provided for @chapterCommentsPlusOneLengthInvalid.
   ///
   /// In zh, this message translates to:
@@ -3641,18 +3072,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'章节评论'**
   String get chapterCommentsTitle;
-
-  /// No description provided for @chapterCommentsAiSummaryTooltip.
-  ///
-  /// In zh, this message translates to:
-  /// **'AI 总结评论'**
-  String get chapterCommentsAiSummaryTooltip;
-
-  /// No description provided for @chapterCommentsRegenerateAiSummaryTooltip.
-  ///
-  /// In zh, this message translates to:
-  /// **'重新生成 AI 总结'**
-  String get chapterCommentsRegenerateAiSummaryTooltip;
 
   /// No description provided for @chapterCommentsTotalCount.
   ///
@@ -3684,12 +3103,6 @@ abstract class AppLocalizations {
   /// **'下一话'**
   String get chapterCommentsNext;
 
-  /// No description provided for @chapterCommentsLoadFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'评论加载失败'**
-  String get chapterCommentsLoadFailed;
-
   /// No description provided for @chapterCommentsEmptyTitle.
   ///
   /// In zh, this message translates to:
@@ -3702,77 +3115,11 @@ abstract class AppLocalizations {
   /// **'这个章节暂时没人发言'**
   String get chapterCommentsEmptySubtitle;
 
-  /// No description provided for @chapterCommentsSwitchModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'切换模型'**
-  String get chapterCommentsSwitchModel;
-
-  /// No description provided for @chapterCommentsCannotSwitchModelGenerating.
-  ///
-  /// In zh, this message translates to:
-  /// **'生成中无法切换模型'**
-  String get chapterCommentsCannotSwitchModelGenerating;
-
-  /// No description provided for @chapterCommentsModelSummary.
-  ///
-  /// In zh, this message translates to:
-  /// **'{model} 总结'**
-  String chapterCommentsModelSummary(String model);
-
-  /// No description provided for @chapterCommentsActiveModel.
-  ///
-  /// In zh, this message translates to:
-  /// **'当前模型：{provider} / {model}'**
-  String chapterCommentsActiveModel(String provider, String model);
-
-  /// No description provided for @chapterCommentsReasoning.
-  ///
-  /// In zh, this message translates to:
-  /// **'思考过程'**
-  String get chapterCommentsReasoning;
-
-  /// No description provided for @chapterCommentsGenerating.
-  ///
-  /// In zh, this message translates to:
-  /// **'正在生成中…'**
-  String get chapterCommentsGenerating;
-
   /// No description provided for @chapterCommentsCollapse.
   ///
   /// In zh, this message translates to:
   /// **'收起'**
   String get chapterCommentsCollapse;
-
-  /// No description provided for @chapterCommentsExpand.
-  ///
-  /// In zh, this message translates to:
-  /// **'展开'**
-  String get chapterCommentsExpand;
-
-  /// No description provided for @chapterCommentsSummaryFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'生成失败：{error}'**
-  String chapterCommentsSummaryFailed(String error);
-
-  /// No description provided for @chapterCommentsStop.
-  ///
-  /// In zh, this message translates to:
-  /// **'停止'**
-  String get chapterCommentsStop;
-
-  /// No description provided for @chapterCommentsRegenerate.
-  ///
-  /// In zh, this message translates to:
-  /// **'重新生成'**
-  String get chapterCommentsRegenerate;
-
-  /// No description provided for @chapterCommentsClearSummary.
-  ///
-  /// In zh, this message translates to:
-  /// **'清除总结'**
-  String get chapterCommentsClearSummary;
 
   /// No description provided for @comicCommentTitle.
   ///
@@ -3785,12 +3132,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'评论设置'**
   String get comicCommentSettingsTooltip;
-
-  /// No description provided for @comicCommentLoadFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'评论加载失败'**
-  String get comicCommentLoadFailed;
 
   /// No description provided for @comicCommentEmptySubtitle.
   ///
@@ -3869,12 +3210,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'回复已发布'**
   String get comicCommentReplyPosted;
-
-  /// No description provided for @comicCommentReplyButton.
-  ///
-  /// In zh, this message translates to:
-  /// **'回复'**
-  String get comicCommentReplyButton;
 
   /// No description provided for @comicCommentExpandFullText.
   ///
@@ -3990,12 +3325,6 @@ abstract class AppLocalizations {
   /// **'恢复延迟'**
   String get readerAutoResumeDelay;
 
-  /// No description provided for @readerPageSection.
-  ///
-  /// In zh, this message translates to:
-  /// **'翻页'**
-  String get readerPageSection;
-
   /// No description provided for @readerVolumeKeyPageTurn.
   ///
   /// In zh, this message translates to:
@@ -4043,12 +3372,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'时间'**
   String get readerStatusTime;
-
-  /// No description provided for @readerStatusNetwork.
-  ///
-  /// In zh, this message translates to:
-  /// **'网络'**
-  String get readerStatusNetwork;
 
   /// No description provided for @readerStatusBattery.
   ///
@@ -4146,12 +3469,6 @@ abstract class AppLocalizations {
   /// **'跟随阅读主题'**
   String get readerStatusOverlayFollowTheme;
 
-  /// No description provided for @readerStatusOverlayDefaultColor.
-  ///
-  /// In zh, this message translates to:
-  /// **'默认'**
-  String get readerStatusOverlayDefaultColor;
-
   /// No description provided for @readerStatusOverlayColorPicker.
   ///
   /// In zh, this message translates to:
@@ -4193,12 +3510,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'重试次数'**
   String get readerRetryCount;
-
-  /// No description provided for @offButton.
-  ///
-  /// In zh, this message translates to:
-  /// **'关闭'**
-  String get offButton;
 
   /// No description provided for @readerTimes.
   ///
@@ -4620,12 +3931,6 @@ abstract class AppLocalizations {
   /// **'日志记录已关闭'**
   String get appLogDisabledTitle;
 
-  /// No description provided for @appLogCopied.
-  ///
-  /// In zh, this message translates to:
-  /// **'日志已复制'**
-  String get appLogCopied;
-
   /// No description provided for @appLogCopyFailed.
   ///
   /// In zh, this message translates to:
@@ -4649,18 +3954,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'错误日志已清空'**
   String get appLogCleared;
-
-  /// No description provided for @appLogClearFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'清空失败：{error}'**
-  String appLogClearFailed(String error);
-
-  /// No description provided for @settingsTooltip.
-  ///
-  /// In zh, this message translates to:
-  /// **'设置'**
-  String get settingsTooltip;
 
   /// No description provided for @appLogSettingsTitle.
   ///
@@ -4727,12 +4020,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'清空日志'**
   String get appLogClearLogsTooltip;
-
-  /// No description provided for @appLogAllLevels.
-  ///
-  /// In zh, this message translates to:
-  /// **'全部'**
-  String get appLogAllLevels;
 
   /// No description provided for @appLogCopyThisLogTooltip.
   ///
@@ -5130,41 +4417,11 @@ abstract class AppLocalizations {
   /// **'所选下载任务及已保存的相关文件都会被删除。'**
   String get downloadQueueDeleteSelectedConfirm;
 
-  /// No description provided for @downloadQueueSelect.
-  ///
-  /// In zh, this message translates to:
-  /// **'多选'**
-  String get downloadQueueSelect;
-
-  /// No description provided for @downloadQueueSelectAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'全选'**
-  String get downloadQueueSelectAll;
-
   /// No description provided for @downloadQueueDeselectAll.
   ///
   /// In zh, this message translates to:
   /// **'取消全选'**
   String get downloadQueueDeselectAll;
-
-  /// No description provided for @downloadQueueFilterAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'全部'**
-  String get downloadQueueFilterAll;
-
-  /// No description provided for @downloadQueueFilterDownloading.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载中'**
-  String get downloadQueueFilterDownloading;
-
-  /// No description provided for @downloadQueueFilterPaused.
-  ///
-  /// In zh, this message translates to:
-  /// **'已暂停'**
-  String get downloadQueueFilterPaused;
 
   /// No description provided for @downloadQueueDeleteSelected.
   ///
@@ -5218,108 +4475,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已重新加入下载队列 {count} 章'**
   String downloadBatchRequeued(int count);
-
-  /// No description provided for @commentSettingsEnableAiSummary.
-  ///
-  /// In zh, this message translates to:
-  /// **'启用 AI 总结'**
-  String get commentSettingsEnableAiSummary;
-
-  /// No description provided for @commentSettingsAiSummaryEnabledDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'评论顶部显示 AI 总结按钮'**
-  String get commentSettingsAiSummaryEnabledDesc;
-
-  /// No description provided for @commentSettingsAiSummaryDisabled.
-  ///
-  /// In zh, this message translates to:
-  /// **'未启用'**
-  String get commentSettingsAiSummaryDisabled;
-
-  /// No description provided for @commentSettingsConfigureAiFirst.
-  ///
-  /// In zh, this message translates to:
-  /// **'请先在「我的 → AI配置」中配置 API 密钥'**
-  String get commentSettingsConfigureAiFirst;
-
-  /// No description provided for @commentSettingsCollapseAiComment.
-  ///
-  /// In zh, this message translates to:
-  /// **'折叠 AI 评论'**
-  String get commentSettingsCollapseAiComment;
-
-  /// No description provided for @commentSettingsCollapseAiCommentDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'开启后 AI 评论默认折叠，生成中也保持折叠'**
-  String get commentSettingsCollapseAiCommentDesc;
-
-  /// No description provided for @commentSettingsAutoAiSummary.
-  ///
-  /// In zh, this message translates to:
-  /// **'自动 AI 总结'**
-  String get commentSettingsAutoAiSummary;
-
-  /// No description provided for @commentSettingsAutoAiSummaryDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'评论数 ≥ {count} 条时自动生成'**
-  String commentSettingsAutoAiSummaryDesc(int count);
-
-  /// No description provided for @commentSettingsMinCommentCount.
-  ///
-  /// In zh, this message translates to:
-  /// **'最少已加载评论数'**
-  String get commentSettingsMinCommentCount;
-
-  /// No description provided for @commentSettingsTriggerTiming.
-  ///
-  /// In zh, this message translates to:
-  /// **'调用时机'**
-  String get commentSettingsTriggerTiming;
-
-  /// No description provided for @commentSettingsTimingOnOpen.
-  ///
-  /// In zh, this message translates to:
-  /// **'打开评论区时'**
-  String get commentSettingsTimingOnOpen;
-
-  /// No description provided for @commentSettingsTimingAfterPreload.
-  ///
-  /// In zh, this message translates to:
-  /// **'预加载完成后'**
-  String get commentSettingsTimingAfterPreload;
-
-  /// No description provided for @commentSettingsPreloadRequiredForTiming.
-  ///
-  /// In zh, this message translates to:
-  /// **'选择“预加载完成后”需要先开启预加载评论。'**
-  String get commentSettingsPreloadRequiredForTiming;
-
-  /// No description provided for @commentSettingsSpoilerAnalysis.
-  ///
-  /// In zh, this message translates to:
-  /// **'剧透分析'**
-  String get commentSettingsSpoilerAnalysis;
-
-  /// No description provided for @commentSettingsSpoilerAnalysisDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'开启后会在当前提示词后自动追加剧透分析要求'**
-  String get commentSettingsSpoilerAnalysisDesc;
-
-  /// No description provided for @commentSettingsSpoilerWarn.
-  ///
-  /// In zh, this message translates to:
-  /// **'打开剧透评论弹出提醒'**
-  String get commentSettingsSpoilerWarn;
-
-  /// No description provided for @commentSettingsPromptPresets.
-  ///
-  /// In zh, this message translates to:
-  /// **'提示词预设'**
-  String get commentSettingsPromptPresets;
 
   /// No description provided for @commentSettingsBlacklistSection.
   ///
@@ -5404,12 +4559,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地章节无需刷新'**
   String get readerLocalChapterNoRefresh;
-
-  /// No description provided for @readerAutoSummaryFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'后台自动总结失败：{error}'**
-  String readerAutoSummaryFailed(String error);
 
   /// No description provided for @readerChainChapterFailedDetail.
   ///
@@ -5693,18 +4842,6 @@ abstract class AppLocalizations {
   /// **'检查更新失败，点击重试'**
   String get updateCardFailed;
 
-  /// No description provided for @updateCardRetry.
-  ///
-  /// In zh, this message translates to:
-  /// **'重试'**
-  String get updateCardRetry;
-
-  /// No description provided for @updateButtonUpdate.
-  ///
-  /// In zh, this message translates to:
-  /// **'更新'**
-  String get updateButtonUpdate;
-
   /// No description provided for @updateManualDownload.
   ///
   /// In zh, this message translates to:
@@ -5735,23 +4872,11 @@ abstract class AppLocalizations {
   /// **'女生'**
   String get femaleAudience;
 
-  /// No description provided for @noticeRefreshFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'刷新通知失败，请稍后重试'**
-  String get noticeRefreshFailed;
-
   /// No description provided for @noticeRefreshFailedDetail.
   ///
   /// In zh, this message translates to:
   /// **'刷新通知失败：{detail}'**
   String noticeRefreshFailedDetail(String detail);
-
-  /// No description provided for @noticeReadFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'读取通知失败'**
-  String get noticeReadFailed;
 
   /// No description provided for @noticeReadFailedDetail.
   ///
@@ -5879,36 +5004,6 @@ abstract class AppLocalizations {
   /// **'向右'**
   String get readerRotateRightShort;
 
-  /// No description provided for @spoilerWarningTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'剧透警告'**
-  String get spoilerWarningTitle;
-
-  /// No description provided for @spoilerWarningContent.
-  ///
-  /// In zh, this message translates to:
-  /// **'真的要打开吗？前方是地狱啊！'**
-  String get spoilerWarningContent;
-
-  /// No description provided for @openButton.
-  ///
-  /// In zh, this message translates to:
-  /// **'打开'**
-  String get openButton;
-
-  /// No description provided for @spoilerSuspectedComment.
-  ///
-  /// In zh, this message translates to:
-  /// **'这是一条高度剧透嫌疑的评论'**
-  String get spoilerSuspectedComment;
-
-  /// No description provided for @spoilerTapToView.
-  ///
-  /// In zh, this message translates to:
-  /// **'含剧透，点击查看'**
-  String get spoilerTapToView;
-
   /// No description provided for @alreadyCollectedLabel.
   ///
   /// In zh, this message translates to:
@@ -5993,29 +5088,11 @@ abstract class AppLocalizations {
   /// **'阅读历史'**
   String get backupCategoryHistory;
 
-  /// No description provided for @backupCategoryStatistics.
-  ///
-  /// In zh, this message translates to:
-  /// **'阅读统计'**
-  String get backupCategoryStatistics;
-
-  /// No description provided for @backupCategoryBookmarks.
-  ///
-  /// In zh, this message translates to:
-  /// **'书签'**
-  String get backupCategoryBookmarks;
-
   /// No description provided for @backupCategoryAccount.
   ///
   /// In zh, this message translates to:
   /// **'账号信息'**
   String get backupCategoryAccount;
-
-  /// No description provided for @backupCategoryAiConnection.
-  ///
-  /// In zh, this message translates to:
-  /// **'AI 配置'**
-  String get backupCategoryAiConnection;
 
   /// No description provided for @backupEncryption.
   ///
@@ -6323,12 +5400,6 @@ abstract class AppLocalizations {
   /// **'请填写密码'**
   String get backupWebDavPasswordRequired;
 
-  /// No description provided for @backupSaveConfiguration.
-  ///
-  /// In zh, this message translates to:
-  /// **'保存'**
-  String get backupSaveConfiguration;
-
   /// No description provided for @backupWebDavNotConfigured.
   ///
   /// In zh, this message translates to:
@@ -6569,12 +5640,6 @@ abstract class AppLocalizations {
   /// **'恢复本机数据'**
   String get backupRecoveryTitle;
 
-  /// No description provided for @backupOperationFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'操作失败，请检查文件权限和可用空间后重试。'**
-  String get backupOperationFailed;
-
   /// No description provided for @backupOperationFailedDetail.
   ///
   /// In zh, this message translates to:
@@ -6701,18 +5766,6 @@ abstract class AppLocalizations {
   /// **'继续阅读轻小说'**
   String get continueReadingNovel;
 
-  /// No description provided for @historyTabComic.
-  ///
-  /// In zh, this message translates to:
-  /// **'漫画'**
-  String get historyTabComic;
-
-  /// No description provided for @historyTabNovel.
-  ///
-  /// In zh, this message translates to:
-  /// **'轻小说'**
-  String get historyTabNovel;
-
   /// No description provided for @novelHistory.
   ///
   /// In zh, this message translates to:
@@ -6743,18 +5796,6 @@ abstract class AppLocalizations {
   /// **'开始阅读'**
   String get novelStartReading;
 
-  /// No description provided for @novelAllThemes.
-  ///
-  /// In zh, this message translates to:
-  /// **'全部'**
-  String get novelAllThemes;
-
-  /// No description provided for @novelThemes.
-  ///
-  /// In zh, this message translates to:
-  /// **'题材'**
-  String get novelThemes;
-
   /// No description provided for @novelEmptyBooks.
   ///
   /// In zh, this message translates to:
@@ -6778,12 +5819,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'题材加载失败'**
   String get novelThemesFailed;
-
-  /// No description provided for @novelVolumes.
-  ///
-  /// In zh, this message translates to:
-  /// **'分卷目录'**
-  String get novelVolumes;
 
   /// No description provided for @novelNoVolumes.
   ///
@@ -6880,12 +5915,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'取消收藏'**
   String get novelUncollect;
-
-  /// No description provided for @novelCollectFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'收藏操作失败，请重试'**
-  String get novelCollectFailed;
 
   /// No description provided for @novelCollectFailedDetail.
   ///
@@ -7001,35 +6030,11 @@ abstract class AppLocalizations {
   /// **'评论回复'**
   String get novelReplyTitle;
 
-  /// No description provided for @novelCommentCollapseReplies.
-  ///
-  /// In zh, this message translates to:
-  /// **'收起回复'**
-  String get novelCommentCollapseReplies;
-
   /// No description provided for @novelCommentExpandReplies.
   ///
   /// In zh, this message translates to:
   /// **'展开 {count} 条回复'**
   String novelCommentExpandReplies(Object count);
-
-  /// No description provided for @novelCommentReplyLoadFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'回复加载失败'**
-  String get novelCommentReplyLoadFailed;
-
-  /// No description provided for @novelCommentRetryLoadMoreReplies.
-  ///
-  /// In zh, this message translates to:
-  /// **'重试加载更多回复'**
-  String get novelCommentRetryLoadMoreReplies;
-
-  /// No description provided for @novelCommentEmptyReplies.
-  ///
-  /// In zh, this message translates to:
-  /// **'暂无可显示的回复'**
-  String get novelCommentEmptyReplies;
 
   /// No description provided for @novelCommentLoadMoreReplies.
   ///
@@ -7055,12 +6060,6 @@ abstract class AppLocalizations {
   /// **'连载中'**
   String get novelSerializing;
 
-  /// No description provided for @novelCompleted.
-  ///
-  /// In zh, this message translates to:
-  /// **'已完结'**
-  String get novelCompleted;
-
   /// No description provided for @novelReaderTitle.
   ///
   /// In zh, this message translates to:
@@ -7079,12 +6078,6 @@ abstract class AppLocalizations {
   /// **'展开工具栏'**
   String get novelReaderShowToolbar;
 
-  /// No description provided for @novelReaderContents.
-  ///
-  /// In zh, this message translates to:
-  /// **'目录'**
-  String get novelReaderContents;
-
   /// No description provided for @novelReaderCatalog.
   ///
   /// In zh, this message translates to:
@@ -7096,18 +6089,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'卷册'**
   String get novelReaderVolume;
-
-  /// No description provided for @novelReaderBookmark.
-  ///
-  /// In zh, this message translates to:
-  /// **'书签'**
-  String get novelReaderBookmark;
-
-  /// No description provided for @novelReaderVolumesRetry.
-  ///
-  /// In zh, this message translates to:
-  /// **'卷册加载失败，重试'**
-  String get novelReaderVolumesRetry;
 
   /// No description provided for @novelReaderVolumesRetryDetail.
   ///
@@ -7126,12 +6107,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'下一卷'**
   String get novelReaderNext;
-
-  /// No description provided for @novelReaderSettings.
-  ///
-  /// In zh, this message translates to:
-  /// **'阅读设置'**
-  String get novelReaderSettings;
 
   /// No description provided for @novelReaderRealisticPageTurn.
   ///
@@ -7481,12 +6456,6 @@ abstract class AppLocalizations {
   /// **'章节 {number}'**
   String novelReaderUnnamedChapter(int number);
 
-  /// No description provided for @copyAccountLoginTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'登录拷贝账号'**
-  String get copyAccountLoginTitle;
-
   /// No description provided for @copyAccountIndependentHint.
   ///
   /// In zh, this message translates to:
@@ -7571,35 +6540,11 @@ abstract class AppLocalizations {
   /// **'查看账号'**
   String get accountViewTitle;
 
-  /// No description provided for @accountViewUsernameLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'用户名'**
-  String get accountViewUsernameLabel;
-
-  /// No description provided for @accountViewPasswordLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'密码'**
-  String get accountViewPasswordLabel;
-
   /// No description provided for @accountViewPasswordUnavailable.
   ///
   /// In zh, this message translates to:
   /// **'未保存密码（该账号未勾选「记住账号」或使用令牌登录）'**
   String get accountViewPasswordUnavailable;
-
-  /// No description provided for @accountViewTokenLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'令牌 (Token)'**
-  String get accountViewTokenLabel;
-
-  /// No description provided for @accountViewCopiedToast.
-  ///
-  /// In zh, this message translates to:
-  /// **'已复制'**
-  String get accountViewCopiedToast;
 
   /// No description provided for @readerPageLayout.
   ///
@@ -7715,12 +6660,6 @@ abstract class AppLocalizations {
   /// **'点击进入实时放大预览与调节'**
   String get readerQualityLiveAdjustHint;
 
-  /// No description provided for @readerQualityBack.
-  ///
-  /// In zh, this message translates to:
-  /// **'返回'**
-  String get readerQualityBack;
-
   /// No description provided for @readerQualityCompareBefore.
   ///
   /// In zh, this message translates to:
@@ -7738,12 +6677,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前显示原图（对比模式）'**
   String get readerQualityComparingOriginal;
-
-  /// No description provided for @readerRestoreTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'画质修复（Anime4K）'**
-  String get readerRestoreTitle;
 
   /// No description provided for @readerRestoreModeOff.
   ///
@@ -7786,18 +6719,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'修复中，先显示原图'**
   String get readerRestoreStatusProcessing;
-
-  /// No description provided for @readerRestoreStatusReadyCached.
-  ///
-  /// In zh, this message translates to:
-  /// **'已修复 · 使用缓存'**
-  String get readerRestoreStatusReadyCached;
-
-  /// No description provided for @readerRestoreStatusReadyTimed.
-  ///
-  /// In zh, this message translates to:
-  /// **'已修复 · {ms} ms'**
-  String readerRestoreStatusReadyTimed(int ms);
 
   /// No description provided for @readerRestoreStatusTooLarge.
   ///
@@ -7907,12 +6828,6 @@ abstract class AppLocalizations {
   /// **'AI 精修 2×（ncnn）'**
   String get readerAiSrTitle;
 
-  /// No description provided for @readerAiSrSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'按需下载轻量超分模型，显著提升低清扫图与线条细节'**
-  String get readerAiSrSubtitle;
-
   /// No description provided for @readerAiSrManageModels.
   ///
   /// In zh, this message translates to:
@@ -7943,18 +6858,6 @@ abstract class AppLocalizations {
   /// **'AI 精修处理中…'**
   String get readerAiSrStatusProcessing;
 
-  /// No description provided for @readerAiSrStatusReadyCached.
-  ///
-  /// In zh, this message translates to:
-  /// **'AI 精修 · 使用缓存（{backend}）'**
-  String readerAiSrStatusReadyCached(String backend);
-
-  /// No description provided for @readerAiSrStatusReadyTimed.
-  ///
-  /// In zh, this message translates to:
-  /// **'AI 精修完成 · {ms} ms（{backend}）'**
-  String readerAiSrStatusReadyTimed(int ms, String backend);
-
   /// No description provided for @readerAiSrStatusUnavailable.
   ///
   /// In zh, this message translates to:
@@ -7972,12 +6875,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'离线快速增强（Vulkan）'**
   String get readerOfflineEnhanceTitle;
-
-  /// No description provided for @readerOfflineScaleOff.
-  ///
-  /// In zh, this message translates to:
-  /// **'关闭'**
-  String get readerOfflineScaleOff;
 
   /// No description provided for @readerOfflineScale1x.
   ///
@@ -8063,24 +6960,6 @@ abstract class AppLocalizations {
   /// **'按需下载并校验 SHA-256，自动遵循更新镜像源设置'**
   String get readerSrModelsSheetDesc;
 
-  /// No description provided for @readerSrModelDownload.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载'**
-  String get readerSrModelDownload;
-
-  /// No description provided for @readerSrModelDownloading.
-  ///
-  /// In zh, this message translates to:
-  /// **'下载中 {percent}%'**
-  String readerSrModelDownloading(int percent);
-
-  /// No description provided for @readerSrModelCancel.
-  ///
-  /// In zh, this message translates to:
-  /// **'取消'**
-  String get readerSrModelCancel;
-
   /// No description provided for @readerSrModelUse.
   ///
   /// In zh, this message translates to:
@@ -8092,12 +6971,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已启用'**
   String get readerSrModelInUse;
-
-  /// No description provided for @readerSrModelDelete.
-  ///
-  /// In zh, this message translates to:
-  /// **'删除'**
-  String get readerSrModelDelete;
 
   /// No description provided for @readerSrModelDeleteConfirm.
   ///
@@ -8146,12 +7019,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'导入模型失败：{error}'**
   String readerSrModelImportFailedToast(String error);
-
-  /// No description provided for @readerViewerOriginalBadge.
-  ///
-  /// In zh, this message translates to:
-  /// **'原图'**
-  String get readerViewerOriginalBadge;
 
   /// No description provided for @readerViewerEnhancedBadge.
   ///
@@ -8207,12 +7074,6 @@ abstract class AppLocalizations {
   /// **'已删除全部 AI 超分模型'**
   String get cacheSrModelClearedToast;
 
-  /// No description provided for @readerSettingsPageTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'阅读设置'**
-  String get readerSettingsPageTitle;
-
   /// No description provided for @readerSettingsComicTab.
   ///
   /// In zh, this message translates to:
@@ -8255,12 +7116,6 @@ abstract class AppLocalizations {
   /// **'离线下载（只读）'**
   String get cacheOfflineDownloadsLabel;
 
-  /// No description provided for @cacheOfflineDownloadsDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'离线保存的漫画与轻小说不会被缓存清理触碰，如需管理请前往下载中心'**
-  String get cacheOfflineDownloadsDesc;
-
   /// No description provided for @cacheOpenDownloadCenter.
   ///
   /// In zh, this message translates to:
@@ -8285,12 +7140,6 @@ abstract class AppLocalizations {
   /// **'清理安全可再生缓存'**
   String get cacheSafeCleanConfirmTitle;
 
-  /// No description provided for @cacheSafeCleanConfirmContent.
-  ///
-  /// In zh, this message translates to:
-  /// **'将清理图片缓存、轻小说正文缓存、持久化超分缓存与临时/诊断文件（共 {size}）。不会触碰偏好设置、账号凭据、阅读历史、书签、字体/AI 模型与离线下载。'**
-  String cacheSafeCleanConfirmContent(String size);
-
   /// No description provided for @cacheSafeCleanDoneToast.
   ///
   /// In zh, this message translates to:
@@ -8314,12 +7163,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'缓存容量上限'**
   String get cacheSrDiskLimitLabel;
-
-  /// No description provided for @cacheSrDiskLimitUnlimited.
-  ///
-  /// In zh, this message translates to:
-  /// **'不限'**
-  String get cacheSrDiskLimitUnlimited;
 
   /// No description provided for @cacheSrDiskEmpty.
   ///
@@ -8368,12 +7211,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'更新安装包临时文件'**
   String get cacheUpdateApkLabel;
-
-  /// No description provided for @cacheViewDetails.
-  ///
-  /// In zh, this message translates to:
-  /// **'展开明细'**
-  String get cacheViewDetails;
 
   /// No description provided for @cacheKvSearchHint.
   ///
@@ -8471,12 +7308,6 @@ abstract class AppLocalizations {
   /// **'本章评论'**
   String get readerInlineCommentsTitle;
 
-  /// No description provided for @readerInlineCommentsContinueNext.
-  ///
-  /// In zh, this message translates to:
-  /// **'继续翻页进入下一话'**
-  String get readerInlineCommentsContinueNext;
-
   /// No description provided for @readerInlineCommentsScrollNext.
   ///
   /// In zh, this message translates to:
@@ -8507,29 +7338,11 @@ abstract class AppLocalizations {
   /// **'搜索书架（书名 / 作者 / 简繁）…'**
   String get bookshelfSearchHint;
 
-  /// No description provided for @bookshelfFilterAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'全部'**
-  String get bookshelfFilterAll;
-
-  /// No description provided for @bookshelfFilterUnread.
-  ///
-  /// In zh, this message translates to:
-  /// **'未读'**
-  String get bookshelfFilterUnread;
-
   /// No description provided for @bookshelfFilterDownloaded.
   ///
   /// In zh, this message translates to:
   /// **'已下载'**
   String get bookshelfFilterDownloaded;
-
-  /// No description provided for @bookshelfSyncingProgress.
-  ///
-  /// In zh, this message translates to:
-  /// **'正在同步书架（{loaded}/{total}）'**
-  String bookshelfSyncingProgress(int loaded, int total);
 
   /// No description provided for @bookshelfCheckingUpdatesProgress.
   ///
@@ -8705,35 +7518,11 @@ abstract class AppLocalizations {
   /// **'没有找到匹配的图片'**
   String get favoriteImagesSearchEmpty;
 
-  /// No description provided for @favoriteImagesFilterAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'全部'**
-  String get favoriteImagesFilterAll;
-
   /// No description provided for @favoriteImagesFilterByWork.
   ///
   /// In zh, this message translates to:
   /// **'按作品'**
   String get favoriteImagesFilterByWork;
-
-  /// No description provided for @favoriteImagesSourceAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'全部来源'**
-  String get favoriteImagesSourceAll;
-
-  /// No description provided for @favoriteImagesSourceComic.
-  ///
-  /// In zh, this message translates to:
-  /// **'漫画'**
-  String get favoriteImagesSourceComic;
-
-  /// No description provided for @favoriteImagesSourceNovel.
-  ///
-  /// In zh, this message translates to:
-  /// **'轻小说'**
-  String get favoriteImagesSourceNovel;
 
   /// No description provided for @favoriteImagesViewMasonry.
   ///
@@ -8746,12 +7535,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'切换为网格'**
   String get favoriteImagesViewGrid;
-
-  /// No description provided for @favoriteImagesSortTooltip.
-  ///
-  /// In zh, this message translates to:
-  /// **'排序方式'**
-  String get favoriteImagesSortTooltip;
 
   /// No description provided for @favoriteImagesSortNewest.
   ///
@@ -8782,18 +7565,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已选 {count} 张'**
   String favoriteImagesSelectedCount(int count);
-
-  /// No description provided for @favoriteImagesSelectAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'全选'**
-  String get favoriteImagesSelectAll;
-
-  /// No description provided for @favoriteImagesDeselectAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'取消全选'**
-  String get favoriteImagesDeselectAll;
 
   /// No description provided for @favoriteImagesNewAlbum.
   ///
@@ -8975,12 +7746,6 @@ abstract class AppLocalizations {
   /// **'章节 / 分卷'**
   String get favoriteImagesInfoChapter;
 
-  /// No description provided for @favoriteImagesInfoPage.
-  ///
-  /// In zh, this message translates to:
-  /// **'页码'**
-  String get favoriteImagesInfoPage;
-
   /// No description provided for @favoriteImagesInfoResolution.
   ///
   /// In zh, this message translates to:
@@ -8999,12 +7764,6 @@ abstract class AppLocalizations {
   /// **'画质版本'**
   String get favoriteImagesInfoQuality;
 
-  /// No description provided for @favoriteImagesInfoQualityOriginal.
-  ///
-  /// In zh, this message translates to:
-  /// **'原图'**
-  String get favoriteImagesInfoQualityOriginal;
-
   /// No description provided for @favoriteImagesInfoQualityEnhanced.
   ///
   /// In zh, this message translates to:
@@ -9016,12 +7775,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'超分高清'**
   String get favoriteImagesInfoQualityEnhancedPlain;
-
-  /// No description provided for @favoriteImagesInfoSavedAt.
-  ///
-  /// In zh, this message translates to:
-  /// **'收藏时间'**
-  String get favoriteImagesInfoSavedAt;
 
   /// No description provided for @favoriteImagesInfoAlbums.
   ///
@@ -9178,18 +7931,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'仅收藏右页（第 {page} 页）'**
   String readerFavoriteSpreadRightPage(int page);
-
-  /// No description provided for @favoriteImagesSaveButton.
-  ///
-  /// In zh, this message translates to:
-  /// **'保存'**
-  String get favoriteImagesSaveButton;
-
-  /// No description provided for @favoriteImagesClearButton.
-  ///
-  /// In zh, this message translates to:
-  /// **'清空'**
-  String get favoriteImagesClearButton;
 
   /// No description provided for @favoriteImagesImportBookmarksTitle.
   ///
@@ -9351,12 +8092,6 @@ abstract class AppLocalizations {
   /// **'已添加的屏蔽规则（{count}）'**
   String comicFilterActiveRulesTitle(int count);
 
-  /// No description provided for @comicFilterClearAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'清空'**
-  String get comicFilterClearAll;
-
   /// No description provided for @comicFilterClearConfirmTitle.
   ///
   /// In zh, this message translates to:
@@ -9423,12 +8158,6 @@ abstract class AppLocalizations {
   /// **'输入关键词（如 BL、耽美、ABO）'**
   String get comicFilterKeywordInputHint;
 
-  /// No description provided for @comicFilterKeywordAdd.
-  ///
-  /// In zh, this message translates to:
-  /// **'添加'**
-  String get comicFilterKeywordAdd;
-
   /// No description provided for @comicFilterKeywordDuplicate.
   ///
   /// In zh, this message translates to:
@@ -9452,12 +8181,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'临时关闭'**
   String get comicFilterPauseAction;
-
-  /// No description provided for @comicFilterResumeAction.
-  ///
-  /// In zh, this message translates to:
-  /// **'开启屏蔽'**
-  String get comicFilterResumeAction;
 
   /// No description provided for @comicFilterAllHiddenTitle.
   ///

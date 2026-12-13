@@ -8,11 +8,11 @@ import android.os.Looper
 import android.os.Process
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.io.BufferedInputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -27,7 +27,6 @@ import java.util.concurrent.atomic.AtomicInteger
 internal object SrImageCodecChannel {
     private const val CHANNEL_NAME = "io.github.caolib.kira/sr_image_codec"
     private const val MIN_SR_DIMENSION = 16
-    private const val ENCODE_STRIP_ROWS = 256
     private val mainHandler = Handler(Looper.getMainLooper())
     private val decodeThreadIdx = AtomicInteger(1)
     private val encodeThreadIdx = AtomicInteger(1)
@@ -293,45 +292,29 @@ internal object SrImageCodecChannel {
         targetFile.parentFile?.mkdirs()
         var tmpFile = File("$outputPath.${System.nanoTime()}.tmp")
         try {
-            // Stream raw RGBA in bounded horizontal strips (~2 MB working set instead of 48 MB mmap)
-            // while only scanning alpha when JPEG output is requested.
-            val stripRows = minOf(ENCODE_STRIP_ROWS, height)
-            val rowBytes = width * 4
-            val stripBytes = ByteArray(stripRows * rowBytes)
-            val stripPixels = IntArray(stripRows * width)
-            BufferedInputStream(FileInputStream(rawFile), 128 * 1024).use { bis ->
-                var y = 0
-                while (y < height) {
-                    val rowsToRead = minOf(stripRows, height - y)
-                    val bytesToRead = rowsToRead * rowBytes
-                    readFully(bis, stripBytes, bytesToRead)
-                    val pixelCount = rowsToRead * width
-                    var bi = 0
-                    if (wantJpeg && !hasTransparency) {
-                        for (pi in 0 until pixelCount) {
-                            val r = stripBytes[bi].toInt() and 0xFF
-                            val g = stripBytes[bi + 1].toInt() and 0xFF
-                            val b = stripBytes[bi + 2].toInt() and 0xFF
-                            val a = stripBytes[bi + 3].toInt() and 0xFF
-                            bi += 4
-                            if (a != 255) {
-                                hasTransparency = true
-                            }
-                            stripPixels[pi] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            // Android Bitmap.Config.ARGB_8888 stores pixels directly in RGBA_8888 byte order.
+            // Mapping the file into a read-only MappedByteBuffer and copying natively avoids
+            // a 12M-pixel Kotlin byte-swizzle loop + 48 MiB IntArray + Skia re-swizzle.
+            RandomAccessFile(rawFile, "r").use { raf ->
+                val mapped = raf.channel.map(
+                    FileChannel.MapMode.READ_ONLY,
+                    0L,
+                    expectedBytes,
+                )
+                if (wantJpeg) {
+                    // Fast stride-4 alpha scan (exits immediately on first translucent pixel).
+                    val totalBytes = expectedBytes.toInt()
+                    var idx = 3
+                    while (idx < totalBytes) {
+                        if (mapped.get(idx) != (-1).toByte()) {
+                            hasTransparency = true
+                            break
                         }
-                    } else {
-                        for (pi in 0 until pixelCount) {
-                            val r = stripBytes[bi].toInt() and 0xFF
-                            val g = stripBytes[bi + 1].toInt() and 0xFF
-                            val b = stripBytes[bi + 2].toInt() and 0xFF
-                            val a = stripBytes[bi + 3].toInt() and 0xFF
-                            bi += 4
-                            stripPixels[pi] = (a shl 24) or (r shl 16) or (g shl 8) or b
-                        }
+                        idx += 4
                     }
-                    bitmap.setPixels(stripPixels, 0, width, 0, y, width, rowsToRead)
-                    y += rowsToRead
+                    mapped.rewind()
                 }
+                bitmap.copyPixelsFromBuffer(mapped)
             }
 
             // If JPEG was requested but image has alpha transparency, switch to WebP cleanly.
@@ -389,17 +372,6 @@ internal object SrImageCodecChannel {
             if (deleteRawAfter) {
                 rawFile.delete()
             }
-        }
-    }
-
-    private fun readFully(input: BufferedInputStream, dst: ByteArray, length: Int) {
-        var offset = 0
-        while (offset < length) {
-            val read = input.read(dst, offset, length - offset)
-            if (read <= 0) {
-                throw IllegalStateException("Unexpected EOF while reading raw RGBA buffer")
-            }
-            offset += read
         }
     }
 

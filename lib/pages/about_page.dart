@@ -21,6 +21,7 @@ import '../utils/app_update.dart';
 import '../utils/device_environment.dart';
 import '../utils/screen_layout.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/github_markdown.dart';
 import '../widgets/select_tile.dart';
 import '../widgets/setting_action_tile.dart';
@@ -41,6 +42,8 @@ class AboutPage extends StatefulWidget {
 
 class _AboutPageState extends State<AboutPage> {
   final _user = UserManager();
+  late final Future<PackageInfo> _packageInfoFuture =
+      PackageInfo.fromPlatform();
 
   static const _repoUrl = 'https://github.com/makisekurse/kira';
   static const _releasesUrl = 'https://github.com/makisekurse/kira/releases';
@@ -108,7 +111,7 @@ class _AboutPageState extends State<AboutPage> {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.aboutTitle)),
       body: FutureBuilder<PackageInfo>(
-        future: PackageInfo.fromPlatform(),
+        future: _packageInfoFuture,
         builder: (context, snapshot) {
           final version = snapshot.hasData
               ? '${snapshot.data!.version}+${snapshot.data!.buildNumber}'
@@ -338,7 +341,7 @@ class _UpdateCardState extends State<_UpdateCard> {
                 ),
                 TextButton(
                   onPressed: widget.onCheckUpdate,
-                  child: Text(l10n.updateCardRetry),
+                  child: Text(l10n.retryButton),
                 ),
               ],
             ),

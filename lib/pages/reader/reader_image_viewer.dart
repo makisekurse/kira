@@ -636,7 +636,7 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
                           _showEnhanced
                               ? (widget.enhancedLabel ??
                                     l10n.readerViewerEnhancedBadge)
-                              : l10n.readerViewerOriginalBadge,
+                              : l10n.readerRestoreStatusOriginal,
                           style: const TextStyle(
                             color: ReaderChrome.onSurface,
                             fontSize: 12,

@@ -137,33 +137,14 @@ class _DiscoverTabState extends State<_DiscoverTab>
   }
 
   void _kickFilterIndexing() {
-    final settings = _user.general;
-    if (!settings.isComicFilterActive || settings.comicBlockedThemes.isEmpty) {
-      return;
-    }
-    unawaited(
-      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
-        settings.comicBlockedThemes,
-        api: widget.api,
-        settings: settings,
-        themeIndex: _themeIndex,
-        preferredSource: _source,
-      ),
-    );
-    final selectedNormalized = _selectedTag == null
-        ? ''
-        : GeneralSettings.normalizeThemePathWord(_selectedTag!);
-    final hasNonExemptBlockedTheme = settings.comicBlockedThemeSet.any(
-      (pw) => pw != selectedNormalized,
-    );
-    if (!hasNonExemptBlockedTheme || _visibleComics.isEmpty) return;
-    ComicThemeEnricher.instance.enqueue(
-      _visibleComics,
-      scope: 'discover',
-      alwaysEnrich: false,
+    ComicBlockedThemeSyncer.instance.kickIndexing(
+      settings: _user.general,
       api: widget.api,
-      settings: settings,
       themeIndex: _themeIndex,
+      visibleComics: _visibleComics,
+      scope: 'discover',
+      preferredSource: _source,
+      exemptThemes: _selectedTag == null ? const <String>{} : {_selectedTag!},
     );
   }
 

@@ -109,28 +109,15 @@ class _SearchTabState extends State<_SearchTab>
   }
 
   void _kickFilterIndexing() {
-    if (!_settings.isComicFilterActive ||
-        _settings.comicBlockedThemes.isEmpty) {
-      return;
-    }
-    unawaited(
-      ComicBlockedThemeSyncer.instance.syncBlockedThemes(
-        _settings.comicBlockedThemes,
-        api: widget.api,
-        settings: _settings,
-        themeIndex: _themeIndex,
-        preferredSource: 'hot',
-      ),
-    );
-    if (_visibleComics.isEmpty) return;
     // 搜索接口不返回题材且可能命中反向索引外的冷门/新漫，对当前可见一页启用精准补查。
-    ComicThemeEnricher.instance.enqueue(
-      _visibleComics,
-      scope: 'search',
-      alwaysEnrich: true,
-      api: widget.api,
+    ComicBlockedThemeSyncer.instance.kickIndexing(
       settings: _settings,
+      api: widget.api,
       themeIndex: _themeIndex,
+      visibleComics: _visibleComics,
+      scope: 'search',
+      preferredSource: 'hot',
+      alwaysEnrich: true,
     );
   }
 
@@ -504,7 +491,7 @@ class _SearchTabState extends State<_SearchTab>
               child: SearchBar(
                 controller: _searchController,
                 focusNode: _searchFocus,
-                hintText: l10n.searchHint(l10n.comicLabel),
+                hintText: l10n.searchHint(l10n.comicTabLabel),
                 leading: const Padding(
                   padding: EdgeInsets.only(left: AppSpacing.sm),
                   child: Icon(Icons.search),
@@ -561,7 +548,7 @@ class _SearchTabState extends State<_SearchTab>
                       if (!_idle && !_searching && _searchFailed)
                         SliverErrorRetryView(
                           message: _searchError == null
-                              ? l10n.searchRequestFailed
+                              ? l10n.novelSearchFailed
                               : NetworkError.message(_searchError!),
                           onRetry: () => _doSearch(_searchQuery!),
                         ),
@@ -620,7 +607,7 @@ class _SearchTabState extends State<_SearchTab>
                               l10n.searchResultSummary(
                                 _searchQuery!,
                                 _total,
-                                l10n.comicLabel,
+                                l10n.comicTabLabel,
                               ),
                               style: tt.bodySmall?.copyWith(
                                 color: cs.onSurfaceVariant,

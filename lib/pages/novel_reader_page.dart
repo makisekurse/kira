@@ -1263,7 +1263,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
               color: bookmarked ? Colors.amberAccent : null,
             ),
             const SizedBox(width: AppSpacing.md),
-            Text(l10n.novelReaderBookmark),
+            Text(l10n.bookmarksTitle),
           ],
         ),
       ),

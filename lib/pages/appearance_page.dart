@@ -20,6 +20,7 @@ import '../utils/display_mode_preference.dart';
 import '../utils/font_manager.dart';
 import '../utils/screen_layout.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import '../widgets/select_tile.dart';
 import '../widgets/setting_tile_group.dart';
 import '../widgets/settings_section.dart';
@@ -457,7 +458,7 @@ class _AppearancePageState extends State<AppearancePage>
                       0,
                       l10n.appearanceAutoSystem,
                       compactLabel: _activeRefreshRate == null
-                          ? l10n.appearanceAutoShort
+                          ? l10n.readerPageLayoutAuto
                           : l10n.appearanceAutoRefreshRate(_activeRefreshRate!),
                     ),
                     for (final rate in _refreshRates)
@@ -483,7 +484,7 @@ class _AppearancePageState extends State<AppearancePage>
           trailing: SelectTile<ThemeMode>(
             value: _user.themeMode,
             items: [
-              SelectItem(ThemeMode.system, l10n.appearanceSystemMode),
+              SelectItem(ThemeMode.system, l10n.networkProxySystem),
               SelectItem(ThemeMode.light, l10n.appearanceLightMode),
               SelectItem(ThemeMode.dark, l10n.appearanceDarkMode),
             ],

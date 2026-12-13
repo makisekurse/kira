@@ -321,14 +321,14 @@ class SrDiskCache extends ChangeNotifier {
     String profileId,
   ) {
     final scope = chapterScopeKey(comicPathWord, chapterUuid);
-    final list = List<String>.from(_chapterProfilesIndex[scope] ?? const []);
-    if (!list.contains(profileId)) {
-      list.add(profileId);
-      list.sort(
-        (a, b) => profilePriorityScore(b).compareTo(profilePriorityScore(a)),
-      );
-      _chapterProfilesIndex[scope] = list;
-    }
+    final existing = _chapterProfilesIndex[scope];
+    if (existing != null && existing.contains(profileId)) return;
+    final list = existing == null ? <String>[] : List<String>.of(existing);
+    list.add(profileId);
+    list.sort(
+      (a, b) => profilePriorityScore(b).compareTo(profilePriorityScore(a)),
+    );
+    _chapterProfilesIndex[scope] = list;
   }
 
   /// 同步检查该页是否命中指定模型磁盘缓存；命中时返回对应 `File` 供首帧 `FileImage` 直出。
@@ -439,41 +439,10 @@ class SrDiskCache extends ChangeNotifier {
   ) async {
     final root = await ensureInitialized();
     if (root == null) return const {};
-    final comicDir = Directory(comicDirPathSync(comicPathWord)!);
-    if (!await comicDir.exists()) return const {};
-
-    final result = <String, SrChapterCacheInfo>{};
+    final comicDirPath = comicDirPathSync(comicPathWord)!;
+    if (!await Directory(comicDirPath).exists()) return const {};
     try {
-      await for (final chapterEntity in comicDir.list(followLinks: false)) {
-        if (chapterEntity is! Directory) continue;
-        final chapterMeta = await _readMeta(chapterEntity.path);
-        final chapterUuid =
-            _readMetaString(chapterMeta, 'chapterUuid') ??
-            p.basename(chapterEntity.path);
-        final batchCompleted = chapterMeta?['batchCompleted'] == true;
-        var maxPages = 0;
-        await for (final profileEntity in chapterEntity.list(
-          followLinks: false,
-        )) {
-          if (profileEntity is! Directory) continue;
-          var count = 0;
-          await for (final pageEntity in profileEntity.list(
-            followLinks: false,
-          )) {
-            if (pageEntity is File &&
-                isCachedPageFileName(p.basename(pageEntity.path))) {
-              count++;
-            }
-          }
-          if (count > maxPages) maxPages = count;
-        }
-        if (maxPages > 0) {
-          result[chapterUuid] = SrChapterCacheInfo(
-            maxPages: maxPages,
-            batchCompleted: batchCompleted,
-          );
-        }
-      }
+      return await Isolate.run(() => _scanComicChapterCacheSync(comicDirPath));
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -482,6 +451,43 @@ class SrDiskCache extends ChangeNotifier {
           source: 'sr_disk_cache.scan_comic_chapters',
         ),
       );
+      return const {};
+    }
+  }
+
+  static Map<String, SrChapterCacheInfo> _scanComicChapterCacheSync(
+    String comicDirPath,
+  ) {
+    final comicDir = Directory(comicDirPath);
+    if (!comicDir.existsSync()) return const {};
+    final result = <String, SrChapterCacheInfo>{};
+    for (final chapterEntity in comicDir.listSync(followLinks: false)) {
+      if (chapterEntity is! Directory) continue;
+      final chapterMeta = SrDiskCacheInventoryOps._readMetaSync(
+        chapterEntity.path,
+      );
+      final chapterUuid =
+          _readMetaString(chapterMeta, 'chapterUuid') ??
+          p.basename(chapterEntity.path);
+      final batchCompleted = chapterMeta?['batchCompleted'] == true;
+      var maxPages = 0;
+      for (final profileEntity in chapterEntity.listSync(followLinks: false)) {
+        if (profileEntity is! Directory) continue;
+        var count = 0;
+        for (final pageEntity in profileEntity.listSync(followLinks: false)) {
+          if (pageEntity is File &&
+              isCachedPageFileName(p.basename(pageEntity.path))) {
+            count++;
+          }
+        }
+        if (count > maxPages) maxPages = count;
+      }
+      if (maxPages > 0) {
+        result[chapterUuid] = SrChapterCacheInfo(
+          maxPages: maxPages,
+          batchCompleted: batchCompleted,
+        );
+      }
     }
     return result;
   }
@@ -831,14 +837,17 @@ class SrDiskCache extends ChangeNotifier {
 
   static Future<void> _evictDirectoryImages(Directory dir) async {
     try {
-      if (!await dir.exists()) return;
-      await for (final entity in dir.list(
-        recursive: true,
-        followLinks: false,
-      )) {
-        if (entity is File && isCachedPageFileName(p.basename(entity.path))) {
-          evictFileFromImageCache(entity);
-        }
+      final cache = PaintingBinding.instance.imageCache;
+      if (cache.currentSize == 0 && _renderedProvidersByPath.isEmpty) return;
+      final prefix = dir.path.endsWith(Platform.pathSeparator)
+          ? dir.path
+          : '${dir.path}${Platform.pathSeparator}';
+      final matchedPaths = <String>[
+        for (final path in _renderedProvidersByPath.keys)
+          if (path == dir.path || path.startsWith(prefix)) path,
+      ];
+      for (final path in matchedPaths) {
+        evictFileFromImageCache(File(path));
       }
     } catch (_) {}
   }

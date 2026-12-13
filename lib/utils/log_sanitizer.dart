@@ -78,16 +78,22 @@ class LogSanitizer {
   /// 清洗自由文本（消息、来源、堆栈、异常字符串），先脱敏再截断。
   static String text(String value, {int maxLength = maxMessageLength}) {
     if (value.isEmpty) return value;
+    // 所有脱敏规则均要求出现 `:` 或 `=`，不含二者时直接截断，零正则开销。
+    if (!value.contains(':') && !value.contains('=')) {
+      return _truncate(value, maxLength);
+    }
     // 先遮头部字段（贪婪到行尾），再遮普通标量，避免 Cookie 里的
     // `sid=...` 先被标量规则按分号截断。
-    final cleaned = value
+    var cleaned = value
         .replaceAllMapped(_headerValuePattern, _replaceHeaderValue)
         .replaceAllMapped(_scalarValuePattern, _replaceScalarValue);
-    final withoutUserInfo = cleaned.replaceAllMapped(
-      _uriUserInfoPattern,
-      (match) => '${match.group(1)}$redacted@',
-    );
-    return _truncate(withoutUserInfo, maxLength);
+    if (cleaned.contains('@') && cleaned.contains('://')) {
+      cleaned = cleaned.replaceAllMapped(
+        _uriUserInfoPattern,
+        (match) => '${match.group(1)}$redacted@',
+      );
+    }
+    return _truncate(cleaned, maxLength);
   }
 
   /// 清洗 context：敏感键整值替换，其余递归展开后按文本规则再过一遍。
@@ -176,10 +182,16 @@ class LogSanitizer {
   }
 
   static String _normalizeKey(String key) {
+    final len = key.length;
+    if (len == 0) return '';
     final buffer = StringBuffer();
-    for (final rune in key.toLowerCase().runes) {
-      final char = String.fromCharCode(rune);
-      if (RegExp(r'[a-z0-9]').hasMatch(char)) buffer.write(char);
+    for (var i = 0; i < len; i++) {
+      final u = key.codeUnitAt(i);
+      if ((u >= 0x30 && u <= 0x39) || (u >= 0x61 && u <= 0x7A)) {
+        buffer.writeCharCode(u);
+      } else if (u >= 0x41 && u <= 0x5A) {
+        buffer.writeCharCode(u + 0x20);
+      }
     }
     return buffer.toString();
   }

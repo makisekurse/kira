@@ -11,8 +11,13 @@ double _measureTextWidth(
     textDirection: TextDirection.ltr,
     textScaler: textScaler,
     maxLines: 1,
-  )..layout(maxWidth: maxWidth);
-  return painter.size.width;
+  );
+  try {
+    painter.layout(maxWidth: maxWidth);
+    return painter.size.width;
+  } finally {
+    painter.dispose();
+  }
 }
 
 double _estimateMergedCountTagWidth(

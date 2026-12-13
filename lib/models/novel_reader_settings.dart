@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
 import '../utils/json_helpers.dart';
+import '../utils/serial_async_queue.dart';
 import 'novel_dialogue_style.dart';
 
 enum NovelReaderTheme { paper, dark, white, green, gray }
@@ -275,7 +276,7 @@ class NovelReaderSettings {
   final List<NovelReaderCustomTheme> _customThemes;
   List<NovelReaderCustomTheme> get customThemes => _customThemes;
 
-  static Future<void>? _queue;
+  static final SerialAsyncQueue _queue = SerialAsyncQueue();
 
   bool hasTheme(String id) =>
       NovelReaderTheme.values.any((theme) => theme.name == id) ||
@@ -559,29 +560,18 @@ class NovelReaderSettings {
   });
 
   // 快速拖动字号滑块时，慢写入不能在较新设置之后才落盘。
-  static Future<T> _enqueue<T>(Future<T> Function() action) {
-    final operation = (_queue ?? Future<void>.value()).then((_) => action());
-    late final Future<void> tail;
-    void releaseIfIdle() {
-      if (identical(_queue, tail)) _queue = null;
-    }
-
-    tail = operation.then<void>(
-      (_) => releaseIfIdle(),
-      onError: (Object error, StackTrace stack) {
-        releaseIfIdle();
-        unawaited(
-          AppLogger.instance.recordWarning(
-            error,
-            stackTrace: stack,
-            source: 'novel_reader_settings',
-          ),
-        );
-      },
-    );
-    _queue = tail;
-    return operation;
-  }
+  static Future<T> _enqueue<T>(Future<T> Function() action) => _queue.enqueue(
+    action,
+    onError: (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'novel_reader_settings',
+        ),
+      );
+    },
+  );
 
   @override
   bool operator ==(Object other) =>

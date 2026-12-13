@@ -18,6 +18,8 @@ import '../utils/comic_theme_index.dart';
 import '../utils/network_error.dart';
 import '../utils/screen_layout.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
+import '../widgets/comic_info_chips.dart';
 import '../widgets/filter_chip_row.dart';
 import '../widgets/setting_tile_group.dart';
 
@@ -181,38 +183,21 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
     final count = _settings.comicFilterRuleCount;
     if (count == 0) return;
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.comicFilterClearConfirmTitle),
-        content: Text(l10n.comicFilterClearConfirmContent(count)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.confirmButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.comicFilterClearConfirmTitle,
+      content: l10n.comicFilterClearConfirmContent(count),
+      confirmLabel: l10n.confirmButton,
+    )) {
+      return;
+    }
     await _settings.clearComicFilterRules();
     _syncBlockedIndex();
     if (mounted) showToast(context, l10n.comicFilterClearedToast);
   }
 
-  String _formatTagCount(AppLocalizations l10n, int count) {
-    if (count >= 100000000) {
-      return l10n.hundredMillionUnit((count / 100000000).toStringAsFixed(1));
-    }
-    if (count >= 10000) {
-      return l10n.tenThousandUnit((count / 10000).toStringAsFixed(1));
-    }
-    return count.toString();
-  }
+  String _formatTagCount(AppLocalizations l10n, int count) =>
+      formatPopularCountL10n(l10n, count);
 
   Widget _buildSyncStatusBanner(
     BuildContext context,
@@ -329,7 +314,7 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
               TextButton(
                 key: const ValueKey('comic-filter-clear-all'),
                 onPressed: () => unawaited(_confirmClearAll()),
-                child: Text(l10n.comicFilterClearAll),
+                child: Text(l10n.cacheClearButton),
               ),
             ],
           ),
@@ -518,7 +503,7 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
             FilledButton.tonal(
               key: const ValueKey('comic-filter-keyword-add-btn'),
               onPressed: () => unawaited(_addKeyword()),
-              child: Text(l10n.comicFilterKeywordAdd),
+              child: Text(l10n.commentSettingsAddButton),
             ),
           ],
         ),

@@ -213,17 +213,14 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
                 key: const ValueKey('download_queue_filter'),
                 value: _filter,
                 items: [
-                  SelectItem(
-                    _QueueFilter.all,
-                    '${l10n.downloadQueueFilterAll} $all',
-                  ),
+                  SelectItem(_QueueFilter.all, '${l10n.searchFilterAll} $all'),
                   SelectItem(
                     _QueueFilter.downloading,
-                    '${l10n.downloadQueueFilterDownloading} $downloading',
+                    '${l10n.downloadingStatus} $downloading',
                   ),
                   SelectItem(
                     _QueueFilter.paused,
-                    '${l10n.downloadQueueFilterPaused} $paused',
+                    '${l10n.pausedStatus} $paused',
                   ),
                 ],
                 onChanged: (filter) {
@@ -253,7 +250,7 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
             child: Text(
               _allVisibleSelected
                   ? l10n.downloadQueueDeselectAll
-                  : l10n.downloadQueueSelectAll,
+                  : l10n.selectAll,
             ),
           ),
         ],
@@ -318,7 +315,7 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
       ),
       child: Row(
         children: [
-          Expanded(child: Text('${l10n.downloadQueueSelect}: $count')),
+          Expanded(child: Text('${l10n.backupSelectFiles}: $count')),
           IconButton(
             tooltip: l10n.downloadPauseButton,
             onPressed: () => unawaited(_pauseSelected()),
@@ -411,26 +408,14 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
     final comics = _selectedComicTasks;
     if (novels.isEmpty && comics.isEmpty) return;
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          l10n.downloadQueueDeleteBatchTitle(novels.length + comics.length),
-        ),
-        content: Text(l10n.downloadQueueDeleteSelectedConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.downloadQueueDeleteBatchTitle(novels.length + comics.length),
+      content: l10n.downloadQueueDeleteSelectedConfirm,
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
     for (final task in novels) {
       await widget.novelDownloads.deleteVolume(task.pathWord, task.volumeId);
     }
@@ -451,24 +436,12 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
     NovelDownloadTask task,
   ) async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.deleteButton),
-        content: Text(l10n.novelDownloadDeleteConfirm(task.volumeName)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
+    if (await showConfirmDialog(
+      context,
+      title: l10n.deleteButton,
+      content: l10n.novelDownloadDeleteConfirm(task.volumeName),
+      confirmLabel: l10n.deleteButton,
+    )) {
       await widget.novelDownloads.deleteVolume(task.pathWord, task.volumeId);
     }
   }
@@ -483,24 +456,12 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
       task.chapterUuid,
     );
     if (!context.mounted) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.downloadQueueDeleteTitle),
-        content: Text(l10n.downloadQueueDeleteContent(task.chapterName, count)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
+    if (await showConfirmDialog(
+      context,
+      title: l10n.downloadQueueDeleteTitle,
+      content: l10n.downloadQueueDeleteContent(task.chapterName, count),
+      confirmLabel: l10n.deleteButton,
+    )) {
       await widget.comicDownloads.deleteQueuedChapter(
         task.pathWord,
         task.chapterUuid,

@@ -56,7 +56,7 @@ extension _AboutPageUpdateSettings on _AboutPageState {
                   dialogContext,
                   UserManager.defaultUpdateMirrorPrefix,
                 ),
-                child: Text(l10n.aboutRestoreDefaultButton),
+                child: Text(l10n.resetButton),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
@@ -68,7 +68,7 @@ extension _AboutPageUpdateSettings on _AboutPageState {
                     Navigator.pop(dialogContext, controller.text);
                   }
                 },
-                child: Text(l10n.aboutSaveButton),
+                child: Text(l10n.commentSettingsSaveButton),
               ),
             ],
           ),
@@ -218,51 +218,40 @@ extension _AboutPageUpdateSettings on _AboutPageState {
     final cs = Theme.of(context).colorScheme;
     // 切到预览版先确认风险；无对应包时补充平台限制。取消保持原渠道。
     if (value == 'beta') {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.aboutBetaChannelConfirmTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.aboutBetaChannelNote),
-              // 仅当设备不支持(非 Android 或非 arm64)时补一条红色警示;
-              // 支持的设备不显示,避免多余噪音。
-              if (!isBetaChannelSupported()) ...[
-                const SizedBox(height: AppSpacing.sm),
+      final confirmed = await showConfirmDialog(
+        context,
+        title: l10n.aboutBetaChannelConfirmTitle,
+        confirmLabel: l10n.confirmButton,
+        contentWidget: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.aboutBetaChannelNote),
+            // 仅当设备不支持(非 Android 或非 arm64)时补一条红色警示;
+            // 支持的设备不显示,避免多余噪音。
+            if (!isBetaChannelSupported()) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                l10n.aboutBetaChannelArm64Only,
+                style: TextStyle(color: AppStatusColors.danger(cs)),
+              ),
+              // 探测到当前系统与架构时补一行;探测失败(返回 null)就整行不显示,
+              // 不影响提示的其余部分。
+              if (deviceEnvironment() case final environment?) ...[
+                const SizedBox(height: AppSpacing.xs),
                 Text(
-                  l10n.aboutBetaChannelArm64Only,
+                  l10n.aboutBetaChannelDevice(
+                    environment.os,
+                    environment.arch ?? '?',
+                  ),
                   style: TextStyle(color: AppStatusColors.danger(cs)),
                 ),
-                // 探测到当前系统与架构时补一行;探测失败(返回 null)就整行不显示,
-                // 不影响提示的其余部分。
-                if (deviceEnvironment() case final environment?) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    l10n.aboutBetaChannelDevice(
-                      environment.os,
-                      environment.arch ?? '?',
-                    ),
-                    style: TextStyle(color: AppStatusColors.danger(cs)),
-                  ),
-                ],
               ],
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l10n.cancelButton),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l10n.confirmButton),
-            ),
           ],
         ),
       );
-      if (confirmed != true || !mounted) return;
+      if (!confirmed || !mounted) return;
     }
     await _user.setUpdateChannel(value);
     if (!mounted) return;

@@ -51,55 +51,18 @@ extension _ChapterCommentBody on _ChapterCommentsSheetState {
     }
 
     if (_error != null && _comments.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.forum_outlined, size: 40, color: cs.onSurfaceVariant),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                l10n.chapterCommentsLoadFailed,
-                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _error!,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton.tonal(
-                onPressed: () => _loadComments(),
-                child: Text(l10n.retryButton),
-              ),
-            ],
-          ),
-        ),
+      return CommentStatePlaceholder(
+        title: l10n.novelCommentsFailed,
+        subtitle: _error!,
+        retryLabel: l10n.retryButton,
+        onRetry: _loadComments,
       );
     }
 
     if (_comments.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.forum_outlined, size: 40, color: cs.onSurfaceVariant),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              l10n.chapterCommentsEmptyTitle,
-              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.chapterCommentsEmptySubtitle,
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-          ],
-        ),
+      return CommentStatePlaceholder(
+        title: l10n.chapterCommentsEmptyTitle,
+        subtitle: l10n.chapterCommentsEmptySubtitle,
       );
     }
 

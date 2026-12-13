@@ -22,6 +22,7 @@ import '../theme/app_spacing.dart';
 import '../theme/app_status_colors.dart';
 import '../utils/app_logger.dart';
 import '../utils/app_storage.dart';
+import '../utils/dir_stats.dart';
 import '../utils/download_manager.dart';
 import '../utils/font_manager.dart';
 import '../utils/novel_download_manager.dart';
@@ -32,6 +33,7 @@ import '../utils/settings_reload.dart';
 import '../utils/sr_disk_cache.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
+import '../widgets/app_confirm_dialog.dart';
 import 'reader/reader_sr_disk_cache.dart';
 import 'reader/reader_sr_model_manager.dart';
 
@@ -306,24 +308,14 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
 
   Future<void> _deleteEntry(_CacheEntry entry) async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.cacheDeleteEntryTitle),
-        content: Text(l10n.cacheDeleteEntryContent(entry.key)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancelButton),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.deleteButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+    if (!await showConfirmDialog(
+      context,
+      title: l10n.cacheDeleteEntryTitle,
+      content: l10n.cacheDeleteEntryContent(entry.key),
+      confirmLabel: l10n.deleteButton,
+    )) {
+      return;
+    }
 
     try {
       await _deletePreferenceKeys([entry.key]);
@@ -660,15 +652,24 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                   ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _FontCacheSectionCard(
-                      section: fontSection,
+                    child: _AssetCacheSectionCard<_FontCacheEntry>(
+                      tileKey: 'cache-font-tile',
+                      label: fontSection.label,
+                      leadingIcon: Icons.font_download_outlined,
+                      itemIcon: Icons.text_fields,
+                      items: fontSection.fonts,
+                      isEmpty: fontSection.isEmpty,
                       selectionMode: _selectionMode,
                       selected: _selectedSectionIds.contains(fontSection.id),
                       sizeLabel: _formatBytes(fontSection.sizeBytes),
+                      itemId: (f) => f.id,
+                      itemName: (f) => f.name,
+                      itemSizeBytes: (f) => f.sizeBytes,
+                      deleteKeyPrefix: 'cache-delete-font-',
                       onToggleSelected: () =>
                           _toggleFontSectionSelected(fontSection),
                       onClear: () => _deleteFontSection(fontSection),
-                      onDeleteFont: _deleteSingleFont,
+                      onDeleteItem: _deleteSingleFont,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
@@ -685,15 +686,24 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                   ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _SrModelCacheSectionCard(
-                      section: srModelSection,
+                    child: _AssetCacheSectionCard<_SrModelCacheEntry>(
+                      tileKey: 'cache-sr-model-tile',
+                      label: srModelSection.label,
+                      leadingIcon: Icons.auto_awesome_outlined,
+                      itemIcon: Icons.memory_outlined,
+                      items: srModelSection.models,
+                      isEmpty: srModelSection.isEmpty,
                       selectionMode: _selectionMode,
                       selected: _selectedSectionIds.contains(srModelSection.id),
                       sizeLabel: _formatBytes(srModelSection.sizeBytes),
+                      itemId: (m) => m.id,
+                      itemName: (m) => m.name,
+                      itemSizeBytes: (m) => m.sizeBytes,
+                      deleteKeyPrefix: 'cache-delete-sr-model-',
                       onToggleSelected: () =>
                           _toggleSrModelSectionSelected(srModelSection),
                       onClear: () => _deleteSrModelSection(srModelSection),
-                      onDeleteModel: _deleteSingleSrModel,
+                      onDeleteItem: _deleteSingleSrModel,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
@@ -711,8 +721,9 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
-                      color: AppStatusColors.warning(cs)
-                          .withValues(alpha: 0.12),
+                      color: AppStatusColors.warning(
+                        cs,
+                      ).withValues(alpha: 0.12),
                       borderRadius: AppRadius.mdR,
                     ),
                     child: Row(

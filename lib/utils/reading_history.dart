@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_logger.dart';
 import 'json_helpers.dart';
+import 'serial_async_queue.dart';
 
 /// 本地阅读记录，记录每部漫画在各分组上次阅读到哪一话、章节列表页和图片页。
 ///
@@ -26,8 +27,62 @@ class ReadingHistory {
   /// 用 record 作键，值相等语义由语言保证，省去手工拼接分隔符的歧义。
   static final Map<(String, String?), _PendingSave> _pending = {};
   static Timer? _debounceTimer;
-  static Future<void>? _queue;
+  static final SerialAsyncQueue _serialQueue = SerialAsyncQueue();
   static bool _restoring = false;
+
+  // 解码结果内存缓存：以 prefs 实例 + 总键数 + raw 字符串指针恒等校验，
+  // 命中时零 jsonDecode；外部直接改写 prefs 或测试重置也能自动失效。
+  static SharedPreferences? _cachePrefs;
+  static int _cacheKeyCount = -1;
+  static List<String> _cachedHistoryKeys = const [];
+  static Map<String, List<String>> _cachedKeysByComic = const {};
+  static final Map<String, ({String raw, ReadingRecord? record})> _decodeCache =
+      {};
+  static bool _cachedLatestValid = false;
+  static ({String pathWord, ReadingRecord record})? _cachedLatestRecord;
+  static final Map<String, ReadingRecord?> _cachedLatestByComic = {};
+
+  static void _invalidateCache() {
+    _cachePrefs = null;
+    _cacheKeyCount = -1;
+    _cachedHistoryKeys = const [];
+    _cachedKeysByComic = const {};
+    _decodeCache.clear();
+    _cachedLatestValid = false;
+    _cachedLatestRecord = null;
+    _cachedLatestByComic.clear();
+  }
+
+  static void _ensureKeyIndex(SharedPreferences prefs) {
+    final allKeys = prefs.getKeys();
+    if (identical(_cachePrefs, prefs) && _cacheKeyCount == allKeys.length) {
+      return;
+    }
+    if (!identical(_cachePrefs, prefs)) {
+      _decodeCache.clear();
+    }
+    _cachedLatestValid = false;
+    _cachedLatestRecord = null;
+    _cachedLatestByComic.clear();
+    final historyKeys = <String>[];
+    final byComic = <String, List<String>>{};
+    for (final key in allKeys) {
+      if (!key.startsWith(_prefix)) continue;
+      historyKeys.add(key);
+      final pw = _pathWordOf(key);
+      if (pw.isNotEmpty) {
+        (byComic[pw] ??= <String>[]).add(key);
+      }
+    }
+    historyKeys.sort();
+    for (final list in byComic.values) {
+      list.sort();
+    }
+    _cachePrefs = prefs;
+    _cacheKeyCount = allKeys.length;
+    _cachedHistoryKeys = historyKeys;
+    _cachedKeysByComic = byComic;
+  }
 
   /// 组键在键名里分隔 pathWord 与组名的标记。
   /// [_pathWordOf] 反向还原 pathWord 时依赖同一个常量。
@@ -99,7 +154,7 @@ class ReadingHistory {
     _debounceTimer = null;
     final entries = _pending.values.toList(growable: false);
     _pending.clear();
-    if (entries.isEmpty) return _queue ?? Future<void>.value();
+    if (entries.isEmpty) return _serialQueue.drain();
     return _enqueue((prefs) async {
       for (final entry in entries) {
         await _write(prefs, entry);
@@ -111,22 +166,9 @@ class ReadingHistory {
 
   static Future<T> _enqueue<T>(
     FutureOr<T> Function(SharedPreferences prefs) action,
-  ) {
-    final operation = (_queue ?? Future<void>.value()).then(
-      (_) async => action(await SharedPreferences.getInstance()),
-    );
-    late final Future<void> tail;
-    void releaseIfIdle() {
-      if (identical(_queue, tail)) _queue = null;
-    }
-
-    tail = operation.then<void>(
-      (_) => releaseIfIdle(),
-      onError: (Object error, StackTrace stack) => releaseIfIdle(),
-    );
-    _queue = tail;
-    return operation;
-  }
+  ) => _serialQueue.enqueue(
+    () async => action(await SharedPreferences.getInstance()),
+  );
 
   static void _logWarning(Object error, StackTrace stack, String operation) {
     unawaited(
@@ -141,11 +183,15 @@ class ReadingHistory {
   static Future<void> pauseForRestore() async {
     _restoring = true;
     await flush();
+    _invalidateCache();
   }
 
   static void resumeAfterRestore() => _restoring = false;
 
-  static void notifyRestored() => changes.value++;
+  static void notifyRestored() {
+    _invalidateCache();
+    changes.value++;
+  }
 
   static Future<void> _write(
     SharedPreferences prefs,
@@ -194,6 +240,12 @@ class ReadingHistory {
     if (!await prefs.setString(key, value)) {
       throw StateError('reading_history persistence failed');
     }
+    _cachedLatestValid = false;
+    _cachedLatestRecord = null;
+    final pw = _pathWordOf(key);
+    if (pw.isNotEmpty) {
+      _cachedLatestByComic.remove(pw);
+    }
   }
 
   /// 获取阅读进度，返回 null 表示无记录
@@ -215,25 +267,40 @@ class ReadingHistory {
 
   /// 获取这部漫画最近更新过的本地阅读记录，跨分组查询。
   static Future<ReadingRecord?> latestForComic(String pathWord) async {
-    await flush();
-    return _enqueue((prefs) {
-      final legacyKey = _legacyKey(pathWord);
-      final groupPrefix = '${legacyKey}_group_';
-      final groupKeys =
-          prefs.getKeys().where((key) => key.startsWith(groupPrefix)).toList()
-            ..sort();
-      final keys = [legacyKey, ...groupKeys];
-
-      ReadingRecord? latest;
-      for (final key in keys) {
-        final record = _readKey(prefs, key);
-        if (record == null || record.chapterUuid.isEmpty) continue;
-        if (latest == null || _isRecordNewer(record, latest)) {
-          latest = record;
-        }
+    if (_pending.isEmpty && _serialQueue.isIdle) {
+      final prefs = await SharedPreferences.getInstance();
+      if (_pending.isEmpty && _serialQueue.isIdle) {
+        return _latestForComicSync(prefs, pathWord);
       }
-      return latest;
-    });
+    }
+    await flush();
+    return _enqueue((prefs) => _latestForComicSync(prefs, pathWord));
+  }
+
+  static ReadingRecord? _latestForComicSync(
+    SharedPreferences prefs,
+    String pathWord,
+  ) {
+    _ensureKeyIndex(prefs);
+    if (_cachedLatestByComic.containsKey(pathWord)) {
+      return _cachedLatestByComic[pathWord];
+    }
+    final keys = _cachedKeysByComic[pathWord];
+    if (keys == null || keys.isEmpty) {
+      _cachedLatestByComic[pathWord] = null;
+      return null;
+    }
+
+    ReadingRecord? latest;
+    for (final key in keys) {
+      final record = _readKey(prefs, key);
+      if (record == null || record.chapterUuid.isEmpty) continue;
+      if (latest == null || _isRecordNewer(record, latest)) {
+        latest = record;
+      }
+    }
+    _cachedLatestByComic[pathWord] = latest;
+    return latest;
   }
 
   /// 批量查询作品全部分组的累计已读章节，不改变最近续读位置。
@@ -252,21 +319,23 @@ class ReadingHistory {
     final wanted = pathWords.toSet();
     await flush();
     return _enqueue((prefs) {
+      _ensureKeyIndex(prefs);
       final chapters = <String, Set<String>>{};
       final latestRecords = <String, ReadingRecord>{};
-      for (final key in prefs.getKeys()) {
-        if (!key.startsWith(_prefix)) continue;
-        final pathWord = _pathWordOf(key);
-        if (!wanted.contains(pathWord)) continue;
-        final record = _readKey(prefs, key);
-        if (record == null) continue;
-        chapters
-            .putIfAbsent(pathWord, () => <String>{})
-            .addAll(record.readChapterUuids);
-        if (record.chapterName.trim().isNotEmpty) {
-          final current = latestRecords[pathWord];
-          if (current == null || _isRecordNewer(record, current)) {
-            latestRecords[pathWord] = record;
+      for (final pathWord in wanted) {
+        final keys = _cachedKeysByComic[pathWord];
+        if (keys == null) continue;
+        for (final key in keys) {
+          final record = _readKey(prefs, key);
+          if (record == null) continue;
+          chapters
+              .putIfAbsent(pathWord, () => <String>{})
+              .addAll(record.readChapterUuids);
+          if (record.chapterName.trim().isNotEmpty) {
+            final current = latestRecords[pathWord];
+            if (current == null || _isRecordNewer(record, current)) {
+              latestRecords[pathWord] = record;
+            }
           }
         }
       }
@@ -283,7 +352,65 @@ class ReadingHistory {
   /// 返回 null 表示本地还没有任何阅读记录。同时带回 pathWord——
   /// 键名里的 pathWord 是唯一的漫画标识,记录本身不重复存一份。
   static Future<({String pathWord, ReadingRecord record})?>
-  latestRecord() async => (await readRecent(limit: 1)).firstOrNull;
+  latestRecord() async {
+    if (_pending.isEmpty && _serialQueue.isIdle) {
+      final prefs = await SharedPreferences.getInstance();
+      if (_pending.isEmpty && _serialQueue.isIdle) {
+        return _latestRecordSync(prefs);
+      }
+    }
+    await flush();
+    return _enqueue(_latestRecordSync);
+  }
+
+  static ({String pathWord, ReadingRecord record})? _latestRecordSync(
+    SharedPreferences prefs,
+  ) {
+    _ensureKeyIndex(prefs);
+    if (_cachedLatestValid) return _cachedLatestRecord;
+    String? bestPath;
+    ReadingRecord? bestRecord;
+    for (final key in _cachedHistoryKeys) {
+      final pathWord = _pathWordOf(key);
+      final record = _readKey(prefs, key);
+      if (pathWord.isEmpty || record == null || record.chapterUuid.isEmpty) {
+        continue;
+      }
+      if (bestRecord == null) {
+        bestPath = pathWord;
+        bestRecord = record;
+        continue;
+      }
+      final cmp = _compareByLatest(pathWord, record, bestPath!, bestRecord);
+      if (cmp < 0) {
+        bestPath = pathWord;
+        bestRecord = record;
+      }
+    }
+    _cachedLatestRecord = bestRecord == null
+        ? null
+        : (pathWord: bestPath!, record: bestRecord);
+    _cachedLatestValid = true;
+    return _cachedLatestRecord;
+  }
+
+  static int _compareByLatest(
+    String aPath,
+    ReadingRecord aRec,
+    String bPath,
+    ReadingRecord bRec,
+  ) {
+    final aTime = aRec.updatedAt;
+    final bTime = bRec.updatedAt;
+    final byTime = aTime == null
+        ? bTime == null
+              ? 0
+              : 1
+        : bTime == null
+        ? -1
+        : bTime.compareTo(aTime);
+    return byTime != 0 ? byTime : aPath.compareTo(bPath);
+  }
 
   /// 每部漫画仅返回最近分组，默认分组的旧键镜像不会重复展示。
   static Future<List<({String pathWord, ReadingRecord record})>> readRecent({
@@ -294,11 +421,9 @@ class ReadingHistory {
       if (limit != null && limit <= 0) {
         return <({String pathWord, ReadingRecord record})>[];
       }
-      final keys =
-          prefs.getKeys().where((key) => key.startsWith(_prefix)).toList()
-            ..sort();
+      _ensureKeyIndex(prefs);
       final byComic = <String, ReadingRecord>{};
-      for (final key in keys) {
+      for (final key in _cachedHistoryKeys) {
         final pathWord = _pathWordOf(key);
         final record = _readKey(prefs, key);
         if (pathWord.isEmpty || record == null || record.chapterUuid.isEmpty) {
@@ -362,9 +487,11 @@ class ReadingHistory {
           } catch (rollbackError, rollbackStack) {
             _logWarning(rollbackError, rollbackStack, 'remove_rollback');
           }
+          _invalidateCache();
           Error.throwWithStackTrace(error, stack);
         }
       }
+      _invalidateCache();
       changes.value++;
     });
   }
@@ -423,9 +550,16 @@ class ReadingHistory {
   static ReadingRecord? _readKey(SharedPreferences prefs, String key) {
     try {
       final raw = prefs.get(key);
-      if (raw == null) return null;
+      if (raw == null) {
+        _decodeCache.remove(key);
+        return null;
+      }
       if (raw is! String) {
         throw const FormatException('Reading history must be JSON text');
+      }
+      final cached = _decodeCache[key];
+      if (cached != null && identical(cached.raw, raw)) {
+        return cached.record;
       }
       final markerIndex = key.indexOf(_groupMarker, _prefix.length);
       final group = markerIndex < 0
@@ -433,7 +567,9 @@ class ReadingHistory {
           : Uri.decodeComponent(
               key.substring(markerIndex + _groupMarker.length),
             );
-      return _decode(raw, group: group);
+      final record = _decode(raw, group: group);
+      _decodeCache[key] = (raw: raw, record: record);
+      return record;
     } catch (error, stack) {
       _logWarning(error, stack, 'read');
       return null;
