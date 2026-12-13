@@ -8277,6 +8277,126 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'重新同步屏蔽索引'**
   String get comicFilterIndexRefreshTooltip;
+
+  /// No description provided for @readerModePresetsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'常用阅读模式'**
+  String get readerModePresetsTitle;
+
+  /// No description provided for @readerPresetVerticalScroll.
+  ///
+  /// In zh, this message translates to:
+  /// **'连续从上到下'**
+  String get readerPresetVerticalScroll;
+
+  /// No description provided for @readerPresetSingleLtr.
+  ///
+  /// In zh, this message translates to:
+  /// **'单页从左到右'**
+  String get readerPresetSingleLtr;
+
+  /// No description provided for @readerPresetSingleRtl.
+  ///
+  /// In zh, this message translates to:
+  /// **'单页从右到左'**
+  String get readerPresetSingleRtl;
+
+  /// No description provided for @readerPresetDoubleLtr.
+  ///
+  /// In zh, this message translates to:
+  /// **'双页从左到右'**
+  String get readerPresetDoubleLtr;
+
+  /// No description provided for @readerPresetDoubleRtl.
+  ///
+  /// In zh, this message translates to:
+  /// **'双页从右到左'**
+  String get readerPresetDoubleRtl;
+
+  /// No description provided for @readerPageLayoutForceDouble.
+  ///
+  /// In zh, this message translates to:
+  /// **'始终双页'**
+  String get readerPageLayoutForceDouble;
+
+  /// No description provided for @readerPageLayoutHintForceDouble.
+  ///
+  /// In zh, this message translates to:
+  /// **'横竖屏均固定双页并排展示（宽图自动独占整页）'**
+  String get readerPageLayoutHintForceDouble;
+
+  /// No description provided for @readerVerticalWidthRatio.
+  ///
+  /// In zh, this message translates to:
+  /// **'条漫显示宽度'**
+  String get readerVerticalWidthRatio;
+
+  /// No description provided for @readerVerticalWidthRatioDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'缩小竖向条漫的横向占比，平板或大屏下阅读更省视线'**
+  String get readerVerticalWidthRatioDesc;
+
+  /// No description provided for @readerFloatingNextChapter.
+  ///
+  /// In zh, this message translates to:
+  /// **'末页悬浮「下一话」按钮'**
+  String get readerFloatingNextChapter;
+
+  /// No description provided for @readerFloatingNextChapterDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'读到章节最后两页时弹出，长按可拖到顺手位置'**
+  String get readerFloatingNextChapterDesc;
+
+  /// No description provided for @readerFloatingNextChapterTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'下一话（长按可拖动位置）'**
+  String get readerFloatingNextChapterTooltip;
+
+  /// No description provided for @readerAutoScrollMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'滚动方式'**
+  String get readerAutoScrollMode;
+
+  /// No description provided for @readerAutoScrollModeStepped.
+  ///
+  /// In zh, this message translates to:
+  /// **'间歇翻屏'**
+  String get readerAutoScrollModeStepped;
+
+  /// No description provided for @readerAutoScrollModeSmooth.
+  ///
+  /// In zh, this message translates to:
+  /// **'匀速平滑'**
+  String get readerAutoScrollModeSmooth;
+
+  /// No description provided for @readerAutoScrollSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'平滑滚动速度'**
+  String get readerAutoScrollSpeed;
+
+  /// No description provided for @readerPreloadCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'预加载图片张数'**
+  String get readerPreloadCount;
+
+  /// No description provided for @readerPreloadCountDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'按当前阅读方向提前解码后续页面；网络较慢时可适当调大'**
+  String get readerPreloadCountDesc;
+
+  /// No description provided for @readerPreloadCountValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 张'**
+  String readerPreloadCountValue(int count);
 }
 
 class _AppLocalizationsDelegate

@@ -4592,6 +4592,68 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get comicFilterIndexRefreshTooltip => '重新同步屏蔽索引';
+
+  @override
+  String get readerModePresetsTitle => '常用阅读模式';
+
+  @override
+  String get readerPresetVerticalScroll => '连续从上到下';
+
+  @override
+  String get readerPresetSingleLtr => '单页从左到右';
+
+  @override
+  String get readerPresetSingleRtl => '单页从右到左';
+
+  @override
+  String get readerPresetDoubleLtr => '双页从左到右';
+
+  @override
+  String get readerPresetDoubleRtl => '双页从右到左';
+
+  @override
+  String get readerPageLayoutForceDouble => '始终双页';
+
+  @override
+  String get readerPageLayoutHintForceDouble => '横竖屏均固定双页并排展示（宽图自动独占整页）';
+
+  @override
+  String get readerVerticalWidthRatio => '条漫显示宽度';
+
+  @override
+  String get readerVerticalWidthRatioDesc => '缩小竖向条漫的横向占比，平板或大屏下阅读更省视线';
+
+  @override
+  String get readerFloatingNextChapter => '末页悬浮「下一话」按钮';
+
+  @override
+  String get readerFloatingNextChapterDesc => '读到章节最后两页时弹出，长按可拖到顺手位置';
+
+  @override
+  String get readerFloatingNextChapterTooltip => '下一话（长按可拖动位置）';
+
+  @override
+  String get readerAutoScrollMode => '滚动方式';
+
+  @override
+  String get readerAutoScrollModeStepped => '间歇翻屏';
+
+  @override
+  String get readerAutoScrollModeSmooth => '匀速平滑';
+
+  @override
+  String get readerAutoScrollSpeed => '平滑滚动速度';
+
+  @override
+  String get readerPreloadCount => '预加载图片张数';
+
+  @override
+  String get readerPreloadCountDesc => '按当前阅读方向提前解码后续页面；网络较慢时可适当调大';
+
+  @override
+  String readerPreloadCountValue(int count) {
+    return '$count 张';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9182,4 +9244,66 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get comicFilterIndexRefreshTooltip => '重新同步屏蔽索引';
+
+  @override
+  String get readerModePresetsTitle => '常用閱讀模式';
+
+  @override
+  String get readerPresetVerticalScroll => '連續從上到下';
+
+  @override
+  String get readerPresetSingleLtr => '單頁從左到右';
+
+  @override
+  String get readerPresetSingleRtl => '單頁從右到左';
+
+  @override
+  String get readerPresetDoubleLtr => '雙頁從左到右';
+
+  @override
+  String get readerPresetDoubleRtl => '雙頁從右到左';
+
+  @override
+  String get readerPageLayoutForceDouble => '始終雙頁';
+
+  @override
+  String get readerPageLayoutHintForceDouble => '橫豎螢幕均固定雙頁並排顯示（寬圖自動獨佔整頁）';
+
+  @override
+  String get readerVerticalWidthRatio => '條漫顯示寬度';
+
+  @override
+  String get readerVerticalWidthRatioDesc => '縮小豎向條漫的橫向佔比，平板或大螢幕閱讀更輕鬆';
+
+  @override
+  String get readerFloatingNextChapter => '末頁懸浮「下一話」按鈕';
+
+  @override
+  String get readerFloatingNextChapterDesc => '讀到章節最後兩頁時彈出，長按可拖曳到順手位置';
+
+  @override
+  String get readerFloatingNextChapterTooltip => '下一話（長按可拖曳位置）';
+
+  @override
+  String get readerAutoScrollMode => '捲動方式';
+
+  @override
+  String get readerAutoScrollModeStepped => '間歇翻頁';
+
+  @override
+  String get readerAutoScrollModeSmooth => '勻速平滑';
+
+  @override
+  String get readerAutoScrollSpeed => '平滑捲動速度';
+
+  @override
+  String get readerPreloadCount => '預載圖片張數';
+
+  @override
+  String get readerPreloadCountDesc => '依目前閱讀方向提前解碼後續頁面；網路較慢時可適當調大';
+
+  @override
+  String readerPreloadCountValue(int count) {
+    return '$count 張';
+  }
 }

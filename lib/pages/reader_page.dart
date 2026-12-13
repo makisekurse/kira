@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:go_router/go_router.dart';
@@ -50,6 +51,7 @@ import '../widgets/settings_section.dart';
 import 'chapter_comments_sheet.dart';
 import 'reader/chain_scroll_layout.dart';
 import 'reader/reader_contents_sheet.dart';
+import 'reader/reader_floating_next_chapter.dart';
 import 'reader/reader_image_enhancer.dart';
 import 'reader/reader_image_viewer.dart';
 import 'reader/reader_inline_comments.dart';
@@ -128,7 +130,8 @@ class ReaderPage extends StatefulWidget {
   State<ReaderPage> createState() => _ReaderPageState();
 }
 
-class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
+class _ReaderPageState extends State<ReaderPage>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   static const _volumeChannel = MethodChannel('io.github.caolib.kira/volume');
   final _systemUi = ReaderSystemUi();
   static const _hiddenToolbarSlideOffset = 1.05;
@@ -169,6 +172,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _autoScrollEnabled = false;
   bool _autoScrollActive = false;
   Timer? _autoScrollResumeTimer;
+  Ticker? _smoothAutoScrollTicker;
+  Duration? _lastSmoothTickElapsed;
+  int _lastPreloadAnchor = -1;
   // 每次重启/打断滚动时自增，用于丢弃在途的旧滚动回调，避免章节切换后多条链并行。
   int _autoScrollGeneration = 0;
   // 覆盖层（设置面板/评论面板）打开期间暂停自动滚动
@@ -594,6 +600,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _preloadGeneration++;
+    _stopSmoothAutoScrollTicker();
     _pageSettleTimer?.cancel();
     _pageSettleTimer = null;
     _volumeRapidEndTimer?.cancel();
@@ -1162,6 +1169,30 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                           currentPage: _currentPage,
                           totalPages: _detail?.contents.length ?? 0,
                         ),
+                ),
+              ),
+            if (_detail != null)
+              ReaderFloatingNextChapter(
+                visible:
+                    _user.reader.floatingNextChapter &&
+                    !_loading &&
+                    !_switchingChapter &&
+                    !_qualityPanelOpen &&
+                    !effectiveShowToolbar &&
+                    _detail!.next != null &&
+                    _detail!.contents.isNotEmpty &&
+                    _currentPage >=
+                        (_detail!.contents.length - 1).clamp(
+                          1,
+                          _detail!.contents.length,
+                        ),
+                position: FractionalOffset(
+                  _user.reader.floatingNextChapterX,
+                  _user.reader.floatingNextChapterY,
+                ),
+                onNextChapter: () => _goChapter(_detail!.next),
+                onPositionCommitted: (pos) => unawaited(
+                  _user.reader.setFloatingNextChapterPosition(pos.dx, pos.dy),
                 ),
               ),
             _ReaderTopBar(

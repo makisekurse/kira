@@ -67,6 +67,7 @@ bool shouldUseSpreadLayout({
   return switch (layout) {
     ReaderPageLayout.single => false,
     ReaderPageLayout.doublePage => isLandscape,
+    ReaderPageLayout.forceDouble => true,
     ReaderPageLayout.auto => isLandscape && viewportSize.width >= 840.0,
   };
 }

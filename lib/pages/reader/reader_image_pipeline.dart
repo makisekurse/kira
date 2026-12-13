@@ -54,13 +54,40 @@ extension _ReaderImagePipeline on _ReaderPageState {
     );
   }
 
-  // ── 图片预加载（优先级串行错峰：+1, -1, +2, -2，交互滑动时自动中断）──
+  int _readerDisplayMemCacheWidth() {
+    final screenSize = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    if (_isHorizontalScrollMode) {
+      return (screenSize.height * dpr).round();
+    }
+    final widthScale = _isPageMode
+        ? 1.0
+        : _user.reader.verticalWidthRatio.clamp(0.3, 1.0);
+    return (screenSize.width * widthScale * dpr).round();
+  }
 
-  List<int> _preloadOffsets(int range) {
+  ImageProvider _networkPreloadProvider(String url, int memCacheWidth) {
+    final base = CachedNetworkImageProvider(
+      url,
+      cacheManager: _readerImageCacheManager,
+    );
+    return ResizeImage.resizeIfNeeded(memCacheWidth, null, base);
+  }
+
+  // ── 智能预加载（方向感知 + memCacheWidth 对齐 + 交互滑动自动中断）──
+
+  List<int> _preloadOffsets(int range, {required bool backward}) {
     final offsets = <int>[];
-    for (int step = 1; step <= range; step++) {
-      offsets.add(step);
-      offsets.add(-step);
+    if (backward) {
+      for (int step = 1; step <= range; step++) {
+        offsets.add(-step);
+      }
+      if (range >= 1) offsets.add(1);
+    } else {
+      for (int step = 1; step <= range; step++) {
+        offsets.add(step);
+      }
+      if (range >= 1) offsets.add(-1);
     }
     return offsets;
   }
@@ -80,13 +107,21 @@ extension _ReaderImagePipeline on _ReaderPageState {
     }());
   }
 
-  void _preloadImages(int centerIndex, {int range = 2}) {
+  int _resolvePreloadRange(int? explicitRange) {
+    final desired = explicitRange ?? _user.reader.preloadCount;
+    return _activeSrProfile != null && desired > 2 ? 2 : desired.clamp(1, 8);
+  }
+
+  void _preloadImages(int centerIndex, {int? range}) {
     final detail = _detail;
     if (detail == null) return;
     final count = detail.contents.length;
-    final effectiveRange = _activeSrProfile != null && range > 2 ? 2 : range;
+    final backward = centerIndex < _lastPreloadAnchor;
+    _lastPreloadAnchor = centerIndex;
+    final effectiveRange = _resolvePreloadRange(range);
+    final memCacheWidth = _readerDisplayMemCacheWidth();
     final providers = <ImageProvider>[];
-    for (final offset in _preloadOffsets(effectiveRange)) {
+    for (final offset in _preloadOffsets(effectiveRange, backward: backward)) {
       final i = centerIndex + offset;
       if (i < 0 || i >= count) continue;
       final srHit = _peekDirectSrHit(detail.uuid, i);
@@ -95,23 +130,22 @@ extension _ReaderImagePipeline on _ReaderPageState {
         continue;
       }
       if (detail.isDownloaded) continue;
-      providers.add(
-        CachedNetworkImageProvider(
-          detail.contents[i],
-          cacheManager: _readerImageCacheManager,
-        ),
-      );
+      providers.add(_networkPreloadProvider(detail.contents[i], memCacheWidth));
     }
     _runStaggeredPreload(providers);
     _scheduleNextPageEnhancementPrefetch();
   }
 
-  /// 连续阅读预加载：以 (章节索引, 章节内索引) 为中心，按近邻优先串行预加载相邻图片（跨章）。
-  void _preloadChainImages(int chapterIndex, int localIndex, {int range = 2}) {
+  /// 连续阅读预加载：以 (章节索引, 章节内索引) 为中心，按当前阅读方向优先串行预加载相邻图片（跨章）。
+  void _preloadChainImages(int chapterIndex, int localIndex, {int? range}) {
     if (_chain.isEmpty) return;
-    final effectiveRange = _activeSrProfile != null && range > 2 ? 2 : range;
+    final globalAnchor = _chainChapterStart(chapterIndex) + localIndex;
+    final backward = globalAnchor < _lastPreloadAnchor;
+    _lastPreloadAnchor = globalAnchor;
+    final effectiveRange = _resolvePreloadRange(range);
+    final memCacheWidth = _readerDisplayMemCacheWidth();
     final providers = <ImageProvider>[];
-    for (final offset in _preloadOffsets(effectiveRange)) {
+    for (final offset in _preloadOffsets(effectiveRange, backward: backward)) {
       var ci = chapterIndex;
       var li = localIndex + offset;
       // 处理跨章回溯/前进
@@ -131,12 +165,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
         continue;
       }
       if (chap.isDownloaded) continue;
-      providers.add(
-        CachedNetworkImageProvider(
-          chap.contents[li],
-          cacheManager: _readerImageCacheManager,
-        ),
-      );
+      providers.add(_networkPreloadProvider(chap.contents[li], memCacheWidth));
     }
     _runStaggeredPreload(providers);
     _scheduleNextPageEnhancementPrefetch();
@@ -1282,10 +1311,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final imageFit = _isHorizontalScrollMode
         ? BoxFit.fitHeight
         : (useFullViewport ? BoxFit.contain : BoxFit.fitWidth);
-    final screenSize = MediaQuery.sizeOf(context);
-    final memCacheWidth = _isHorizontalScrollMode
-        ? (screenSize.height * MediaQuery.devicePixelRatioOf(context)).round()
-        : (screenSize.width * MediaQuery.devicePixelRatioOf(context)).round();
+    final memCacheWidth = _readerDisplayMemCacheWidth();
 
     final estimatedPlaceholderH = !useFullViewport
         ? _estimatedPlaceholderHeight(imageSource)

@@ -8,10 +8,18 @@ extension _ReaderAutoScroll on _ReaderPageState {
     _autoScrollActive = enabled;
     _autoScrollGeneration++;
     _cancelAutoScrollResumeTimer();
+    _stopSmoothAutoScrollTicker();
     if (enabled) {
       _continueAutoScroll();
     }
     if (mounted) _setState(() {});
+  }
+
+  void _stopSmoothAutoScrollTicker() {
+    _smoothAutoScrollTicker?.stop();
+    _smoothAutoScrollTicker?.dispose();
+    _smoothAutoScrollTicker = null;
+    _lastSmoothTickElapsed = null;
   }
 
   /// 触摸开始（按下）：暂停滚动。自动恢复模式下取消计时器，拖动期间不计时。
@@ -20,6 +28,7 @@ extension _ReaderAutoScroll on _ReaderPageState {
     if (_user.readerAutoScrollResume) {
       _autoScrollActive = false;
       _cancelAutoScrollResumeTimer();
+      _stopSmoothAutoScrollTicker();
       if (mounted) _setState(() {});
     } else {
       _setAutoScroll(false);
@@ -37,6 +46,7 @@ extension _ReaderAutoScroll on _ReaderPageState {
     if (!_autoScrollEnabled) return;
     if (_user.readerAutoScrollResume) {
       _autoScrollActive = false;
+      _stopSmoothAutoScrollTicker();
       _scheduleAutoScrollResume();
       if (mounted) _setState(() {});
     } else {
@@ -78,6 +88,7 @@ extension _ReaderAutoScroll on _ReaderPageState {
     _autoScrollPausedForOverlay = true;
     _autoScrollActive = false;
     _cancelAutoScrollResumeTimer();
+    _stopSmoothAutoScrollTicker();
     if (mounted) _setState(() {});
   }
 
@@ -97,7 +108,60 @@ extension _ReaderAutoScroll on _ReaderPageState {
   /// 废弃在途的滚动回调并立即重新开始一段。用于章节切换、设置变更、自动恢复等重启点。
   void _restartAutoScroll() {
     _autoScrollGeneration++;
+    _stopSmoothAutoScrollTicker();
     _continueAutoScroll();
+  }
+
+  bool _isAtEndOfLastChapter() {
+    if (_chain.isEmpty || _detail == null) return false;
+    final lastChapter = _chain.last;
+    if (lastChapter.next != null) return false;
+    final positions = _itemPositionsListener.itemPositions.value;
+    if (positions.isEmpty) return false;
+    final hasHeader = _chain.first.prev == null;
+    final lastImageIndex = _continuousReading
+        ? _scrollItemIndexFor(
+            chainIndex: _chain.length - 1,
+            page: lastChapter.contents.length,
+          )
+        : (hasHeader ? 1 : 0) + (_detail!.contents.length - 1);
+    return positions.any((p) {
+      if (p.index != lastImageIndex) return false;
+      return p.itemLeadingEdge >= 0.0 && p.itemTrailingEdge <= 1.0;
+    });
+  }
+
+  void _startSmoothAutoScroll() {
+    _stopSmoothAutoScrollTicker();
+    _lastSmoothTickElapsed = null;
+    _smoothAutoScrollTicker = createTicker((elapsed) {
+      if (!mounted ||
+          !_autoScrollEnabled ||
+          !_autoScrollActive ||
+          _detail == null ||
+          _isPageMode) {
+        _stopSmoothAutoScrollTicker();
+        return;
+      }
+      if (_isAtEndOfLastChapter()) {
+        _setAutoScroll(false);
+        return;
+      }
+      final prev = _lastSmoothTickElapsed;
+      _lastSmoothTickElapsed = elapsed;
+      if (prev == null || !_itemScrollController.isAttached) return;
+      final dtMs = (elapsed - prev).inMicroseconds / 1000.0;
+      if (dtMs <= 0 || dtMs > 120) return;
+      // 按 60fps 基准（16.67ms）归一，保证 60Hz/90Hz/120Hz 屏幕体感速度一致。
+      final step = _user.reader.autoScrollSpeed * (dtMs / 16.6667);
+      if (step > 0) {
+        _scrollOffsetController.animateScroll(
+          offset: step,
+          duration: const Duration(milliseconds: 1),
+        );
+      }
+    });
+    _smoothAutoScrollTicker!.start();
   }
 
   void _continueAutoScroll() {
@@ -107,28 +171,13 @@ extension _ReaderAutoScroll on _ReaderPageState {
         _isPageMode) {
       return;
     }
-    // 没有下一章且最后一张图已进入视口：滑到底后暂停，避免无意义滚动。
-    final lastChapter = _chain.last;
-    if (lastChapter.next == null) {
-      final positions = _itemPositionsListener.itemPositions.value;
-      if (positions.isNotEmpty) {
-        // 计算链中最后一张图片的列表索引
-        final hasHeader = _chain.first.prev == null;
-        final lastImageIndex = _continuousReading
-            ? _scrollItemIndexFor(
-                chainIndex: _chain.length - 1,
-                page: lastChapter.contents.length,
-              )
-            : (hasHeader ? 1 : 0) + (_detail!.contents.length - 1);
-        final isLastImageFullyVisible = positions.any((p) {
-          if (p.index != lastImageIndex) return false;
-          return p.itemLeadingEdge >= 0.0 && p.itemTrailingEdge <= 1.0;
-        });
-        if (isLastImageFullyVisible) {
-          _setAutoScroll(false);
-          return;
-        }
-      }
+    if (_isAtEndOfLastChapter()) {
+      _setAutoScroll(false);
+      return;
+    }
+    if (_user.reader.autoScrollSmooth) {
+      _startSmoothAutoScroll();
+      return;
     }
     // 间歇式滚动：快速上滑一段距离 → 停顿阅读 → 再上滑。
     // offset 取正值即沿阅读前进方向滚动（含右到左反向模式）。

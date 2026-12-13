@@ -469,15 +469,25 @@ extension _ReaderScrollMode on _ReaderPageState {
                         ),
                       );
                     }
+                    Widget content = image;
+                    final vRatio = _user.reader.verticalWidthRatio;
+                    if (vRatio < 0.999) {
+                      content = Center(
+                        child: FractionallySizedBox(
+                          widthFactor: vRatio.clamp(0.3, 1.0),
+                          child: content,
+                        ),
+                      );
+                    }
                     // 把避让放进首图项：按索引定位会跳过列表 padding，
                     // 但不应为此缩小整个视口或留下常驻顶部空白。
                     if (item.globalIndex == 0) {
                       return Padding(
                         padding: EdgeInsets.only(top: _statusOverlayTopInset),
-                        child: image,
+                        child: content,
                       );
                     }
-                    return image;
+                    return content;
                   case ChainScrollItemKind.tail:
                     final chapter = _continuousReading ? _chain.last : _detail!;
                     final tailHasNext = chapter.next != null;

@@ -131,35 +131,79 @@ class _ComicReaderSettingsBodyState extends State<ComicReaderSettingsBody>
   }
 
   Widget _buildAutoScrollSettings(AppLocalizations l10n) {
+    final isSmooth = _user.reader.autoScrollSmooth;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _slider(
-          title: l10n.readerAutoScrollDistance,
-          valueText: '${(_user.readerAutoScrollDistance * 100).round()}%',
-          value: _user.readerAutoScrollDistance,
-          min: 0.2,
-          max: 1,
-          divisions: 16,
-          onChanged: (v) {
-            _user.setReaderAutoScrollDistance(v);
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          l10n.readerAutoScrollMode,
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(
+              value: false,
+              label: Text(l10n.readerAutoScrollModeStepped),
+            ),
+            ButtonSegment(
+              value: true,
+              label: Text(l10n.readerAutoScrollModeSmooth),
+            ),
+          ],
+          selected: {isSmooth},
+          onSelectionChanged: (v) {
+            unawaited(_user.reader.setAutoScrollSmooth(v.first));
             setState(() {});
+            _notifyChanged();
           },
         ),
-        _slider(
-          title: l10n.readerAutoScrollPause,
-          valueText: l10n.readerSeconds(
-            _user.readerAutoScrollPause.toStringAsFixed(1),
+        const SizedBox(height: AppSpacing.sm),
+        if (isSmooth)
+          _slider(
+            title: l10n.readerAutoScrollSpeed,
+            valueText: '${_user.reader.autoScrollSpeed.toStringAsFixed(1)}×',
+            value: _user.reader.autoScrollSpeed,
+            min: 0.5,
+            max: 10.0,
+            divisions: 19,
+            onChanged: (v) {
+              unawaited(_user.reader.setAutoScrollSpeed(v));
+              setState(() {});
+            },
+          )
+        else ...[
+          _slider(
+            title: l10n.readerAutoScrollDistance,
+            valueText: '${(_user.readerAutoScrollDistance * 100).round()}%',
+            value: _user.readerAutoScrollDistance,
+            min: 0.2,
+            max: 1,
+            divisions: 16,
+            onChanged: (v) {
+              _user.setReaderAutoScrollDistance(v);
+              setState(() {});
+            },
           ),
-          value: _user.readerAutoScrollPause,
-          min: 0.5,
-          max: 8,
-          divisions: 15,
-          onChanged: (v) {
-            _user.setReaderAutoScrollPause(v);
-            setState(() {});
-          },
-        ),
+          _slider(
+            title: l10n.readerAutoScrollPause,
+            valueText: l10n.readerSeconds(
+              _user.readerAutoScrollPause.toStringAsFixed(1),
+            ),
+            value: _user.readerAutoScrollPause,
+            min: 0.5,
+            max: 8,
+            divisions: 15,
+            onChanged: (v) {
+              _user.setReaderAutoScrollPause(v);
+              setState(() {});
+            },
+          ),
+        ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(l10n.readerAutoResume),
@@ -203,6 +247,25 @@ class _ComicReaderSettingsBodyState extends State<ComicReaderSettingsBody>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _slider(
+            title: l10n.readerPreloadCount,
+            valueText: l10n.readerPreloadCountValue(_user.reader.preloadCount),
+            value: _user.reader.preloadCount.toDouble(),
+            min: 2,
+            max: 8,
+            divisions: 6,
+            onChanged: (v) {
+              unawaited(_user.reader.setPreloadCount(v.round()));
+              setState(() {});
+            },
+          ),
+          Text(
+            l10n.readerPreloadCountDesc,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
           _slider(
             title: l10n.readerTimeout,
             valueText: '${_user.imageLoadTimeout} s',
@@ -331,6 +394,40 @@ class _ComicReaderSettingsBodyState extends State<ComicReaderSettingsBody>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(
+                l10n.readerModePresetsTitle,
+                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final preset in ReaderModePreset.values)
+                    ChoiceChip(
+                      key: ValueKey('$prefix-preset-${preset.name}'),
+                      showCheckmark: false,
+                      label: Text(switch (preset) {
+                        ReaderModePreset.verticalScroll =>
+                          l10n.readerPresetVerticalScroll,
+                        ReaderModePreset.singleLtr =>
+                          l10n.readerPresetSingleLtr,
+                        ReaderModePreset.singleRtl =>
+                          l10n.readerPresetSingleRtl,
+                        ReaderModePreset.doubleLtr =>
+                          l10n.readerPresetDoubleLtr,
+                        ReaderModePreset.doubleRtl =>
+                          l10n.readerPresetDoubleRtl,
+                      }),
+                      selected: _user.reader.activeModePreset == preset,
+                      onSelected: (_) {
+                        unawaited(_user.reader.applyModePreset(preset));
+                        _notifyChanged();
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
               SegmentedButton<int>(
                 showSelectedIcon: false,
                 segments: [
@@ -423,6 +520,17 @@ class _ComicReaderSettingsBodyState extends State<ComicReaderSettingsBody>
                 ReaderChapterEndAction.endPage =>
                   l10n.readerChapterEndActionDescEndPage,
               }, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              const SizedBox(height: AppSpacing.xs),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.readerFloatingNextChapter),
+                subtitle: Text(l10n.readerFloatingNextChapterDesc),
+                value: _user.reader.floatingNextChapter,
+                onChanged: (v) {
+                  unawaited(_user.reader.setFloatingNextChapter(v));
+                  _notifyChanged();
+                },
+              ),
             ],
           ),
         ),
@@ -461,7 +569,27 @@ class _ComicReaderSettingsBodyState extends State<ComicReaderSettingsBody>
                       _user.setReaderHorizontalImageScale(v);
                       _notifyChanged();
                     },
+                  )
+                else ...[
+                  _slider(
+                    title: l10n.readerVerticalWidthRatio,
+                    valueText:
+                        '${(_user.reader.verticalWidthRatio * 100).round()}%',
+                    value: _user.reader.verticalWidthRatio,
+                    min: 0.3,
+                    max: 1.0,
+                    divisions: 14,
+                    onChanged: (v) {
+                      unawaited(_user.reader.setVerticalWidthRatio(v));
+                      _notifyChanged();
+                    },
                   ),
+                  Text(
+                    l10n.readerVerticalWidthRatioDesc,
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                ],
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(l10n.readerContinuousReading),
@@ -538,6 +666,10 @@ class _ComicReaderSettingsBodyState extends State<ComicReaderSettingsBody>
                       label: Text(l10n.readerPageLayoutDouble),
                     ),
                     ButtonSegment(
+                      value: ReaderPageLayout.forceDouble,
+                      label: Text(l10n.readerPageLayoutForceDouble),
+                    ),
+                    ButtonSegment(
                       value: ReaderPageLayout.auto,
                       label: Text(l10n.readerPageLayoutAuto),
                     ),
@@ -564,6 +696,8 @@ class _ComicReaderSettingsBodyState extends State<ComicReaderSettingsBody>
                           spreadActive
                               ? l10n.readerPageLayoutHintDoubleActive
                               : l10n.readerPageLayoutHintDoubleWaiting,
+                        ReaderPageLayout.forceDouble =>
+                          l10n.readerPageLayoutHintForceDouble,
                         ReaderPageLayout.auto =>
                           spreadActive
                               ? l10n.readerPageLayoutHintAutoActive

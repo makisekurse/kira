@@ -3150,5 +3150,32 @@
       }
     }
   },
-  "comicFilterIndexRefreshTooltip": "重新同步屏蔽索引"
+  "comicFilterIndexRefreshTooltip": "重新同步屏蔽索引",
+  "readerModePresetsTitle": "常用阅读模式",
+  "readerPresetVerticalScroll": "连续从上到下",
+  "readerPresetSingleLtr": "单页从左到右",
+  "readerPresetSingleRtl": "单页从右到左",
+  "readerPresetDoubleLtr": "双页从左到右",
+  "readerPresetDoubleRtl": "双页从右到左",
+  "readerPageLayoutForceDouble": "始终双页",
+  "readerPageLayoutHintForceDouble": "横竖屏均固定双页并排展示（宽图自动独占整页）",
+  "readerVerticalWidthRatio": "条漫显示宽度",
+  "readerVerticalWidthRatioDesc": "缩小竖向条漫的横向占比，平板或大屏下阅读更省视线",
+  "readerFloatingNextChapter": "末页悬浮「下一话」按钮",
+  "readerFloatingNextChapterDesc": "读到章节最后两页时弹出，长按可拖到顺手位置",
+  "readerFloatingNextChapterTooltip": "下一话（长按可拖动位置）",
+  "readerAutoScrollMode": "滚动方式",
+  "readerAutoScrollModeStepped": "间歇翻屏",
+  "readerAutoScrollModeSmooth": "匀速平滑",
+  "readerAutoScrollSpeed": "平滑滚动速度",
+  "readerPreloadCount": "预加载图片张数",
+  "readerPreloadCountDesc": "按当前阅读方向提前解码后续页面；网络较慢时可适当调大",
+  "readerPreloadCountValue": "{count} 张",
+  "@readerPreloadCountValue": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

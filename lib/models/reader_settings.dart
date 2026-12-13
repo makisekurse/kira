@@ -11,6 +11,7 @@ import 'reader_status_prefs.dart';
 enum ReaderPageLayout {
   single('single'),
   doublePage('double'),
+  forceDouble('force_double'),
   auto('auto');
 
   final String storageValue;
@@ -18,9 +19,19 @@ enum ReaderPageLayout {
 
   static ReaderPageLayout fromStorage(String? value) => switch (value) {
     'double' => ReaderPageLayout.doublePage,
+    'force_double' => ReaderPageLayout.forceDouble,
     'auto' => ReaderPageLayout.auto,
     _ => ReaderPageLayout.single,
   };
+}
+
+/// 5 大常用阅读模式一键预设（连续条漫 / 单页左右 / 双页左右）。
+enum ReaderModePreset {
+  verticalScroll,
+  singleLtr,
+  singleRtl,
+  doubleLtr,
+  doubleRtl,
 }
 
 /// 漫画章末接续行为（翻页模式与滚动模式通用）。
@@ -209,6 +220,13 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   static const _keyAutoScrollResume = 'reader_auto_scroll_resume';
   static const _keyAutoScrollResumeDelay = 'reader_auto_scroll_resume_delay';
   static const _keyAutoScrollDistance = 'reader_auto_scroll_distance';
+  static const _keyAutoScrollSmooth = 'reader_auto_scroll_smooth';
+  static const _keyAutoScrollSpeed = 'reader_auto_scroll_speed';
+  static const _keyVerticalWidthRatio = 'reader_vertical_width_ratio';
+  static const _keyFloatingNextChapter = 'reader_floating_next_chapter';
+  static const _keyFloatingNextChapterX = 'reader_floating_next_chapter_x';
+  static const _keyFloatingNextChapterY = 'reader_floating_next_chapter_y';
+  static const _keyPreloadCount = 'reader_preload_count';
   static const _keyContinuousReading = 'reader_continuous_reading';
   static const _keyChapterEndAction = 'reader_chapter_end_action';
   static const _keyDoubleTapImageViewer = 'reader_double_tap_image_viewer';
@@ -297,6 +315,13 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   bool _autoScrollResume = false;
   double _autoScrollResumeDelay = 2.0;
   double _autoScrollDistance = 0.8;
+  bool _autoScrollSmooth = false;
+  double _autoScrollSpeed = 2.5;
+  double _verticalWidthRatio = 1.0;
+  bool _floatingNextChapter = true;
+  double _floatingNextChapterX = 0.94;
+  double _floatingNextChapterY = 0.86;
+  int _preloadCount = 3;
   bool _continuousReading = true;
   ReaderChapterEndAction _chapterEndAction =
       ReaderChapterEndAction.inlineComments;
@@ -339,6 +364,30 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   int get scrollDirection => _scrollDirection;
   ReaderPageLayout get pageLayout => _pageLayout;
   bool get firstPageSingle => _firstPageSingle;
+
+  /// 当前阅读配置对应的 5 大一键预设；自定义组合（如横向滚动）返回 `null`。
+  ReaderModePreset? get activeModePreset {
+    if (_mode == 0 && _scrollDirection == 2) {
+      return ReaderModePreset.verticalScroll;
+    }
+    if (_mode == 1 && _scrollDirection != 2) {
+      final isDouble =
+          _pageLayout == ReaderPageLayout.forceDouble ||
+          _pageLayout == ReaderPageLayout.doublePage;
+      if (_pageLayout == ReaderPageLayout.single) {
+        return _scrollDirection == 1
+            ? ReaderModePreset.singleRtl
+            : ReaderModePreset.singleLtr;
+      }
+      if (isDouble) {
+        return _scrollDirection == 1
+            ? ReaderModePreset.doubleRtl
+            : ReaderModePreset.doubleLtr;
+      }
+    }
+    return null;
+  }
+
   double get sharpness => _sharpness;
   double get sharpnessRestore => _sharpnessRestore;
   ReaderRestoreMode get restoreMode => _restoreMode;
@@ -407,6 +456,13 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   bool get autoScrollResume => _autoScrollResume;
   double get autoScrollResumeDelay => _autoScrollResumeDelay;
   double get autoScrollDistance => _autoScrollDistance;
+  bool get autoScrollSmooth => _autoScrollSmooth;
+  double get autoScrollSpeed => _autoScrollSpeed;
+  double get verticalWidthRatio => _verticalWidthRatio;
+  bool get floatingNextChapter => _floatingNextChapter;
+  double get floatingNextChapterX => _floatingNextChapterX;
+  double get floatingNextChapterY => _floatingNextChapterY;
+  int get preloadCount => _preloadCount;
   bool get continuousReading => _continuousReading;
   ReaderChapterEndAction get chapterEndAction => _chapterEndAction;
   bool get doubleTapImageViewer => _doubleTapImageViewer;
@@ -541,6 +597,19 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
         .clamp(1.0, 5.0);
     _autoScrollDistance = (prefs.getDouble(_keyAutoScrollDistance) ?? 0.8)
         .clamp(0.2, 1.0);
+    _autoScrollSmooth = prefs.getBool(_keyAutoScrollSmooth) ?? false;
+    _autoScrollSpeed = (prefs.getDouble(_keyAutoScrollSpeed) ?? 2.5).clamp(
+      0.5,
+      10.0,
+    );
+    _verticalWidthRatio = (prefs.getDouble(_keyVerticalWidthRatio) ?? 1.0)
+        .clamp(0.3, 1.0);
+    _floatingNextChapter = prefs.getBool(_keyFloatingNextChapter) ?? true;
+    _floatingNextChapterX = (prefs.getDouble(_keyFloatingNextChapterX) ?? 0.94)
+        .clamp(0.0, 1.0);
+    _floatingNextChapterY = (prefs.getDouble(_keyFloatingNextChapterY) ?? 0.86)
+        .clamp(0.0, 1.0);
+    _preloadCount = (prefs.getInt(_keyPreloadCount) ?? 3).clamp(2, 8);
     _continuousReading = prefs.getBool(_keyContinuousReading) ?? true;
     _chapterEndAction = ReaderChapterEndAction.fromStorage(
       prefs.getString(_keyChapterEndAction),
@@ -918,6 +987,77 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   Future<void> setAutoScrollDistance(double value) {
     _autoScrollDistance = value;
     return setDouble(_keyAutoScrollDistance, value);
+  }
+
+  Future<void> setAutoScrollSmooth(bool value) => _setBoolIfChanged(
+    _autoScrollSmooth,
+    value,
+    (v) => _autoScrollSmooth = v,
+    _keyAutoScrollSmooth,
+  );
+
+  Future<void> setAutoScrollSpeed(double value) {
+    final clamped = value.clamp(0.5, 10.0);
+    if (_autoScrollSpeed == clamped) return Future<void>.value();
+    _autoScrollSpeed = clamped;
+    return setDouble(_keyAutoScrollSpeed, clamped);
+  }
+
+  Future<void> setVerticalWidthRatio(double value) {
+    final clamped = ((value.clamp(0.3, 1.0)) * 20).round() / 20.0;
+    if (_verticalWidthRatio == clamped) return Future<void>.value();
+    _verticalWidthRatio = clamped;
+    return setDouble(_keyVerticalWidthRatio, clamped);
+  }
+
+  Future<void> setFloatingNextChapter(bool value) => _setBoolIfChanged(
+    _floatingNextChapter,
+    value,
+    (v) => _floatingNextChapter = v,
+    _keyFloatingNextChapter,
+  );
+
+  Future<void> setFloatingNextChapterPosition(double dx, double dy) async {
+    final cx = dx.clamp(0.0, 1.0);
+    final cy = dy.clamp(0.0, 1.0);
+    if (_floatingNextChapterX == cx && _floatingNextChapterY == cy) return;
+    _floatingNextChapterX = cx;
+    _floatingNextChapterY = cy;
+    final p = await prefs;
+    await p.setDouble(_keyFloatingNextChapterX, cx);
+    await p.setDouble(_keyFloatingNextChapterY, cy);
+    notifyListeners();
+  }
+
+  Future<void> setPreloadCount(int value) => _setIntIfChanged(
+    _preloadCount,
+    value.clamp(2, 8),
+    (v) => _preloadCount = v,
+    _keyPreloadCount,
+  );
+
+  /// 一步切换至 5 大常用阅读模式预设，原子写入并仅触发一次通知。
+  Future<void> applyModePreset(ReaderModePreset preset) async {
+    final (nextMode, nextDir, nextLayout) = switch (preset) {
+      ReaderModePreset.verticalScroll => (0, 2, _pageLayout),
+      ReaderModePreset.singleLtr => (1, 0, ReaderPageLayout.single),
+      ReaderModePreset.singleRtl => (1, 1, ReaderPageLayout.single),
+      ReaderModePreset.doubleLtr => (1, 0, ReaderPageLayout.forceDouble),
+      ReaderModePreset.doubleRtl => (1, 1, ReaderPageLayout.forceDouble),
+    };
+    if (_mode == nextMode &&
+        _scrollDirection == nextDir &&
+        _pageLayout == nextLayout) {
+      return;
+    }
+    _mode = nextMode;
+    _scrollDirection = nextDir;
+    _pageLayout = nextLayout;
+    final p = await prefs;
+    await p.setInt(_keyMode, nextMode);
+    await p.setInt(_keyScrollDirection, nextDir);
+    await p.setString(_keyPageLayout, nextLayout.storageValue);
+    notifyListeners();
   }
 
   Future<void> setContinuousReading(bool value) {
