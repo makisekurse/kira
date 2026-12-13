@@ -45,6 +45,7 @@ class BookshelfUpdateStore {
 
   final SerialAsyncQueue _queue = SerialAsyncQueue();
   SharedPreferences? _cachePrefs;
+  String? _cachedRaw;
   Map<String, String>? _cache;
 
   BookshelfUpdateStore._(this.storageKey);
@@ -53,10 +54,12 @@ class BookshelfUpdateStore {
       _queue.enqueue(() async => action(await SharedPreferences.getInstance()));
 
   Map<String, String> _readMap(SharedPreferences prefs) {
-    if (_cache != null && identical(_cachePrefs, prefs)) {
-      return _cache!;
-    }
     final raw = prefs.getString(storageKey);
+    if (_cache != null &&
+        identical(_cachePrefs, prefs) &&
+        identical(_cachedRaw, raw)) {
+      return Map<String, String>.of(_cache!);
+    }
     final result = <String, String>{};
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -81,17 +84,20 @@ class BookshelfUpdateStore {
       }
     }
     _cachePrefs = prefs;
+    _cachedRaw = raw;
     _cache = result;
-    return result;
+    return Map<String, String>.of(result);
   }
 
   Future<void> _writeMap(
     SharedPreferences prefs,
     Map<String, String> map,
   ) async {
-    await prefs.setString(storageKey, jsonEncode(map));
+    final encoded = jsonEncode(map);
+    await prefs.setString(storageKey, encoded);
     _cachePrefs = prefs;
-    _cache = map;
+    _cachedRaw = encoded;
+    _cache = Map<String, String>.of(map);
   }
 
   /// 将本次书架数据与本地已看基准比对，返回确实产生新更新的 `pathWord` 集合。

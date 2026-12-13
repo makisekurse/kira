@@ -255,7 +255,7 @@ Future<void> deleteAll();
 - Android 侧授权:API 30+ 走 `MANAGE_EXTERNAL_STORAGE`("所有文件访问"系统开关页,**不是**应用内运行时弹窗);API ≤29 期望退化到 `WRITE_EXTERNAL_STORAGE` 的运行时授权。两者都**必须**声明在 `android/app/src/main/AndroidManifest.xml` 的 `<uses-permission>` —— `permission_handler` 的 `determinePermissionStatus`/`requestPermissions` 会先查 manifest,缺声明时直接判定 `denied` 并 `continue`,不会调用 `launchSpecialPermission`,表现为点"保存位置"立刻提示"未授予存储权限"、无任何系统页或弹窗。选目录用 `file_picker`(`lib/utils/download_directory.dart`)。
   - 已知缺口:Android 10(API 29)下 `Permission.storage` 仅在 `WRITE_EXTERNAL_STORAGE` 已声明**且** `Environment.isExternalStorageLegacy()` 为真时才请求;当前未声明 `requestLegacyExternalStorage`,该分支 manifest names 为空,同样静默失败(API 24-28 不受影响)。
 
-`_ReaderImageFileService`（`lib/pages/reader/reader_image_cache.dart`）按响应 `Cache-Control: max-age` 解析有效期，默认 7 天，`no-cache` 立即过期。
+`_ReaderImageFileService`（`lib/utils/shared_reader_image_cache.dart`）按响应 `Cache-Control: max-age` 解析有效期，默认 7 天，`no-cache` 立即过期。
 
 `NovelIllustrationCache.instance` 延迟创建独立 manager，按 URL 复用磁盘文件；同一 manager 的多个服务实例共享在途请求，完成/失败后释放字节。网络 miss 使用调用方的小说无凭据内容客户端，不复用漫画 fileService；缓存命中与写入前验证图片编码尺寸，坏项删除后重取，写入失败不阻断在线显示。清理递增 generation 并串行执行磁盘操作，旧在途请求不能回写已清缓存。在线插图缓存不纳入设置备份，清理不删除 `novel_text_cache_v1` 或 `novel_downloads`。
 

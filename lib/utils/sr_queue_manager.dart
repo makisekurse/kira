@@ -1195,6 +1195,7 @@ class SrQueueManager extends ChangeNotifier {
     late int outW;
     late int outH;
     String? backendName;
+    bool? outputHasAlpha;
     var actualTileSize = 0;
 
     final perfMode = _readerSettings.srPerformanceMode;
@@ -1258,6 +1259,7 @@ class SrQueueManager extends ChangeNotifier {
         outW = out.width;
         outH = out.height;
         backendName = out.backendName;
+        outputHasAlpha = out.hasAlpha;
         actualTileSize = out.tileSize > 0 ? out.tileSize : requestedTile;
         SrDiagnostics.instance.updateEngineMetadata(
           backendName: out.backendName,
@@ -1397,6 +1399,7 @@ class SrQueueManager extends ChangeNotifier {
         height: outH,
         format: cacheFormat.nativeCodecFormat,
         quality: cacheFormat.defaultQuality,
+        knownOpaque: outputHasAlpha == null ? null : !outputHasAlpha,
       );
       encodeSw.stop();
       final encodeMs = encodeSw.elapsedMilliseconds;

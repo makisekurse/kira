@@ -237,8 +237,12 @@ class ReadingHistory {
     String key,
     String value,
   ) async {
+    final isNewKey = !prefs.containsKey(key);
     if (!await prefs.setString(key, value)) {
       throw StateError('reading_history persistence failed');
+    }
+    if (isNewKey) {
+      _cacheKeyCount = -1;
     }
     _cachedLatestValid = false;
     _cachedLatestRecord = null;

@@ -70,6 +70,7 @@ abstract class SrImageCodec {
     String format = 'jpeg',
     int quality = 92,
     bool deleteRawAfter = true,
+    bool? knownOpaque,
   });
 
   Future<SrEncodeResult> encodeRawFileToWebp({
@@ -79,6 +80,7 @@ abstract class SrImageCodec {
     required int height,
     int quality = 90,
     bool deleteRawAfter = true,
+    bool? knownOpaque,
   }) => encodeRawFile(
     rawInPath: rawInPath,
     outputPath: outputPath,
@@ -87,6 +89,7 @@ abstract class SrImageCodec {
     format: 'webp',
     quality: quality,
     deleteRawAfter: deleteRawAfter,
+    knownOpaque: knownOpaque,
   );
 }
 
@@ -179,6 +182,7 @@ class PlatformSrImageCodec extends SrImageCodec {
     String format = 'jpeg',
     int quality = 92,
     bool deleteRawAfter = true,
+    bool? knownOpaque,
   }) async {
     Future<SrEncodeResult> fallback() => _fallback.encodeRawFile(
       rawInPath: rawInPath,
@@ -188,6 +192,7 @@ class PlatformSrImageCodec extends SrImageCodec {
       format: format,
       quality: quality,
       deleteRawAfter: deleteRawAfter,
+      knownOpaque: knownOpaque,
     );
 
     if (!Platform.isAndroid) return fallback();
@@ -202,6 +207,7 @@ class PlatformSrImageCodec extends SrImageCodec {
             'format': format,
             'quality': quality,
             'deleteRawAfter': deleteRawAfter,
+            'knownOpaque': ?knownOpaque,
           });
       if (raw == null) {
         return const SrEncodeResult(ok: false, error: '原生编码返回空结果');
@@ -326,6 +332,7 @@ class DartSrImageCodec extends SrImageCodec {
     String format = 'jpeg',
     int quality = 92,
     bool deleteRawAfter = true,
+    bool? knownOpaque,
   }) async {
     final rawFile = File(rawInPath);
     ui.Image? image;

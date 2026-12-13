@@ -41,6 +41,8 @@ class SerialAsyncQueue {
   Future<void> drain() => _tail ?? _done;
 }
 
+int _atomicWriteSeq = 0;
+
 Future<void> _atomicWrite(
   File target,
   Future<void> Function(File tmp) writer, {
@@ -53,15 +55,39 @@ Future<void> _atomicWrite(
       await parent.create(recursive: true);
     }
   }
-  final tmp = File('${target.path}.${tempSuffix ?? 'tmp'}');
-  await writer(tmp);
+  final suffix =
+      tempSuffix ??
+      '${DateTime.now().microsecondsSinceEpoch}.${++_atomicWriteSeq}.tmp';
+  final tmp = File('${target.path}.$suffix');
+  var moved = false;
   try {
-    await tmp.rename(target.path);
-  } on FileSystemException {
-    if (await target.exists()) {
-      await target.delete();
+    await writer(tmp);
+    try {
+      await tmp.rename(target.path);
+      moved = true;
+    } on FileSystemException {
+      if (await target.exists()) {
+        try {
+          await target.delete();
+        } catch (_) {}
+      }
+      try {
+        await tmp.rename(target.path);
+        moved = true;
+      } on FileSystemException {
+        await tmp.copy(target.path);
+        moved = true;
+        try {
+          await tmp.delete();
+        } catch (_) {}
+      }
     }
-    await tmp.rename(target.path);
+  } finally {
+    if (!moved) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+    }
   }
 }
 

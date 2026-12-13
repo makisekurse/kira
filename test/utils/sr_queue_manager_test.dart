@@ -74,6 +74,7 @@ class _FakeCodec implements SrImageCodec {
     String format = 'jpeg',
     int quality = 92,
     bool deleteRawAfter = true,
+    bool? knownOpaque,
   }) async {
     final outFile = File(outputPath);
     await outFile.parent.create(recursive: true);
@@ -106,6 +107,7 @@ class _FakeCodec implements SrImageCodec {
     required int height,
     int quality = 91,
     bool deleteRawAfter = true,
+    bool? knownOpaque,
   }) => encodeRawFile(
     rawInPath: rawInPath,
     outputPath: outputPath,
@@ -114,6 +116,7 @@ class _FakeCodec implements SrImageCodec {
     format: 'webp',
     quality: quality,
     deleteRawAfter: deleteRawAfter,
+    knownOpaque: knownOpaque,
   );
 }
 

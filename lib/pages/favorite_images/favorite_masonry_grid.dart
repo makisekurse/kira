@@ -284,11 +284,14 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
     final viewportHeight = _scrollController.hasClients
         ? _scrollController.position.viewportDimension
         : MediaQuery.sizeOf(context).height;
+    final currentOffset = _scrollController.hasClients
+        ? _scrollController.offset
+        : _scrollOffset;
     final ranges = virtualize
         ? (_visibleRanges.length == _columnsData.length
               ? _visibleRanges
               : (_visibleRanges = _computeVisibleRanges(
-                  _scrollOffset,
+                  currentOffset,
                   viewportHeight,
                 )))
         : [for (final col in _columnsData) (0, col.length - 1)];
@@ -329,6 +332,7 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
         if (topSpacer > 0) SizedBox(height: topSpacer),
         for (var i = start; i <= end; i++) ...[
           _FavoriteImageCard(
+            key: ValueKey('masonry-item-${widget.images[entries[i].index].id}'),
             image: widget.images[entries[i].index],
             file: widget.store.resolveFile(widget.images[entries[i].index]),
             tileWidth: widget.columnWidth,
@@ -352,6 +356,7 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
 
 class _FavoriteImageCard extends StatelessWidget {
   const _FavoriteImageCard({
+    super.key,
     required this.image,
     required this.file,
     required this.tileWidth,

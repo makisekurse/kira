@@ -94,8 +94,18 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
         await Future.wait([
           for (var j = i; j < end; j++)
             () async {
-              final dir = _chapterDirectory(pathWord, list[j]);
-              if (await dir.exists()) await dir.delete(recursive: true);
+              try {
+                final dir = _chapterDirectory(pathWord, list[j]);
+                if (await dir.exists()) await dir.delete(recursive: true);
+              } catch (e, st) {
+                unawaited(
+                  AppLogger.instance.recordWarning(
+                    e,
+                    stackTrace: st,
+                    source: 'download_manager.bulk_delete_dir',
+                  ),
+                );
+              }
             }(),
         ]);
       }

@@ -46,6 +46,11 @@ KIRA_NCNN_EXPORT int32_t kira_ncnn_heap_budget_mb(
 KIRA_NCNN_EXPORT int32_t kira_ncnn_last_tile_size(
     const KiraNcnnEngine* engine);
 
+// Returns 1 if the last upscale input contained any translucent pixels,
+// 0 if fully opaque, or -1 if unavailable.
+KIRA_NCNN_EXPORT int32_t kira_ncnn_last_has_alpha(
+    const KiraNcnnEngine* engine);
+
 // Process-wide atomic generation counter for lock-free, UAF-proof cancellation
 // across Isolates. Callers may pass cancel_gen_ptr = NULL and expected_gen > 0
 // to kira_ncnn_upscale_rgba to check against this atomic slot.

@@ -476,6 +476,7 @@ class Engine {
     // OOM retries below and kira_ncnn_trim_memory() still release scratch slabs.
     int32_t effective_tile = chooseEffectiveTileSize(tile_size);
     const bool has_alpha = hasAnyTransparency(src_rgba, width, height);
+    last_has_alpha_ = has_alpha ? 1 : 0;
 
     // Retry automatically with halved tile size if a large tile hits Vulkan OOM,
     // and fall back to CPU cleanly if Vulkan still fails at the minimum tile.
@@ -513,6 +514,7 @@ class Engine {
   bool isGpu() const { return using_gpu_; }
   int32_t heapBudgetMb() const { return heap_budget_mb_; }
   int32_t lastTileSize() const { return last_tile_size_; }
+  int32_t lastHasAlpha() const { return last_has_alpha_; }
 
  private:
   void clearScratchAllocatorsLocked() {
@@ -801,6 +803,7 @@ class Engine {
   int32_t cpu_threads_ = 4;
   int32_t heap_budget_mb_ = 0;
   int32_t last_tile_size_ = 0;
+  int32_t last_has_alpha_ = -1;
   std::string backend_name_;
   std::string cache_path_;
   bool pipeline_cache_saved_ = false;
@@ -873,6 +876,10 @@ int32_t kira_ncnn_heap_budget_mb(const KiraNcnnEngine* engine) {
 
 int32_t kira_ncnn_last_tile_size(const KiraNcnnEngine* engine) {
   return engine ? engine->impl.lastTileSize() : 0;
+}
+
+int32_t kira_ncnn_last_has_alpha(const KiraNcnnEngine* engine) {
+  return engine ? engine->impl.lastHasAlpha() : -1;
 }
 
 int32_t kira_ncnn_bump_generation(void) {

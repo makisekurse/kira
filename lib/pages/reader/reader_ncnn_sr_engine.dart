@@ -57,6 +57,7 @@ class ReaderSuperResFileOutput {
   final String backendName;
   final int tileSize;
   final int heapBudgetMb;
+  final bool? hasAlpha;
 
   const ReaderSuperResFileOutput({
     required this.width,
@@ -64,6 +65,7 @@ class ReaderSuperResFileOutput {
     required this.backendName,
     this.tileSize = 0,
     this.heapBudgetMb = 0,
+    this.hasAlpha,
   });
 }
 
@@ -273,6 +275,7 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
       if (isFile) {
         final budget = (message['heapBudgetMb'] as num?)?.toInt() ?? 0;
         if (budget > 0) _heapBudgetMb = budget;
+        final hasAlpha = message['hasAlpha'] as bool?;
         (job as Completer<ReaderSuperResFileOutput>).complete(
           ReaderSuperResFileOutput(
             width: message['width'] as int,
@@ -280,6 +283,7 @@ class NcnnSuperResBackend implements ReaderSuperResFileBackend {
             backendName: backend,
             tileSize: tile,
             heapBudgetMb: budget,
+            hasAlpha: hasAlpha,
           ),
         );
       } else {
@@ -497,6 +501,7 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
 
   _NcnnIntQueryDart? heapBudgetFn;
   _NcnnIntQueryDart? lastTileFn;
+  _NcnnIntQueryDart? lastHasAlphaFn;
   NativeGenOpDart? currentGenFn;
   _NcnnTrimDart? trimMemFn;
   try {
@@ -507,6 +512,11 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
   try {
     lastTileFn = lib.lookupFunction<_NcnnIntQueryNative, _NcnnIntQueryDart>(
       'kira_ncnn_last_tile_size',
+    );
+  } catch (_) {}
+  try {
+    lastHasAlphaFn = lib.lookupFunction<_NcnnIntQueryNative, _NcnnIntQueryDart>(
+      'kira_ncnn_last_has_alpha',
     );
   } catch (_) {}
   try {
@@ -651,6 +661,7 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
         final backendName = readNativeCString(backendNameFn(engine), 128);
         final actualTile = lastTileFn?.call(engine) ?? tileSize;
         final budgetMb = heapBudgetFn?.call(engine) ?? 0;
+        final hasAlphaCode = lastHasAlphaFn?.call(engine) ?? -1;
         final common = <String, Object?>{
           'width': width * scale,
           'height': height * scale,
@@ -660,7 +671,11 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
         return (
           status: 'ok',
           error: null,
-          fileExtra: {...common, 'heapBudgetMb': budgetMb},
+          fileExtra: {
+            ...common,
+            'heapBudgetMb': budgetMb,
+            if (hasAlphaCode >= 0) 'hasAlpha': hasAlphaCode != 0,
+          },
           memExtra: common,
         );
       },

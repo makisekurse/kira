@@ -104,6 +104,7 @@ internal object SrImageCodecChannel {
                     val quality = call.argument<Int>("quality")
                         ?: if (format == "jpeg") 92 else 90
                     val deleteRawAfter = call.argument<Boolean>("deleteRawAfter") ?: true
+                    val knownOpaque = call.argument<Boolean>("knownOpaque")
                     if (rawInPath.isNullOrEmpty() || outputPath.isNullOrEmpty() || width <= 0 || height <= 0) {
                         result.error("bad_request", "Invalid encode arguments", null)
                         return@setMethodCallHandler
@@ -118,6 +119,7 @@ internal object SrImageCodecChannel {
                                 requestedFormat = format,
                                 quality = quality,
                                 deleteRawAfter = deleteRawAfter,
+                                knownOpaque = knownOpaque,
                             )
                         } catch (t: Throwable) {
                             mapOf(
@@ -277,6 +279,7 @@ internal object SrImageCodecChannel {
         requestedFormat: String,
         quality: Int,
         deleteRawAfter: Boolean,
+        knownOpaque: Boolean? = null,
     ): Map<String, Any?> {
         val rawFile = File(rawInPath)
         val expectedBytes = width.toLong() * height.toLong() * 4L
@@ -292,18 +295,21 @@ internal object SrImageCodecChannel {
         targetFile.parentFile?.mkdirs()
         var tmpFile = File("$outputPath.${System.nanoTime()}.tmp")
         try {
-            // Android Bitmap.Config.ARGB_8888 stores pixels directly in RGBA_8888 byte order.
-            // Mapping the file into a read-only MappedByteBuffer and copying natively avoids
-            // a 12M-pixel Kotlin byte-swizzle loop + 48 MiB IntArray + Skia re-swizzle.
+            // Android Bitmap.Config.ARGB_8888 stores pixels in RGBA_8888 byte order.
+            // For opaque images (99%+ of manga pages), straight RGBA == premultiplied RGBA,
+            // so mapping read-only + copyPixelsFromBuffer avoids swizzle loops and IntArrays.
+            // For translucent images (any alpha != 255), stream 256-row strips through
+            // Bitmap.setPixels so Android natively premultiplies straight RGBA into Skia.
             RandomAccessFile(rawFile, "r").use { raf ->
                 val mapped = raf.channel.map(
                     FileChannel.MapMode.READ_ONLY,
                     0L,
                     expectedBytes,
                 )
-                if (wantJpeg) {
-                    // Fast stride-4 alpha scan (exits immediately on first translucent pixel).
-                    val totalBytes = expectedBytes.toInt()
+                val totalBytes = expectedBytes.toInt()
+                if (knownOpaque == true) {
+                    hasTransparency = false
+                } else {
                     var idx = 3
                     while (idx < totalBytes) {
                         if (mapped.get(idx) != (-1).toByte()) {
@@ -314,7 +320,33 @@ internal object SrImageCodecChannel {
                     }
                     mapped.rewind()
                 }
-                bitmap.copyPixelsFromBuffer(mapped)
+                if (!hasTransparency) {
+                    bitmap.setHasAlpha(false)
+                    bitmap.copyPixelsFromBuffer(mapped)
+                } else {
+                    val stripRows = minOf(256, height)
+                    val rowBytes = width * 4
+                    val stripBytes = ByteArray(stripRows * rowBytes)
+                    val stripPixels = IntArray(stripRows * width)
+                    var y = 0
+                    while (y < height) {
+                        val rowsToRead = minOf(stripRows, height - y)
+                        val bytesToRead = rowsToRead * rowBytes
+                        mapped.get(stripBytes, 0, bytesToRead)
+                        val pixelCount = rowsToRead * width
+                        var bi = 0
+                        for (pi in 0 until pixelCount) {
+                            val r = stripBytes[bi].toInt() and 0xFF
+                            val g = stripBytes[bi + 1].toInt() and 0xFF
+                            val b = stripBytes[bi + 2].toInt() and 0xFF
+                            val a = stripBytes[bi + 3].toInt() and 0xFF
+                            bi += 4
+                            stripPixels[pi] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                        }
+                        bitmap.setPixels(stripPixels, 0, width, 0, y, width, rowsToRead)
+                        y += rowsToRead
+                    }
+                }
             }
 
             // If JPEG was requested but image has alpha transparency, switch to WebP cleanly.
