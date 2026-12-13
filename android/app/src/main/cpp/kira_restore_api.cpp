@@ -20,6 +20,10 @@ inline void lowerRestoreWorkerThreadPriority() {
   kira_native::lowerWorkerThreadPriority();
 }
 
+inline bool isRestoreCancelled(int32_t expected_gen) {
+  return g_gate.isCancelled(nullptr, expected_gen);
+}
+
 inline bool waitWhileRestoreUiBusy(int32_t expected_gen) {
   return g_gate.waitWhileUiBusy(nullptr, expected_gen, kMaxRestoreUiYieldMs);
 }
