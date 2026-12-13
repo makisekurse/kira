@@ -37,6 +37,7 @@ import '../widgets/cover_image.dart';
 import '../widgets/crossfade_carousel.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/section_header.dart';
+import 'pica/pica_home_view.dart';
 
 part 'home/home_banner.dart';
 part 'home/home_cards.dart';
@@ -162,21 +163,30 @@ class _HomePageState extends ConsumerState<HomePage>
     ];
   }
 
-  /// 首页只用到这三项；其余设置（阅读器亮度等）变化时不再重建整棵树。
+  /// 首页只用到这四项；其余设置（阅读器亮度等）变化时不再重建整棵树。
   @override
   Object watchedSettings() => (
     _user.bannerVisible,
-    _user.mangaHomeSource,
+    _effectiveHomeSource,
     _user.general.comicFilterRevision,
+    _user.pica.hideEntry,
   );
+
+  String get _effectiveHomeSource =>
+      (_user.mangaHomeSource == 'pica' && _user.pica.hideEntry)
+      ? 'hot'
+      : _user.mangaHomeSource;
+
+  bool get _isPicaSource => _effectiveHomeSource == 'pica';
 
   @override
   void onWatchedSettingsChanged() {
     // 数据源切换时重新加载对应数据；分支未激活过时只更新目标源，
     // 首次加载回调会按当前源拉取。
-    if (_activeSource != _user.mangaHomeSource) {
-      _activeSource = _user.mangaHomeSource;
-      if (branchInitialLoadStarted) {
+    final nextSource = _effectiveHomeSource;
+    if (_activeSource != nextSource) {
+      _activeSource = nextSource;
+      if (branchInitialLoadStarted && !_isPicaSource) {
         _loading = true;
         _error = null;
         _home = null;
@@ -185,11 +195,11 @@ class _HomePageState extends ConsumerState<HomePage>
         _load();
       }
     }
-    _kickFilterIndexing();
+    if (!_isPicaSource) _kickFilterIndexing();
     setState(() {});
   }
 
-  bool get _isCopySource => _user.mangaHomeSource == 'copy';
+  bool get _isCopySource => _effectiveHomeSource == 'copy';
 
   void _recordHotHomeThemes(MangaHome home, List<Comic> ranking) {
     final all = [
@@ -231,6 +241,7 @@ class _HomePageState extends ConsumerState<HomePage>
       ).visible;
 
   Future<void> _loadFromCache() async {
+    if (_isPicaSource) return;
     if (_isCopySource) {
       final cached = await _repo.loadBFromCache();
       if (!mounted || cached == null || !cached.home.hasContent || !_loading) {
@@ -254,6 +265,7 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 
   Future<void> _load({bool forceRefresh = false}) async {
+    if (_isPicaSource) return;
     if (_isCopySource) return _loadCopy(forceRefresh: forceRefresh);
     final hasData = _home != null;
     if (!hasData) {
@@ -341,6 +353,13 @@ class _HomePageState extends ConsumerState<HomePage>
 
   @override
   Widget build(BuildContext context) {
+    if (_isPicaSource) {
+      return Scaffold(
+        floatingActionButton: _buildSourceFab(),
+        body: const PicaHomeView(),
+      );
+    }
+
     final screenWidth = MediaQuery.of(context).size.width;
     // 不再 clamp 到 900：横屏双栏 + 卡片上限 150 自适应铺满，宽屏不留大空白。
     const hp = 16.0;
@@ -567,21 +586,110 @@ class _HomePageState extends ConsumerState<HomePage>
     );
   }
 
-  /// 右下角切换 hot / copy 首页数据源的悬浮按钮，图标旁显示当前数据源
+  /// 右下角切换 hot / copy / pica 首页数据源的悬浮按钮，图标旁显示当前数据源。
   Widget _buildSourceFab() {
-    final isCopy = _isCopySource;
-    return FloatingActionButton.extended(
-      heroTag: 'home-source-switch',
-      tooltip: isCopy
-          ? AppLocalizations.of(context)!.switchToHotHome
-          : AppLocalizations.of(context)!.switchToCopyHome,
-      onPressed: () => _user.setMangaHomeSource(isCopy ? 'hot' : 'copy'),
-      icon: const Icon(Icons.swap_horiz, size: 20),
-      label: Text(
-        isCopy
-            ? AppLocalizations.of(context)!.homeSourceCopy
-            : AppLocalizations.of(context)!.homeSourceHot,
-        style: AppTypography.fabLabel(Theme.of(context).textTheme),
+    final l10n = AppLocalizations.of(context)!;
+    final current = _effectiveHomeSource;
+    final currentLabel = switch (current) {
+      'copy' => l10n.homeSourceCopy,
+      'pica' => l10n.homeSourcePica,
+      _ => l10n.homeSourceHot,
+    };
+    if (_user.pica.hideEntry) {
+      final isCopy = current == 'copy';
+      return FloatingActionButton.extended(
+        heroTag: 'home-source-switch',
+        tooltip: isCopy ? l10n.switchToHotHome : l10n.switchToCopyHome,
+        onPressed: () => _user.setMangaHomeSource(isCopy ? 'hot' : 'copy'),
+        icon: const Icon(Icons.swap_horiz, size: 20),
+        label: Text(
+          currentLabel,
+          style: AppTypography.fabLabel(Theme.of(context).textTheme),
+        ),
+      );
+    }
+
+    return Builder(
+      builder: (fabContext) => FloatingActionButton.extended(
+        heroTag: 'home-source-switch',
+        tooltip: current == 'copy'
+            ? l10n.switchToHotHome
+            : l10n.switchToCopyHome,
+        onPressed: () async {
+          final box = fabContext.findRenderObject() as RenderBox?;
+          final overlay =
+              Overlay.of(fabContext).context.findRenderObject() as RenderBox?;
+          if (box == null || overlay == null) return;
+          final rect = RelativeRect.fromRect(
+            Rect.fromPoints(
+              box.localToGlobal(Offset.zero, ancestor: overlay),
+              box.localToGlobal(
+                box.size.bottomRight(Offset.zero),
+                ancestor: overlay,
+              ),
+            ),
+            Offset.zero & overlay.size,
+          );
+          final picked = await showMenu<String>(
+            context: fabContext,
+            position: rect,
+            items: [
+              PopupMenuItem(
+                value: 'hot',
+                child: Row(
+                  children: [
+                    Icon(
+                      current == 'hot'
+                          ? Icons.check_rounded
+                          : Icons.local_fire_department_outlined,
+                      size: 18,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(l10n.homeSourceHot),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'copy',
+                child: Row(
+                  children: [
+                    Icon(
+                      current == 'copy'
+                          ? Icons.check_rounded
+                          : Icons.menu_book_outlined,
+                      size: 18,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(l10n.homeSourceCopy),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'pica',
+                child: Row(
+                  children: [
+                    Icon(
+                      current == 'pica'
+                          ? Icons.check_rounded
+                          : Icons.bolt_rounded,
+                      size: 18,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(l10n.homeSourcePica),
+                  ],
+                ),
+              ),
+            ],
+          );
+          if (picked != null && picked != current) {
+            unawaited(_user.setMangaHomeSource(picked));
+          }
+        },
+        icon: const Icon(Icons.swap_horiz, size: 20),
+        label: Text(
+          currentLabel,
+          style: AppTypography.fabLabel(Theme.of(context).textTheme),
+        ),
       ),
     );
   }

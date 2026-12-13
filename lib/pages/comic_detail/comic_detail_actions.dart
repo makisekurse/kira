@@ -2,6 +2,35 @@ part of '../comic_detail_page.dart';
 
 extension _ComicDetailActions on _ComicDetailPageState {
   Future<void> _toggleCollect() async {
+    if (_isPica) {
+      if (_collecting) return;
+      final prev = _isCollected;
+      _setState(() {
+        _collecting = true;
+        _isCollected = !prev;
+      });
+      try {
+        final collected = await PicaApi().toggleFavourite(widget.pathWord);
+        if (mounted) _setState(() => _isCollected = collected);
+        await _saveCache();
+      } catch (e, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            e,
+            stackTrace: stack,
+            source: 'comic_detail.pica_toggle_favourite',
+          ),
+        );
+        if (mounted) {
+          _setState(() => _isCollected = prev);
+          showToast(context, e.toString(), isError: true);
+        }
+      } finally {
+        if (mounted) _setState(() => _collecting = false);
+      }
+      return;
+    }
+
     final comicId = _comic?.uuid;
     if (comicId == null || comicId.isEmpty || _collecting) return;
 
@@ -35,8 +64,75 @@ extension _ComicDetailActions on _ComicDetailPageState {
     }
   }
 
+  Future<void> _togglePicaLike() async {
+    if (!_isPica || _picaLiking) return;
+    final prev = _picaLiked;
+    _setState(() {
+      _picaLiking = true;
+      _picaLiked = !prev;
+    });
+    try {
+      final liked = await PicaApi().toggleLike(widget.pathWord);
+      if (mounted) {
+        final detail = _picaDetail;
+        final delta = liked == prev ? 0 : (liked ? 1 : -1);
+        _setState(() {
+          _picaLiked = liked;
+          if (detail != null) {
+            _picaDetail = PicaComicDetail(
+              id: detail.id,
+              title: detail.title,
+              author: detail.author,
+              pagesCount: detail.pagesCount,
+              epsCount: detail.epsCount,
+              finished: detail.finished,
+              categories: detail.categories,
+              tags: detail.tags,
+              thumb: detail.thumb,
+              totalViews: detail.totalViews,
+              totalLikes: (detail.displayLikes + delta).clamp(0, 1 << 30),
+              likesCount: (detail.displayLikes + delta).clamp(0, 1 << 30),
+              chineseTeam: detail.chineseTeam,
+              description: detail.description,
+              updatedAt: detail.updatedAt,
+              commentsCount: detail.commentsCount,
+              isLiked: liked,
+              isFavourite: _isCollected,
+              creatorName: detail.creatorName,
+              creatorAvatarUrl: detail.creatorAvatarUrl,
+              createdAt: detail.createdAt,
+            );
+          }
+        });
+      }
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'comic_detail.pica_toggle_like',
+        ),
+      );
+      if (mounted) {
+        _setState(() => _picaLiked = prev);
+        showToast(context, e.toString(), isError: true);
+      }
+    } finally {
+      if (mounted) _setState(() => _picaLiking = false);
+    }
+  }
+
   Future<void> _showComicComments() async {
     final comic = _comic;
+    if (_isPica) {
+      if (comic == null) return;
+      await showPicaCommentsSheet(
+        context,
+        comicId: widget.pathWord,
+        comicName: comic.name,
+      );
+      return;
+    }
     final comicId = comic?.uuid;
     if (comic == null || comicId == null || comicId.isEmpty) {
       showToast(
@@ -57,10 +153,53 @@ extension _ComicDetailActions on _ComicDetailPageState {
     );
   }
 
-  void _openAuthorWorks(Author author) => openComicAuthorWorks(context, author);
+  void _openAuthorWorks(Author author) {
+    if (_isPica) {
+      final name = author.name.trim();
+      if (name.isEmpty) return;
+      context.pushNamed(
+        AppRoutes.picaComicList,
+        extra: PicaComicListExtra(title: name, author: name),
+      );
+      return;
+    }
+    openComicAuthorWorks(context, author);
+  }
 
-  void _openThemeWorks(comic_model.Theme theme) =>
-      openComicThemeWorks(context, theme);
+  void _openThemeWorks(comic_model.Theme theme) {
+    final picaParsed = PicaId.parseThemePathWord(theme.pathWord);
+    if (picaParsed != null) {
+      context.pushNamed(
+        AppRoutes.picaComicList,
+        extra: PicaComicListExtra(
+          title: picaParsed.label,
+          category: picaParsed.isCategory ? picaParsed.label : null,
+          tag: picaParsed.isCategory ? null : picaParsed.label,
+        ),
+      );
+      return;
+    }
+    openComicThemeWorks(context, theme);
+  }
+
+  void _openPicaChineseTeam(String team) {
+    final trimmed = team.trim();
+    if (trimmed.isEmpty) return;
+    context.pushNamed(
+      AppRoutes.picaComicList,
+      extra: PicaComicListExtra(title: trimmed, chineseTeam: trimmed),
+    );
+  }
+
+  void _searchSameComicInPica(Comic comic) {
+    final raw = comic.name.trim();
+    if (raw.isEmpty) return;
+    final cleaned = PicaId.cleanTitleForSearch(raw);
+    context.pushNamed(
+      AppRoutes.picaSearch,
+      extra: PicaSearchExtra(initialQuery: cleaned, rawTitle: raw),
+    );
+  }
 
   bool _isChapterDownloaded(String chapterUuid) =>
       _downloads.isDownloaded(widget.pathWord, chapterUuid);
@@ -258,6 +397,33 @@ extension _ComicDetailActions on _ComicDetailPageState {
   Future<void> _shareComic(BuildContext buttonContext) async {
     final l10n = AppLocalizations.of(context)!;
     final name = _comic?.name ?? widget.pathWord;
+    if (_isPica) {
+      try {
+        await SharePlus.instance.share(
+          ShareParams(
+            text: name,
+            subject: name,
+            sharePositionOrigin: shareOrigin(buttonContext),
+          ),
+        );
+      } catch (e, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            e,
+            stackTrace: stack,
+            source: 'comic_detail.share_pica',
+          ),
+        );
+        if (mounted) {
+          showToast(
+            context,
+            NetworkError.message(e, l10n: l10n),
+            isError: true,
+          );
+        }
+      }
+      return;
+    }
     // 分享面板关闭时 app 恢复前台会触发剪贴板检测；先把自己分享的链接
     // 记为已处理，避免分享者收到自己刚分享的提示。
     unawaited(

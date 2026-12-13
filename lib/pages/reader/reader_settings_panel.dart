@@ -4,10 +4,14 @@ class _ReaderSettingsPanel extends StatefulWidget {
   final VoidCallback onChanged;
   final VoidCallback onAutoScrollVisibilityChanged;
   final VoidCallback onOpenQualityPanel;
+  final bool isPicaComic;
+  final VoidCallback? onPicaQualityChanged;
   const _ReaderSettingsPanel({
     required this.onChanged,
     required this.onAutoScrollVisibilityChanged,
     required this.onOpenQualityPanel,
+    this.isPicaComic = false,
+    this.onPicaQualityChanged,
   });
 
   @override
@@ -16,6 +20,7 @@ class _ReaderSettingsPanel extends StatefulWidget {
 
 class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
   final _user = UserManager();
+  final _pica = PicaSettings();
   bool _isDraggingBrightness = false;
 
   @override
@@ -33,20 +38,53 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
             onAutoScrollVisibilityChanged: widget.onAutoScrollVisibilityChanged,
             onDraggingBrightnessChanged: (dragging) =>
                 setState(() => _isDraggingBrightness = dragging),
-            qualitySection: SettingsSection(
-              key: const ValueKey('reader-quality-card'),
-              child: ListTile(
-                key: const ValueKey('reader-quality-entry-tile'),
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.auto_fix_high_outlined),
-                title: Text(l10n.readerQualitySection),
-                subtitle: Text(_qualitySummaryText(l10n)),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  widget.onOpenQualityPanel();
-                },
-              ),
+            qualitySection: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.isPicaComic) ...[
+                  SettingsSection(
+                    icon: Icons.hd_outlined,
+                    title: l10n.picaQualitySectionTitle,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<PicaImageQuality>(
+                        showSelectedIcon: false,
+                        segments: [
+                          for (final q in PicaImageQuality.values)
+                            ButtonSegment<PicaImageQuality>(
+                              value: q,
+                              label: Text(picaQualityLabel(l10n, q)),
+                            ),
+                        ],
+                        selected: {_pica.imageQuality},
+                        onSelectionChanged: (values) {
+                          final next = values.first;
+                          if (next == _pica.imageQuality) return;
+                          unawaited(_pica.setImageQuality(next));
+                          setState(() {});
+                          widget.onPicaQualityChanged?.call();
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                SettingsSection(
+                  key: const ValueKey('reader-quality-card'),
+                  child: ListTile(
+                    key: const ValueKey('reader-quality-entry-tile'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.auto_fix_high_outlined),
+                    title: Text(l10n.readerQualitySection),
+                    subtitle: Text(_qualitySummaryText(l10n)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      widget.onOpenQualityPanel();
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
         ),

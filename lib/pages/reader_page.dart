@@ -17,6 +17,8 @@ import '../l10n/app_localizations.dart';
 import '../models/chapter.dart';
 import '../models/chapter_comment.dart';
 import '../models/favorite_image.dart';
+import '../models/pica_models.dart';
+import '../models/pica_settings.dart';
 import '../models/reader_settings.dart';
 import '../models/sr_profile.dart';
 import '../models/sr_queue_models.dart';
@@ -35,6 +37,7 @@ import '../utils/favorite_image_store.dart';
 import '../utils/fling_brake_tap_guard.dart';
 import '../utils/image_load_stats.dart';
 import '../utils/network_error.dart';
+import '../utils/pica_id.dart';
 import '../utils/reader_system_ui.dart';
 import '../utils/reading_history.dart';
 import '../utils/reading_stats.dart';
@@ -49,6 +52,8 @@ import '../widgets/pinch_zoomable.dart';
 import '../widgets/reader_status_overlay.dart';
 import '../widgets/settings_section.dart';
 import 'chapter_comments_sheet.dart';
+import 'pica/pica_comments_sheet.dart';
+import 'pica/pica_ui_helpers.dart';
 import 'reader/chain_scroll_layout.dart';
 import 'reader/reader_contents_sheet.dart';
 import 'reader/reader_floating_next_chapter.dart';
@@ -135,6 +140,17 @@ class _ReaderPageState extends State<ReaderPage>
   static const _volumeChannel = MethodChannel('io.github.caolib.kira/volume');
   final _systemUi = ReaderSystemUi();
   static const _hiddenToolbarSlideOffset = 1.05;
+
+  bool get _isPicaComic => PicaId.isPica(widget.pathWord);
+
+  /// 哔咔为整本漫画级评论而非分话评论，章末动作自动从内嵌分话评论降级为章末过渡页。
+  ReaderChapterEndAction get _effectiveChapterEndAction {
+    final configured = _user.reader.chapterEndAction;
+    if (_isPicaComic && configured == ReaderChapterEndAction.inlineComments) {
+      return ReaderChapterEndAction.endPage;
+    }
+    return configured;
+  }
 
   /// 滚动模式整视图缩放上限。放大的是整个阅读视图（图片、间隙、分隔条
   /// 一起变），太大会导致可视内容过少，3x 足够看清细节。
@@ -1033,6 +1049,8 @@ class _ReaderPageState extends State<ReaderPage>
         onChanged: _onSettingsChanged,
         onAutoScrollVisibilityChanged: _onUserSettingsChanged,
         onOpenQualityPanel: _openQualityPanel,
+        isPicaComic: _isPicaComic,
+        onPicaQualityChanged: () => unawaited(_loadChapter(forceRefresh: true)),
       ),
     ).whenComplete(() {
       if (!mounted) return;

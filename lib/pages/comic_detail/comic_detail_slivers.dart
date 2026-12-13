@@ -133,6 +133,33 @@ extension _ComicDetailSlivers on _ComicDetailPageState {
                               color: cs.secondaryContainer,
                               textColor: cs.onSecondaryContainer,
                             ),
+                          if (_isPica &&
+                              _picaDetail != null &&
+                              _picaDetail!.chineseTeam.trim().isNotEmpty)
+                            GestureDetector(
+                              onTap: () => _openPicaChineseTeam(
+                                _picaDetail!.chineseTeam,
+                              ),
+                              child: InfoChip(
+                                icon: Icons.translate_rounded,
+                                label: l10n.picaDetailChineseTeam(
+                                  _picaDetail!.chineseTeam.trim(),
+                                ),
+                                color: cs.secondaryContainer,
+                                textColor: cs.onSecondaryContainer,
+                              ),
+                            ),
+                          if (_isPica &&
+                              _picaDetail != null &&
+                              _picaDetail!.pagesCount > 0)
+                            InfoChip(
+                              icon: Icons.collections_outlined,
+                              label: l10n.picaDetailPagesCount(
+                                _picaDetail!.pagesCount,
+                              ),
+                              color: cs.surfaceContainerHighest,
+                              textColor: cs.onSurfaceVariant,
+                            ),
                           for (final theme in comic.themes)
                             ThemeChip(
                               theme: theme,
@@ -170,6 +197,26 @@ extension _ComicDetailSlivers on _ComicDetailPageState {
                               color: cs.onSurfaceVariant,
                             ),
                           ),
+                          if (_isPica &&
+                              _picaDetail != null &&
+                              _picaDetail!.displayLikes > 0) ...[
+                            const SizedBox(width: AppSpacing.md),
+                            Icon(
+                              Icons.thumb_up_alt_outlined,
+                              size: 13,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              formatPopularCount(
+                                context,
+                                _picaDetail!.displayLikes,
+                              ),
+                              style: tt.labelSmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ],
@@ -391,6 +438,64 @@ extension _ComicDetailSlivers on _ComicDetailPageState {
             ),
           ),
         ),
+      if (_isPica && _picaRecommendations.isNotEmpty) ...[
+        SliverToBoxAdapter(
+          child: Builder(
+            builder: (context) {
+              final l10n = AppLocalizations.of(context)!;
+              final route = _picaSettings.effectiveImageRoute;
+              final recs = ComicContentFilter.filterPicaComics(
+                _picaRecommendations,
+                settings: _generalSettings,
+                picaSettings: _picaSettings,
+              ).visible;
+              if (recs.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SectionHeader(
+                      icon: Icons.auto_awesome_outlined,
+                      title: l10n.picaDetailRecommendations,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    SizedBox(
+                      height: 214,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: recs.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (context, i) {
+                          final item = recs[i];
+                          final recComic = item.toKiraComic(route);
+                          final heroBase = ComicHeroTags.base(
+                            scope: 'pica-rec',
+                            pathWord: recComic.pathWord,
+                            index: i,
+                          );
+                          return SizedBox(
+                            width: 112,
+                            child: ComicCard(
+                              comic: recComic,
+                              heroTagBase: heroBase,
+                              onTap: () => openPicaComicDetail(
+                                context,
+                                item,
+                                heroTagBase: heroBase,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
       SliverPadding(
         padding: EdgeInsets.only(bottom: _readingActionsBottomPadding),
       ),

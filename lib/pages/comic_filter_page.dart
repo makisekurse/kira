@@ -22,6 +22,7 @@ import '../widgets/app_confirm_dialog.dart';
 import '../widgets/comic_info_chips.dart';
 import '../widgets/filter_chip_row.dart';
 import '../widgets/setting_tile_group.dart';
+import 'pica/pica_filter_section.dart';
 
 /// 通用设置进入的完整「漫画屏蔽」管理页。
 class ComicFilterPage extends StatelessWidget {
@@ -507,6 +508,8 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
             ),
           ],
         ),
+        const SizedBox(height: AppSpacing.xl),
+        const PicaFilterSection(),
       ],
     );
   }

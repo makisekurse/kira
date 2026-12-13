@@ -24,11 +24,13 @@ class _SearchTabState extends State<_SearchTab>
   static const _kHotSearchExpanded = 'search_hot_search_expanded';
 
   final _settings = GeneralSettings();
+  final _pica = PicaSettings();
   final _themeIndex = ComicThemeIndex.instance;
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   final _scrollController = ScrollController();
 
+  bool _usePicaSearch = false;
   List<String> _keywords = [];
   List<Comic> _comics = [];
   List<Comic> _visibleComics = const [];
@@ -75,6 +77,7 @@ class _SearchTabState extends State<_SearchTab>
   void initState() {
     super.initState();
     _settings.addListener(_onFilterChanged);
+    _pica.addListener(_onPicaSettingsChanged);
     _themeIndex.addListener(_onFilterChanged);
     _searchController.addListener(_onSearchTextChanged);
     deferInitialLoadToBranchActivation();
@@ -92,11 +95,19 @@ class _SearchTabState extends State<_SearchTab>
   void dispose() {
     _searchController.removeListener(_onSearchTextChanged);
     _themeIndex.removeListener(_onFilterChanged);
+    _pica.removeListener(_onPicaSettingsChanged);
     _settings.removeListener(_onFilterChanged);
     _searchController.dispose();
     _searchFocus.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onPicaSettingsChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (_pica.hideEntry && _usePicaSearch) _usePicaSearch = false;
+    });
   }
 
   void _recomputeFiltered() {
@@ -477,14 +488,62 @@ class _SearchTabState extends State<_SearchTab>
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
 
+    final showPicaToggle = !_pica.hideEntry;
+    final sourceBar = showPicaToggle
+        ? Padding(
+            padding: EdgeInsets.fromLTRB(hp, AppSpacing.sm, hp, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    label: Text(l10n.homeSourceHot),
+                    selected: !_usePicaSearch,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onSelected: (_) {
+                      if (_usePicaSearch) {
+                        setState(() => _usePicaSearch = false);
+                      }
+                    },
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  ChoiceChip(
+                    label: Text(l10n.homeSourcePica),
+                    selected: _usePicaSearch,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onSelected: (_) {
+                      if (!_usePicaSearch) {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        setState(() => _usePicaSearch = true);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          )
+        : null;
+
+    if (_usePicaSearch && showPicaToggle) {
+      return Column(
+        children: [
+          ?sourceBar,
+          const Expanded(child: PicaSearchBody()),
+        ],
+      );
+    }
+
     final body = Stack(
       children: [
         Column(
           children: [
+            ?sourceBar,
             Padding(
               padding: EdgeInsets.fromLTRB(
                 hp,
-                AppSpacing.md,
+                showPicaToggle ? AppSpacing.sm : AppSpacing.md,
                 hp,
                 AppSpacing.sm,
               ),

@@ -7,7 +7,7 @@ extension _ReaderPageMode on _ReaderPageState {
     ReaderSpreadPageItem(:final spread) =>
       'reader-page-spread-${spread.stableKey(_spreadPages)}',
     ReaderChapterEndPageItem(:final chapterUuid) =>
-      _user.reader.chapterEndAction == ReaderChapterEndAction.inlineComments
+      _effectiveChapterEndAction == ReaderChapterEndAction.inlineComments
           ? 'reader-page-comments-$chapterUuid'
           : 'reader-page-end-$chapterUuid',
     ReaderCatalogExitPageItem() => 'reader-page-catalog-exit',
@@ -29,7 +29,7 @@ extension _ReaderPageMode on _ReaderPageState {
       spreads: _spreads,
       pages: _spreadPages,
       includeChapterEndPages:
-          _user.reader.chapterEndAction != ReaderChapterEndAction.nextChapter,
+          _effectiveChapterEndAction != ReaderChapterEndAction.nextChapter,
     );
     _pageItemIndexByKey.clear();
     for (var i = 0; i < _pageItems.length; i++) {
@@ -430,7 +430,7 @@ extension _ReaderPageMode on _ReaderPageState {
     if (_flingBrakeGuard.consumeTap()) return;
     final onInlineComments =
         _activeChapterEndUuid != null &&
-        _user.reader.chapterEndAction == ReaderChapterEndAction.inlineComments;
+        _effectiveChapterEndAction == ReaderChapterEndAction.inlineComments;
     if (_isVerticalPageMode) {
       final screenHeight = MediaQuery.of(context).size.height;
       final y = globalPosition.dy;
@@ -856,7 +856,7 @@ extension _ReaderPageMode on _ReaderPageState {
                 return SizedBox.expand(key: itemKey);
               case ReaderChapterEndPageItem(:final chapterIndex):
                 final chapter = _chain[chapterIndex];
-                if (_user.reader.chapterEndAction ==
+                if (_effectiveChapterEndAction ==
                     ReaderChapterEndAction.inlineComments) {
                   final useCached = _hasCommentCacheFor(chapter.uuid);
                   return ReaderInlineCommentsView(

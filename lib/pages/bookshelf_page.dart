@@ -10,6 +10,7 @@ import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/api_ordering.dart';
 import '../models/comic.dart' hide Theme;
+import '../models/pica_settings.dart';
 import '../models/user_manager.dart';
 import '../providers/app_providers.dart';
 import '../providers/repository_providers.dart';
@@ -45,6 +46,7 @@ import '../widgets/login_expired_dialog.dart';
 import '../widgets/ordering_tile.dart';
 import '../widgets/update_badge.dart';
 import 'novel_bookshelf_page.dart';
+import 'pica/pica_bookshelf_view.dart';
 
 part 'bookshelf/bookshelf_cards.dart';
 part 'bookshelf/bookshelf_grids.dart';
@@ -249,6 +251,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   String _searchQuery = '';
   String _normalizedSearchQuery = '';
   bool _showBackToTop = false;
+  bool _showPicaShelf = false;
 
   static const _showUpdateOnlyKey = 'local_bookshelf_show_update_only';
   static const _legacyShowUpdateOnlyKey = 'bookshelf_show_update_only';
@@ -732,8 +735,50 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
 
   @override
   Widget build(BuildContext context) {
+    final pica = PicaSettings();
     final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
+    if (_showPicaShelf && !pica.hideEntry) {
+      final l10n = AppLocalizations.of(context)!;
+      final topInset = _user.showNovel
+          ? 0.0
+          : MediaQuery.paddingOf(context).top;
+      return Scaffold(
+        body: Column(
+          children: [
+            SizedBox(height: topInset + 6),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: hp),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      label: Text(l10n.picaBookshelfDefaultTab),
+                      selected: false,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onSelected: (_) => setState(() => _showPicaShelf = false),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    ChoiceChip(
+                      avatar: const Icon(Icons.bolt_rounded, size: 15),
+                      label: Text(l10n.picaBookshelfTab),
+                      selected: true,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const Expanded(child: PicaBookshelfView()),
+          ],
+        ),
+      );
+    }
+
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
     final visible = _visibleItems();
     final stillScanningForUpdates =

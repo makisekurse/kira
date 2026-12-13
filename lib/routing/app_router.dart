@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../models/comic.dart' hide Theme;
 import '../models/novel.dart';
+import '../models/pica_models.dart';
 import '../pages/about_page.dart' show AboutPage;
 import '../pages/account_center_page.dart';
 import '../pages/app_log_page.dart';
@@ -34,6 +35,9 @@ import '../pages/novel_history_page.dart';
 import '../pages/novel_home_page.dart';
 import '../pages/novel_reader_page.dart';
 import '../pages/offline_transfer_page.dart';
+import '../pages/pica/pica_account_page.dart';
+import '../pages/pica/pica_comic_list_page.dart';
+import '../pages/pica/pica_search_page.dart';
 import '../pages/profile_page.dart';
 import '../pages/ranking_page.dart';
 import '../pages/reader_page.dart';
@@ -80,6 +84,9 @@ final class AppRoutes {
   static const login = 'login';
   static const webviewLogin = 'webview_login';
   static const accountCenter = 'account_center';
+  static const picaAccount = 'pica_account';
+  static const picaComicList = 'pica_comic_list';
+  static const picaSearch = 'pica_search';
   static const general = 'general';
   static const comicFilter = 'comic_filter';
   static const backup = 'backup';
@@ -192,6 +199,33 @@ class RankingExtra {
     this.themePathWord,
     this.themeName,
   });
+}
+
+/// Extra data for [PicaComicListPage] route.
+class PicaComicListExtra {
+  final String? title;
+  final String? category;
+  final String? tag;
+  final String? author;
+  final String? chineseTeam;
+  final PicaSortType initialSort;
+
+  const PicaComicListExtra({
+    this.title,
+    this.category,
+    this.tag,
+    this.author,
+    this.chineseTeam,
+    this.initialSort = PicaSortType.dd,
+  });
+}
+
+/// Extra data for [PicaSearchPage] route.
+class PicaSearchExtra {
+  final String? initialQuery;
+  final String? rawTitle;
+
+  const PicaSearchExtra({this.initialQuery, this.rawTitle});
 }
 
 GoRouter createAppRouter() {
@@ -594,6 +628,37 @@ GoRouter createAppRouter() {
         builder: (_, state) {
           final tab = int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0;
           return ReaderSettingsPage(initialTab: tab);
+        },
+      ),
+      GoRoute(
+        path: '/pica-account',
+        name: AppRoutes.picaAccount,
+        builder: (_, _) => const PicaAccountPage(),
+      ),
+      GoRoute(
+        path: '/pica-comics',
+        name: AppRoutes.picaComicList,
+        builder: (_, state) {
+          final extra = state.extra as PicaComicListExtra?;
+          return PicaComicListPage(
+            title: extra?.title,
+            category: extra?.category,
+            tag: extra?.tag,
+            author: extra?.author,
+            chineseTeam: extra?.chineseTeam,
+            initialSort: extra?.initialSort ?? PicaSortType.dd,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/pica-search',
+        name: AppRoutes.picaSearch,
+        builder: (_, state) {
+          final extra = state.extra as PicaSearchExtra?;
+          return PicaSearchPage(
+            initialQuery: extra?.initialQuery,
+            rawTitle: extra?.rawTitle,
+          );
         },
       ),
     ],

@@ -11,6 +11,7 @@ import '../models/api_ordering.dart';
 import '../models/comic.dart' as m;
 import '../models/comic.dart' hide Theme;
 import '../models/general_settings.dart';
+import '../models/pica_settings.dart';
 import '../models/user_manager.dart';
 import '../repositories/search_init_repository.dart';
 import '../routing/app_router.dart';
@@ -36,6 +37,8 @@ import '../widgets/result_scroll_listener.dart';
 import '../widgets/section_header.dart';
 import '../widgets/sliver_comic_grid_skeleton.dart';
 import 'home_page.dart' show ComicCard;
+import 'pica/pica_discover_view.dart';
+import 'pica/pica_search_page.dart';
 
 part 'search/discover_tab.dart';
 part 'search/search_tab.dart';

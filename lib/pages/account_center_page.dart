@@ -357,6 +357,31 @@ class _AccountCenterPageState extends State<AccountCenterPage> {
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.lg),
+          _SectionLabel(l10n.homeSourcePica),
+          SettingTileGroup(
+            children: [
+              ListTile(
+                key: const ValueKey('account-center-pica-entry'),
+                leading: AccountAvatar(
+                  avatar: _user.pica.profile?.avatarUrl,
+                  radius: 16,
+                ),
+                title: Text(l10n.picaAccountTitle),
+                subtitle: Text(
+                  _user.pica.isLoggedIn
+                      ? (_user.pica.profile?.name.isNotEmpty == true
+                            ? '${_user.pica.profile!.name}${_user.pica.profile!.level > 0 ? ' · Lv.${_user.pica.profile!.level}' : ''}'
+                            : _user.pica.email)
+                      : l10n.picaAccountSubtitleLoggedOut,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.pushNamed(AppRoutes.picaAccount),
+              ),
+            ],
+          ),
         ],
       ),
     );

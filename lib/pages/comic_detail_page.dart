@@ -6,11 +6,14 @@ import 'package:material3_expressive_loading_indicator/material3_expressive_load
 import 'package:share_plus/share_plus.dart';
 
 import '../api/api_client.dart';
+import '../api/pica/pica_api.dart';
 import '../l10n/app_localizations.dart';
 import '../models/chapter.dart';
 import '../models/comic.dart' as comic_model;
 import '../models/comic.dart' hide Theme;
 import '../models/general_settings.dart';
+import '../models/pica_models.dart';
+import '../models/pica_settings.dart';
 import '../models/sr_queue_models.dart';
 import '../repositories/bookshelf_repository.dart';
 import '../repositories/comic_detail_repository.dart';
@@ -28,6 +31,7 @@ import '../utils/download_manager.dart';
 import '../utils/kira_links.dart';
 import '../utils/network_error.dart';
 import '../utils/novel_download_manager.dart';
+import '../utils/pica_id.dart';
 import '../utils/reading_history.dart';
 import '../utils/share_origin.dart';
 import '../utils/sr_queue_manager.dart';
@@ -41,9 +45,13 @@ import '../widgets/comic_info_chips.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/download_settings_sheet.dart';
 import '../widgets/error_retry_view.dart';
+import '../widgets/section_header.dart';
 import '../widgets/sr_profile_picker_sheet.dart';
 import 'comic_comments_sheet.dart';
 import 'comic_detail/reading_actions.dart';
+import 'home_page.dart' show ComicCard;
+import 'pica/pica_comments_sheet.dart';
+import 'pica/pica_ui_helpers.dart';
 
 part 'comic_detail/comic_detail_actions.dart';
 part 'comic_detail/comic_detail_build.dart';
@@ -105,6 +113,10 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   late final _repo = ComicDetailRepository(widget.pathWord);
   final _downloads = DownloadManager();
   Comic? _comic;
+  PicaComicDetail? _picaDetail;
+  List<PicaComicSummary> _picaRecommendations = const [];
+  bool _picaLiked = false;
+  bool _picaLiking = false;
   List<Chapter> _chapters = [];
   final Set<String> _selectedChapterIds = {};
   String _selectedGroup = 'default';
@@ -144,6 +156,8 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   int _lastBrowseTotalPage = 0;
   Set<String> _readChapterUuids = const <String>{};
 
+  bool get _isPica => PicaId.isPica(widget.pathWord);
+
   /// extension part 文件里的成员不是 State 子类成员，不能直接调用受保护的
   /// [setState]，统一经由这个转发方法。
   void _setState(VoidCallback fn) => setState(fn);
@@ -153,6 +167,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
 
   final _bookmarkStore = BookmarkStore();
   final _generalSettings = GeneralSettings();
+  final _picaSettings = PicaSettings();
   final _srQueue = SrQueueManager.instance;
   Map<String, SrChapterCacheInfo> _srChapterCacheInfo = const {};
 
@@ -175,6 +190,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     _downloads.addListener(_handleDownloadChanged);
     _bookmarkStore.addListener(_handleBookmarkChanged);
     _generalSettings.addListener(_handleFilterSettingsChanged);
+    _picaSettings.addListener(_handleFilterSettingsChanged);
     _srQueue.addListener(_handleSrQueueChanged);
     _srQueue.diskCache.addListener(_handleSrCacheChanged);
     unawaited(_loadSrCachedCounts());
@@ -186,6 +202,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   void dispose() {
     _srQueue.diskCache.removeListener(_handleSrCacheChanged);
     _srQueue.removeListener(_handleSrQueueChanged);
+    _picaSettings.removeListener(_handleFilterSettingsChanged);
     _generalSettings.removeListener(_handleFilterSettingsChanged);
     _bookmarkStore.removeListener(_handleBookmarkChanged);
     _downloads.removeListener(_handleDownloadChanged);
@@ -380,6 +397,30 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     }
 
     try {
+      if (_isPica) {
+        final detail = await PicaApi().getComicDetail(widget.pathWord);
+        if (!mounted) return;
+        if (_comicError != null) setState(() => _comicError = null);
+        final comic = detail.toKiraComic(_picaSettings.effectiveImageRoute);
+        setState(() {
+          _picaDetail = detail;
+          _comic = comic;
+          _isCollected = detail.isFavourite;
+          _picaLiked = detail.isLiked;
+          _collectStateLoading = false;
+          _loadingComic = false;
+          _selectedGroup = 'default';
+        });
+        unawaited(_loadPicaRecommendations());
+        await _loadLocalHistory(group: 'default');
+        await _saveCache();
+        await _loadChapterPageForHistory(comic: comic, group: 'default');
+        if (mounted && showRefreshNotice) {
+          setState(() => _refreshingComic = false);
+        }
+        return;
+      }
+
       // 详情走 6h TTL 门控：命中缓存时这里不会发网络请求，但章节页与
       // 收藏态在下方照常拉新。
       final data = await _repo.load();
@@ -435,7 +476,24 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     }
   }
 
+  Future<void> _loadPicaRecommendations() async {
+    try {
+      final list = await PicaApi().getComicRecommendations(widget.pathWord);
+      if (!mounted) return;
+      setState(() => _picaRecommendations = list);
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'comic_detail.pica_recommendations',
+        ),
+      );
+    }
+  }
+
   Future<void> _loadCollectState() async {
+    if (_isPica) return;
     if (mounted) setState(() => _collectStateLoading = true);
     try {
       final query = await _api.manga.getComicQuery(widget.pathWord);

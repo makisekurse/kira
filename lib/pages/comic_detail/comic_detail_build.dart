@@ -234,68 +234,121 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
   }
 
   Widget _buildDetailActions(Comic comic) {
+    final l10n = AppLocalizations.of(context)!;
     final buttonStyle = FilledButton.styleFrom(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.compact,
     );
+    final picaCommentsCount = _picaDetail?.commentsCount ?? 0;
 
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: FilledButton.tonalIcon(
-            onPressed:
-                _selectionMode || _displayChapters.any(_isChapterSelectable)
-                ? _toggleDownloadSelectionMode
-                : null,
-            icon: Icon(
-              _selectionMode
-                  ? Icons.close
-                  : Icons.download_for_offline_outlined,
-              size: 18,
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed:
+                    _selectionMode || _displayChapters.any(_isChapterSelectable)
+                    ? _toggleDownloadSelectionMode
+                    : null,
+                icon: Icon(
+                  _selectionMode
+                      ? Icons.close
+                      : Icons.download_for_offline_outlined,
+                  size: 18,
+                ),
+                label: Text(
+                  _selectionMode
+                      ? l10n.cancelButton
+                      : l10n.downloadActionButton,
+                ),
+                style: buttonStyle,
+              ),
             ),
-            label: Text(
-              _selectionMode
-                  ? AppLocalizations.of(context)!.cancelButton
-                  : AppLocalizations.of(context)!.downloadActionButton,
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed:
+                    (!_isPica && (comic.uuid == null || comic.uuid!.isEmpty))
+                    ? null
+                    : _showComicComments,
+                icon: const Icon(Icons.forum_outlined, size: 18),
+                label: Text(
+                  _isPica && picaCommentsCount > 0
+                      ? '${l10n.chapterCommentsComment}($picaCommentsCount)'
+                      : l10n.chapterCommentsComment,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                style: buttonStyle,
+              ),
             ),
-            style: buttonStyle,
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed:
+                    (!_isPica && (comic.uuid == null || comic.uuid!.isEmpty)) ||
+                        _collectStateLoading ||
+                        _collecting
+                    ? null
+                    : _toggleCollect,
+                // 用爱心区分「收藏」（服务端）与右上角的「书签」（本地）。
+                icon: Icon(
+                  _isCollected ? Icons.favorite : Icons.favorite_border,
+                  size: 18,
+                ),
+                label: Text(
+                  _isCollected
+                      ? l10n.alreadyCollectedLabel
+                      : l10n.collectButton,
+                ),
+                style: buttonStyle,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: FilledButton.tonalIcon(
-            onPressed: comic.uuid == null || comic.uuid!.isEmpty
-                ? null
-                : _showComicComments,
-            icon: const Icon(Icons.forum_outlined, size: 18),
-            label: Text(AppLocalizations.of(context)!.chapterCommentsComment),
-            style: buttonStyle,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: FilledButton.tonalIcon(
-            onPressed:
-                comic.uuid == null ||
-                    comic.uuid!.isEmpty ||
-                    _collectStateLoading ||
-                    _collecting
-                ? null
-                : _toggleCollect,
-            // 用爱心区分「收藏」（服务端）与右上角的「书签」（本地）。
-            icon: Icon(
-              _isCollected ? Icons.favorite : Icons.favorite_border,
-              size: 18,
+        if (_isPica) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _picaLiking ? null : _togglePicaLike,
+              icon: Icon(
+                _picaLiked ? Icons.thumb_up_rounded : Icons.thumb_up_outlined,
+                size: 18,
+              ),
+              label: Text(
+                _picaDetail != null && _picaDetail!.displayLikes > 0
+                    ? '${_picaLiked ? l10n.picaDetailLikedButton : l10n.picaDetailLikeButton} (${_picaDetail!.displayLikes})'
+                    : (_picaLiked
+                          ? l10n.picaDetailLikedButton
+                          : l10n.picaDetailLikeButton),
+              ),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
-            label: Text(
-              _isCollected
-                  ? AppLocalizations.of(context)!.alreadyCollectedLabel
-                  : AppLocalizations.of(context)!.collectButton,
-            ),
-            style: buttonStyle,
           ),
-        ),
+        ] else if (!_picaSettings.hideEntry &&
+            comic.name.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey('comic-detail-pica-cross-search'),
+              onPressed: () => _searchSameComicInPica(comic),
+              icon: const Icon(Icons.manage_search_rounded, size: 18),
+              label: Text(l10n.picaCrossSearchAction),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

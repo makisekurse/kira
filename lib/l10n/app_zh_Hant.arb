@@ -3146,5 +3146,116 @@
         "type": "int"
       }
     }
-  }
+  },
+  "homeSourcePica": "嗶咔",
+  "switchToPicaSource": "切換到嗶咔源",
+  "picaAccountTitle": "嗶咔帳號與線路",
+  "picaAccountSubtitleLoggedOut": "未登入 · 點擊登入並設定線路與畫質",
+  "picaLoginTitle": "登入嗶咔帳號",
+  "picaLoginPromptTitle": "請先登入嗶咔帳號",
+  "picaLoginPromptDesc": "嗶咔介面需要帳號權杖才能瀏覽分類、排行榜、搜尋與雲端收藏。憑證僅保存在本機安全儲存中。",
+  "picaLoginAction": "前往登入 / 設定線路",
+  "picaEmailLabel": "帳號 / 信箱",
+  "picaPasswordLabel": "密碼",
+  "picaLoginButton": "登入嗶咔",
+  "picaLoginSuccess": "嗶咔登入成功",
+  "picaLogoutButton": "登出嗶咔帳號",
+  "picaLogoutConfirm": "確定登出目前嗶咔帳號嗎？本機保存的工作階段與憑證將被清除。",
+  "picaPunchIn": "打卡",
+  "picaPunchedToday": "今日已打卡",
+  "picaPunchInSuccess": "打卡成功",
+  "picaAutoPunchInTitle": "每日自動打卡",
+  "picaAutoPunchInDesc": "進入嗶咔頁面時靜默完成當日打卡",
+  "picaRouteSectionTitle": "嗶咔 API 線路",
+  "picaRouteGo2778": "CDN 中轉線路（go2778）",
+  "picaRouteGo2778Desc": "內建介面與圖片中轉，直連通常更穩定",
+  "picaRouteOfficial": "官方直連線路（picacomic）",
+  "picaRouteOfficialDesc": "直連官方伺服器，適合已開啟系統或手動代理的環境",
+  "picaRouteCustom": "自訂反代位址",
+  "picaRouteCustomHint": "例如 https://your-pica-proxy.example.com/",
+  "picaRouteProbeAction": "線路測速",
+  "picaRouteProbeFailed": "逾時",
+  "picaQualitySectionTitle": "嗶咔圖片畫質",
+  "picaQualityOriginal": "原畫",
+  "picaQualityHigh": "高",
+  "picaQualityMedium": "中",
+  "picaQualityLow": "低",
+  "picaQualitySrTip": "網路較慢時可選「中」或「高」畫質，搭配本機 Vulkan AI 超分獲得清晰流暢體驗",
+  "picaSafetySectionTitle": "入口與安全",
+  "picaHideEntryTitle": "隱藏嗶咔入口",
+  "picaHideEntryDesc": "隱藏首頁、發現、搜尋、書架與詳情頁中的嗶咔入口，可隨時在帳號中心或網路設定恢復",
+  "picaSortNewest": "新到舊",
+  "picaSortOldest": "舊到新",
+  "picaSortMostLiked": "最多喜歡",
+  "picaSortMostViewed": "最多指名",
+  "picaLeaderboardTitle": "嗶咔排行榜",
+  "picaLeaderboardH24": "24 小時",
+  "picaLeaderboardD7": "7 天",
+  "picaLeaderboardD30": "30 天",
+  "picaRandomTitle": "隨機本子",
+  "picaRandomRefresh": "換一批",
+  "picaCategorySquareTitle": "分類廣場",
+  "picaSearchHint": "在嗶咔搜尋標題、作者或標籤",
+  "picaSearchFilterTitle": "搜尋排序與分類限定",
+  "picaSearchFilterCategories": "限定分類（自動隱藏已屏蔽分區）",
+  "picaSearchFilterClear": "清空篩選",
+  "picaSearchFilterApply": "套用篩選",
+  "picaCrossSearchAction": "去嗶咔搜同名",
+  "picaSearchUseRawTitle": "改用原標題搜：{title}",
+  "@picaSearchUseRawTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "picaSearchUseCleanTitle": "改用清洗標題搜：{title}",
+  "@picaSearchUseCleanTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "picaDetailChineseTeam": "漢化組：{team}",
+  "@picaDetailChineseTeam": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "picaDetailPagesCount": "{count} 頁",
+  "@picaDetailPagesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "picaDetailLikeButton": "按讚",
+  "picaDetailLikedButton": "已讚",
+  "picaDetailRecommendations": "相關推薦",
+  "picaCommentsTitle": "嗶咔評論",
+  "picaCommentsInputHint": "發表評論…",
+  "picaCommentsReplyHint": "回覆 {name}…",
+  "@picaCommentsReplyHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "picaCommentsSubTitle": "回覆詳情",
+  "picaCommentsTopBadge": "置頂",
+  "picaCommentsEmpty": "還沒有評論，來搶沙發吧",
+  "picaCommentsPostSuccess": "評論已發表",
+  "picaBookshelfTab": "嗶咔收藏",
+  "picaBookshelfDefaultTab": "表站書架",
+  "picaFilterBlockedCategoriesTitle": "嗶咔分區黑名單",
+  "picaFilterBlockedCategoriesDesc": "選中的分區將在嗶咔首頁、榜單、搜尋、分類廣場和進階搜尋篩選項中全部過濾",
+  "picaFilterHiddenCategoriesTitle": "嗶咔廣場隱藏分類",
+  "picaFilterHiddenCategoriesDesc": "僅隱藏分類廣場上的分區卡片，不影響搜尋與榜單中的作品",
+  "picaFilterBlockedTagsTitle": "嗶咔屏蔽標籤",
+  "picaFilterBlockedTagsHint": "輸入標籤（也可在嗶咔詳情頁長按任意標籤快速屏蔽）"
 }

@@ -3177,5 +3177,116 @@
         "type": "int"
       }
     }
-  }
+  },
+  "homeSourcePica": "哔咔",
+  "switchToPicaSource": "切换到哔咔源",
+  "picaAccountTitle": "哔咔账号与线路",
+  "picaAccountSubtitleLoggedOut": "未登录 · 点击登录并配置线路与画质",
+  "picaLoginTitle": "登录哔咔账号",
+  "picaLoginPromptTitle": "请先登录哔咔账号",
+  "picaLoginPromptDesc": "哔咔接口需要账号令牌才能浏览分类、排行榜、搜索与云端收藏。凭据仅保存在本机安全存储中。",
+  "picaLoginAction": "前往登录 / 配置线路",
+  "picaEmailLabel": "账号 / 邮箱",
+  "picaPasswordLabel": "密码",
+  "picaLoginButton": "登录哔咔",
+  "picaLoginSuccess": "哔咔登录成功",
+  "picaLogoutButton": "退出哔咔账号",
+  "picaLogoutConfirm": "确定退出当前哔咔账号吗？本机保存的会话与凭据将被清除。",
+  "picaPunchIn": "打卡",
+  "picaPunchedToday": "今日已打卡",
+  "picaPunchInSuccess": "打卡成功",
+  "picaAutoPunchInTitle": "每日自动打卡",
+  "picaAutoPunchInDesc": "进入哔咔页面时静默完成当日打卡",
+  "picaRouteSectionTitle": "哔咔 API 线路",
+  "picaRouteGo2778": "CDN 中转线路（go2778）",
+  "picaRouteGo2778Desc": "内置接口与图片中转，直连通常更稳定",
+  "picaRouteOfficial": "官方直连线路（picacomic）",
+  "picaRouteOfficialDesc": "直连官方服务器，适合已开启系统或手动代理的环境",
+  "picaRouteCustom": "自定义反代地址",
+  "picaRouteCustomHint": "例如 https://your-pica-proxy.example.com/",
+  "picaRouteProbeAction": "线路测速",
+  "picaRouteProbeFailed": "超时",
+  "picaQualitySectionTitle": "哔咔图片画质",
+  "picaQualityOriginal": "原画",
+  "picaQualityHigh": "高",
+  "picaQualityMedium": "中",
+  "picaQualityLow": "低",
+  "picaQualitySrTip": "网络较慢时可选「中」或「高」画质，配合本地 Vulkan AI 超分获得清晰流畅体验",
+  "picaSafetySectionTitle": "入口与安全",
+  "picaHideEntryTitle": "隐藏哔咔入口",
+  "picaHideEntryDesc": "隐藏首页、发现、搜索、书架与详情页中的哔咔入口，可随时在账号中心或网络设置恢复",
+  "picaSortNewest": "新到旧",
+  "picaSortOldest": "旧到新",
+  "picaSortMostLiked": "最多喜欢",
+  "picaSortMostViewed": "最多指名",
+  "picaLeaderboardTitle": "哔咔排行榜",
+  "picaLeaderboardH24": "24 小时",
+  "picaLeaderboardD7": "7 天",
+  "picaLeaderboardD30": "30 天",
+  "picaRandomTitle": "随机本子",
+  "picaRandomRefresh": "换一批",
+  "picaCategorySquareTitle": "分类广场",
+  "picaSearchHint": "在哔咔搜索标题、作者或标签",
+  "picaSearchFilterTitle": "搜索排序与分类限定",
+  "picaSearchFilterCategories": "限定分类（自动隐藏已屏蔽分区）",
+  "picaSearchFilterClear": "清空筛选",
+  "picaSearchFilterApply": "应用筛选",
+  "picaCrossSearchAction": "去哔咔搜同名",
+  "picaSearchUseRawTitle": "改用原标题搜：{title}",
+  "@picaSearchUseRawTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "picaSearchUseCleanTitle": "改用清洗标题搜：{title}",
+  "@picaSearchUseCleanTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "picaDetailChineseTeam": "汉化组：{team}",
+  "@picaDetailChineseTeam": {
+    "placeholders": {
+      "team": {
+        "type": "String"
+      }
+    }
+  },
+  "picaDetailPagesCount": "{count} 页",
+  "@picaDetailPagesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "picaDetailLikeButton": "点赞",
+  "picaDetailLikedButton": "已赞",
+  "picaDetailRecommendations": "相关推荐",
+  "picaCommentsTitle": "哔咔评论",
+  "picaCommentsInputHint": "发表评论…",
+  "picaCommentsReplyHint": "回复 {name}…",
+  "@picaCommentsReplyHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "picaCommentsSubTitle": "回复详情",
+  "picaCommentsTopBadge": "置顶",
+  "picaCommentsEmpty": "还没有评论，来抢沙发吧",
+  "picaCommentsPostSuccess": "评论已发表",
+  "picaBookshelfTab": "哔咔收藏",
+  "picaBookshelfDefaultTab": "表站书架",
+  "picaFilterBlockedCategoriesTitle": "哔咔分区黑名单",
+  "picaFilterBlockedCategoriesDesc": "选中的分区将在哔咔首页、榜单、搜索、分类广场和高级搜索筛选项中全部过滤",
+  "picaFilterHiddenCategoriesTitle": "哔咔广场隐藏分类",
+  "picaFilterHiddenCategoriesDesc": "仅隐藏分类广场上的分区卡片，不影响搜索与榜单中的作品",
+  "picaFilterBlockedTagsTitle": "哔咔屏蔽标签",
+  "picaFilterBlockedTagsHint": "输入标签（也可在哔咔详情页长按任意标签快速屏蔽）"
 }

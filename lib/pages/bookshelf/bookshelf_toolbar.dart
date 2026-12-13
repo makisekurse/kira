@@ -271,6 +271,18 @@ extension _BookshelfToolbar on _BookshelfPageState {
                         unawaited(_confirmMarkAllUpdatesSeen(context)),
                   ),
                 ],
+                if (!PicaSettings().hideEntry) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  ChoiceChip(
+                    key: const ValueKey('bookshelf-source-pica'),
+                    avatar: const Icon(Icons.bolt_rounded, size: 15),
+                    label: Text(l10n.picaBookshelfTab),
+                    selected: false,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onSelected: (_) => _setState(() => _showPicaShelf = true),
+                  ),
+                ],
               ],
             ),
           ),

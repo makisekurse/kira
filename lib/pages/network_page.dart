@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../api/api_client.dart';
 import '../api/api_transport.dart'
     show
@@ -15,6 +16,7 @@ import '../l10n/app_localizations.dart';
 import '../models/network_settings.dart';
 import '../models/user_manager.dart';
 import '../providers/app_providers.dart';
+import '../routing/app_router.dart';
 import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
@@ -29,6 +31,7 @@ import '../utils/toast.dart';
 import '../widgets/select_tile.dart';
 import '../widgets/setting_tile_group.dart';
 import '../widgets/settings_section.dart';
+import 'pica/pica_ui_helpers.dart';
 
 part 'network/network_actions.dart';
 part 'network/network_advanced_section.dart';
@@ -202,6 +205,21 @@ class _NetworkPageState extends ConsumerState<NetworkPage>
           _buildProxySection(l10n, tt, cs),
           const SizedBox(height: AppSpacing.md),
           _buildNodesSection(l10n, tt, cs, isWide: isWide),
+          const SizedBox(height: AppSpacing.md),
+          SettingTileGroup(
+            children: [
+              ListTile(
+                key: const ValueKey('network-pica-entry'),
+                leading: const Icon(Icons.bolt_rounded),
+                title: Text(l10n.picaAccountTitle),
+                subtitle: Text(
+                  '${picaRouteShortLabel(l10n, _user.pica.apiRoute)} · ${picaQualityLabel(l10n, _user.pica.imageQuality)}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.pushNamed(AppRoutes.picaAccount),
+              ),
+            ],
+          ),
           const SizedBox(height: AppSpacing.md),
           _buildAdvancedSection(l10n, tt, cs),
         ],

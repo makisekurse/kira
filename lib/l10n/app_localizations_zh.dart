@@ -4654,6 +4654,246 @@ class AppLocalizationsZh extends AppLocalizations {
   String readerPreloadCountValue(int count) {
     return '$count 张';
   }
+
+  @override
+  String get homeSourcePica => '哔咔';
+
+  @override
+  String get switchToPicaSource => '切换到哔咔源';
+
+  @override
+  String get picaAccountTitle => '哔咔账号与线路';
+
+  @override
+  String get picaAccountSubtitleLoggedOut => '未登录 · 点击登录并配置线路与画质';
+
+  @override
+  String get picaLoginTitle => '登录哔咔账号';
+
+  @override
+  String get picaLoginPromptTitle => '请先登录哔咔账号';
+
+  @override
+  String get picaLoginPromptDesc =>
+      '哔咔接口需要账号令牌才能浏览分类、排行榜、搜索与云端收藏。凭据仅保存在本机安全存储中。';
+
+  @override
+  String get picaLoginAction => '前往登录 / 配置线路';
+
+  @override
+  String get picaEmailLabel => '账号 / 邮箱';
+
+  @override
+  String get picaPasswordLabel => '密码';
+
+  @override
+  String get picaLoginButton => '登录哔咔';
+
+  @override
+  String get picaLoginSuccess => '哔咔登录成功';
+
+  @override
+  String get picaLogoutButton => '退出哔咔账号';
+
+  @override
+  String get picaLogoutConfirm => '确定退出当前哔咔账号吗？本机保存的会话与凭据将被清除。';
+
+  @override
+  String get picaPunchIn => '打卡';
+
+  @override
+  String get picaPunchedToday => '今日已打卡';
+
+  @override
+  String get picaPunchInSuccess => '打卡成功';
+
+  @override
+  String get picaAutoPunchInTitle => '每日自动打卡';
+
+  @override
+  String get picaAutoPunchInDesc => '进入哔咔页面时静默完成当日打卡';
+
+  @override
+  String get picaRouteSectionTitle => '哔咔 API 线路';
+
+  @override
+  String get picaRouteGo2778 => 'CDN 中转线路（go2778）';
+
+  @override
+  String get picaRouteGo2778Desc => '内置接口与图片中转，直连通常更稳定';
+
+  @override
+  String get picaRouteOfficial => '官方直连线路（picacomic）';
+
+  @override
+  String get picaRouteOfficialDesc => '直连官方服务器，适合已开启系统或手动代理的环境';
+
+  @override
+  String get picaRouteCustom => '自定义反代地址';
+
+  @override
+  String get picaRouteCustomHint => '例如 https://your-pica-proxy.example.com/';
+
+  @override
+  String get picaRouteProbeAction => '线路测速';
+
+  @override
+  String get picaRouteProbeFailed => '超时';
+
+  @override
+  String get picaQualitySectionTitle => '哔咔图片画质';
+
+  @override
+  String get picaQualityOriginal => '原画';
+
+  @override
+  String get picaQualityHigh => '高';
+
+  @override
+  String get picaQualityMedium => '中';
+
+  @override
+  String get picaQualityLow => '低';
+
+  @override
+  String get picaQualitySrTip => '网络较慢时可选「中」或「高」画质，配合本地 Vulkan AI 超分获得清晰流畅体验';
+
+  @override
+  String get picaSafetySectionTitle => '入口与安全';
+
+  @override
+  String get picaHideEntryTitle => '隐藏哔咔入口';
+
+  @override
+  String get picaHideEntryDesc => '隐藏首页、发现、搜索、书架与详情页中的哔咔入口，可随时在账号中心或网络设置恢复';
+
+  @override
+  String get picaSortNewest => '新到旧';
+
+  @override
+  String get picaSortOldest => '旧到新';
+
+  @override
+  String get picaSortMostLiked => '最多喜欢';
+
+  @override
+  String get picaSortMostViewed => '最多指名';
+
+  @override
+  String get picaLeaderboardTitle => '哔咔排行榜';
+
+  @override
+  String get picaLeaderboardH24 => '24 小时';
+
+  @override
+  String get picaLeaderboardD7 => '7 天';
+
+  @override
+  String get picaLeaderboardD30 => '30 天';
+
+  @override
+  String get picaRandomTitle => '随机本子';
+
+  @override
+  String get picaRandomRefresh => '换一批';
+
+  @override
+  String get picaCategorySquareTitle => '分类广场';
+
+  @override
+  String get picaSearchHint => '在哔咔搜索标题、作者或标签';
+
+  @override
+  String get picaSearchFilterTitle => '搜索排序与分类限定';
+
+  @override
+  String get picaSearchFilterCategories => '限定分类（自动隐藏已屏蔽分区）';
+
+  @override
+  String get picaSearchFilterClear => '清空筛选';
+
+  @override
+  String get picaSearchFilterApply => '应用筛选';
+
+  @override
+  String get picaCrossSearchAction => '去哔咔搜同名';
+
+  @override
+  String picaSearchUseRawTitle(String title) {
+    return '改用原标题搜：$title';
+  }
+
+  @override
+  String picaSearchUseCleanTitle(String title) {
+    return '改用清洗标题搜：$title';
+  }
+
+  @override
+  String picaDetailChineseTeam(String team) {
+    return '汉化组：$team';
+  }
+
+  @override
+  String picaDetailPagesCount(int count) {
+    return '$count 页';
+  }
+
+  @override
+  String get picaDetailLikeButton => '点赞';
+
+  @override
+  String get picaDetailLikedButton => '已赞';
+
+  @override
+  String get picaDetailRecommendations => '相关推荐';
+
+  @override
+  String get picaCommentsTitle => '哔咔评论';
+
+  @override
+  String get picaCommentsInputHint => '发表评论…';
+
+  @override
+  String picaCommentsReplyHint(String name) {
+    return '回复 $name…';
+  }
+
+  @override
+  String get picaCommentsSubTitle => '回复详情';
+
+  @override
+  String get picaCommentsTopBadge => '置顶';
+
+  @override
+  String get picaCommentsEmpty => '还没有评论，来抢沙发吧';
+
+  @override
+  String get picaCommentsPostSuccess => '评论已发表';
+
+  @override
+  String get picaBookshelfTab => '哔咔收藏';
+
+  @override
+  String get picaBookshelfDefaultTab => '表站书架';
+
+  @override
+  String get picaFilterBlockedCategoriesTitle => '哔咔分区黑名单';
+
+  @override
+  String get picaFilterBlockedCategoriesDesc =>
+      '选中的分区将在哔咔首页、榜单、搜索、分类广场和高级搜索筛选项中全部过滤';
+
+  @override
+  String get picaFilterHiddenCategoriesTitle => '哔咔广场隐藏分类';
+
+  @override
+  String get picaFilterHiddenCategoriesDesc => '仅隐藏分类广场上的分区卡片，不影响搜索与榜单中的作品';
+
+  @override
+  String get picaFilterBlockedTagsTitle => '哔咔屏蔽标签';
+
+  @override
+  String get picaFilterBlockedTagsHint => '输入标签（也可在哔咔详情页长按任意标签快速屏蔽）';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9306,4 +9546,244 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String readerPreloadCountValue(int count) {
     return '$count 張';
   }
+
+  @override
+  String get homeSourcePica => '嗶咔';
+
+  @override
+  String get switchToPicaSource => '切換到嗶咔源';
+
+  @override
+  String get picaAccountTitle => '嗶咔帳號與線路';
+
+  @override
+  String get picaAccountSubtitleLoggedOut => '未登入 · 點擊登入並設定線路與畫質';
+
+  @override
+  String get picaLoginTitle => '登入嗶咔帳號';
+
+  @override
+  String get picaLoginPromptTitle => '請先登入嗶咔帳號';
+
+  @override
+  String get picaLoginPromptDesc =>
+      '嗶咔介面需要帳號權杖才能瀏覽分類、排行榜、搜尋與雲端收藏。憑證僅保存在本機安全儲存中。';
+
+  @override
+  String get picaLoginAction => '前往登入 / 設定線路';
+
+  @override
+  String get picaEmailLabel => '帳號 / 信箱';
+
+  @override
+  String get picaPasswordLabel => '密碼';
+
+  @override
+  String get picaLoginButton => '登入嗶咔';
+
+  @override
+  String get picaLoginSuccess => '嗶咔登入成功';
+
+  @override
+  String get picaLogoutButton => '登出嗶咔帳號';
+
+  @override
+  String get picaLogoutConfirm => '確定登出目前嗶咔帳號嗎？本機保存的工作階段與憑證將被清除。';
+
+  @override
+  String get picaPunchIn => '打卡';
+
+  @override
+  String get picaPunchedToday => '今日已打卡';
+
+  @override
+  String get picaPunchInSuccess => '打卡成功';
+
+  @override
+  String get picaAutoPunchInTitle => '每日自動打卡';
+
+  @override
+  String get picaAutoPunchInDesc => '進入嗶咔頁面時靜默完成當日打卡';
+
+  @override
+  String get picaRouteSectionTitle => '嗶咔 API 線路';
+
+  @override
+  String get picaRouteGo2778 => 'CDN 中轉線路（go2778）';
+
+  @override
+  String get picaRouteGo2778Desc => '內建介面與圖片中轉，直連通常更穩定';
+
+  @override
+  String get picaRouteOfficial => '官方直連線路（picacomic）';
+
+  @override
+  String get picaRouteOfficialDesc => '直連官方伺服器，適合已開啟系統或手動代理的環境';
+
+  @override
+  String get picaRouteCustom => '自訂反代位址';
+
+  @override
+  String get picaRouteCustomHint => '例如 https://your-pica-proxy.example.com/';
+
+  @override
+  String get picaRouteProbeAction => '線路測速';
+
+  @override
+  String get picaRouteProbeFailed => '逾時';
+
+  @override
+  String get picaQualitySectionTitle => '嗶咔圖片畫質';
+
+  @override
+  String get picaQualityOriginal => '原畫';
+
+  @override
+  String get picaQualityHigh => '高';
+
+  @override
+  String get picaQualityMedium => '中';
+
+  @override
+  String get picaQualityLow => '低';
+
+  @override
+  String get picaQualitySrTip => '網路較慢時可選「中」或「高」畫質，搭配本機 Vulkan AI 超分獲得清晰流暢體驗';
+
+  @override
+  String get picaSafetySectionTitle => '入口與安全';
+
+  @override
+  String get picaHideEntryTitle => '隱藏嗶咔入口';
+
+  @override
+  String get picaHideEntryDesc => '隱藏首頁、發現、搜尋、書架與詳情頁中的嗶咔入口，可隨時在帳號中心或網路設定恢復';
+
+  @override
+  String get picaSortNewest => '新到舊';
+
+  @override
+  String get picaSortOldest => '舊到新';
+
+  @override
+  String get picaSortMostLiked => '最多喜歡';
+
+  @override
+  String get picaSortMostViewed => '最多指名';
+
+  @override
+  String get picaLeaderboardTitle => '嗶咔排行榜';
+
+  @override
+  String get picaLeaderboardH24 => '24 小時';
+
+  @override
+  String get picaLeaderboardD7 => '7 天';
+
+  @override
+  String get picaLeaderboardD30 => '30 天';
+
+  @override
+  String get picaRandomTitle => '隨機本子';
+
+  @override
+  String get picaRandomRefresh => '換一批';
+
+  @override
+  String get picaCategorySquareTitle => '分類廣場';
+
+  @override
+  String get picaSearchHint => '在嗶咔搜尋標題、作者或標籤';
+
+  @override
+  String get picaSearchFilterTitle => '搜尋排序與分類限定';
+
+  @override
+  String get picaSearchFilterCategories => '限定分類（自動隱藏已屏蔽分區）';
+
+  @override
+  String get picaSearchFilterClear => '清空篩選';
+
+  @override
+  String get picaSearchFilterApply => '套用篩選';
+
+  @override
+  String get picaCrossSearchAction => '去嗶咔搜同名';
+
+  @override
+  String picaSearchUseRawTitle(String title) {
+    return '改用原標題搜：$title';
+  }
+
+  @override
+  String picaSearchUseCleanTitle(String title) {
+    return '改用清洗標題搜：$title';
+  }
+
+  @override
+  String picaDetailChineseTeam(String team) {
+    return '漢化組：$team';
+  }
+
+  @override
+  String picaDetailPagesCount(int count) {
+    return '$count 頁';
+  }
+
+  @override
+  String get picaDetailLikeButton => '按讚';
+
+  @override
+  String get picaDetailLikedButton => '已讚';
+
+  @override
+  String get picaDetailRecommendations => '相關推薦';
+
+  @override
+  String get picaCommentsTitle => '嗶咔評論';
+
+  @override
+  String get picaCommentsInputHint => '發表評論…';
+
+  @override
+  String picaCommentsReplyHint(String name) {
+    return '回覆 $name…';
+  }
+
+  @override
+  String get picaCommentsSubTitle => '回覆詳情';
+
+  @override
+  String get picaCommentsTopBadge => '置頂';
+
+  @override
+  String get picaCommentsEmpty => '還沒有評論，來搶沙發吧';
+
+  @override
+  String get picaCommentsPostSuccess => '評論已發表';
+
+  @override
+  String get picaBookshelfTab => '嗶咔收藏';
+
+  @override
+  String get picaBookshelfDefaultTab => '表站書架';
+
+  @override
+  String get picaFilterBlockedCategoriesTitle => '嗶咔分區黑名單';
+
+  @override
+  String get picaFilterBlockedCategoriesDesc =>
+      '選中的分區將在嗶咔首頁、榜單、搜尋、分類廣場和進階搜尋篩選項中全部過濾';
+
+  @override
+  String get picaFilterHiddenCategoriesTitle => '嗶咔廣場隱藏分類';
+
+  @override
+  String get picaFilterHiddenCategoriesDesc => '僅隱藏分類廣場上的分區卡片，不影響搜尋與榜單中的作品';
+
+  @override
+  String get picaFilterBlockedTagsTitle => '嗶咔屏蔽標籤';
+
+  @override
+  String get picaFilterBlockedTagsHint => '輸入標籤（也可在嗶咔詳情頁長按任意標籤快速屏蔽）';
 }

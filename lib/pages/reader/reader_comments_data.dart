@@ -60,9 +60,9 @@ extension _ReaderCommentsData on _ReaderPageState {
   }
 
   Future<void> _preloadComments({ChapterDetail? chapter}) async {
+    if (_isPicaComic) return;
     if (!_user.commentPreload &&
-        _user.reader.chapterEndAction !=
-            ReaderChapterEndAction.inlineComments) {
+        _effectiveChapterEndAction != ReaderChapterEndAction.inlineComments) {
       return;
     }
     final detail = chapter ?? _detail;
@@ -87,6 +87,15 @@ extension _ReaderCommentsData on _ReaderPageState {
 
     // 打开评论面板期间暂停自动滚动，与设置面板保持一致
     _pauseAutoScrollForOverlay();
+    if (_isPicaComic) {
+      await showPicaCommentsSheet(
+        context,
+        comicId: widget.pathWord,
+        comicName: widget.comicName ?? widget.pathWord,
+      );
+      if (mounted) _resumeAutoScrollAfterOverlay();
+      return;
+    }
     final useCachedComments = _hasCommentCacheFor(detail.uuid);
     final initialComments = detail.isDownloaded
         ? detail.comments

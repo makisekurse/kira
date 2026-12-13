@@ -178,8 +178,7 @@ extension _ReaderScrollMode on _ReaderPageState {
   /// 纵向滚动：末话提示顶边到屏幕约 1/4 处时返回目录；横向或章末内嵌评论区需主动点击目录。
   bool _shouldScrollToCatalog() {
     if (_isHorizontalScrollMode ||
-        _user.reader.chapterEndAction ==
-            ReaderChapterEndAction.inlineComments ||
+        _effectiveChapterEndAction == ReaderChapterEndAction.inlineComments ||
         _scrollTailIndex < 0 ||
         _loading ||
         _autoAdvancingChapter) {
@@ -528,7 +527,7 @@ extension _ReaderScrollMode on _ReaderPageState {
     required bool hasNext,
     required bool isTail,
   }) {
-    final action = _user.reader.chapterEndAction;
+    final action = _effectiveChapterEndAction;
     if (action == ReaderChapterEndAction.inlineComments) {
       final useCached = _hasCommentCacheFor(chapter.uuid);
       final inline = ReaderInlineCommentsView(

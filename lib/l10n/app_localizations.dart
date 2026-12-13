@@ -8397,6 +8397,462 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{count} 张'**
   String readerPreloadCountValue(int count);
+
+  /// No description provided for @homeSourcePica.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔'**
+  String get homeSourcePica;
+
+  /// No description provided for @switchToPicaSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换到哔咔源'**
+  String get switchToPicaSource;
+
+  /// No description provided for @picaAccountTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔账号与线路'**
+  String get picaAccountTitle;
+
+  /// No description provided for @picaAccountSubtitleLoggedOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'未登录 · 点击登录并配置线路与画质'**
+  String get picaAccountSubtitleLoggedOut;
+
+  /// No description provided for @picaLoginTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录哔咔账号'**
+  String get picaLoginTitle;
+
+  /// No description provided for @picaLoginPromptTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先登录哔咔账号'**
+  String get picaLoginPromptTitle;
+
+  /// No description provided for @picaLoginPromptDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔接口需要账号令牌才能浏览分类、排行榜、搜索与云端收藏。凭据仅保存在本机安全存储中。'**
+  String get picaLoginPromptDesc;
+
+  /// No description provided for @picaLoginAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'前往登录 / 配置线路'**
+  String get picaLoginAction;
+
+  /// No description provided for @picaEmailLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'账号 / 邮箱'**
+  String get picaEmailLabel;
+
+  /// No description provided for @picaPasswordLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'密码'**
+  String get picaPasswordLabel;
+
+  /// No description provided for @picaLoginButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录哔咔'**
+  String get picaLoginButton;
+
+  /// No description provided for @picaLoginSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔登录成功'**
+  String get picaLoginSuccess;
+
+  /// No description provided for @picaLogoutButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'退出哔咔账号'**
+  String get picaLogoutButton;
+
+  /// No description provided for @picaLogoutConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定退出当前哔咔账号吗？本机保存的会话与凭据将被清除。'**
+  String get picaLogoutConfirm;
+
+  /// No description provided for @picaPunchIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'打卡'**
+  String get picaPunchIn;
+
+  /// No description provided for @picaPunchedToday.
+  ///
+  /// In zh, this message translates to:
+  /// **'今日已打卡'**
+  String get picaPunchedToday;
+
+  /// No description provided for @picaPunchInSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'打卡成功'**
+  String get picaPunchInSuccess;
+
+  /// No description provided for @picaAutoPunchInTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'每日自动打卡'**
+  String get picaAutoPunchInTitle;
+
+  /// No description provided for @picaAutoPunchInDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入哔咔页面时静默完成当日打卡'**
+  String get picaAutoPunchInDesc;
+
+  /// No description provided for @picaRouteSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔 API 线路'**
+  String get picaRouteSectionTitle;
+
+  /// No description provided for @picaRouteGo2778.
+  ///
+  /// In zh, this message translates to:
+  /// **'CDN 中转线路（go2778）'**
+  String get picaRouteGo2778;
+
+  /// No description provided for @picaRouteGo2778Desc.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置接口与图片中转，直连通常更稳定'**
+  String get picaRouteGo2778Desc;
+
+  /// No description provided for @picaRouteOfficial.
+  ///
+  /// In zh, this message translates to:
+  /// **'官方直连线路（picacomic）'**
+  String get picaRouteOfficial;
+
+  /// No description provided for @picaRouteOfficialDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'直连官方服务器，适合已开启系统或手动代理的环境'**
+  String get picaRouteOfficialDesc;
+
+  /// No description provided for @picaRouteCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义反代地址'**
+  String get picaRouteCustom;
+
+  /// No description provided for @picaRouteCustomHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'例如 https://your-pica-proxy.example.com/'**
+  String get picaRouteCustomHint;
+
+  /// No description provided for @picaRouteProbeAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'线路测速'**
+  String get picaRouteProbeAction;
+
+  /// No description provided for @picaRouteProbeFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'超时'**
+  String get picaRouteProbeFailed;
+
+  /// No description provided for @picaQualitySectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔图片画质'**
+  String get picaQualitySectionTitle;
+
+  /// No description provided for @picaQualityOriginal.
+  ///
+  /// In zh, this message translates to:
+  /// **'原画'**
+  String get picaQualityOriginal;
+
+  /// No description provided for @picaQualityHigh.
+  ///
+  /// In zh, this message translates to:
+  /// **'高'**
+  String get picaQualityHigh;
+
+  /// No description provided for @picaQualityMedium.
+  ///
+  /// In zh, this message translates to:
+  /// **'中'**
+  String get picaQualityMedium;
+
+  /// No description provided for @picaQualityLow.
+  ///
+  /// In zh, this message translates to:
+  /// **'低'**
+  String get picaQualityLow;
+
+  /// No description provided for @picaQualitySrTip.
+  ///
+  /// In zh, this message translates to:
+  /// **'网络较慢时可选「中」或「高」画质，配合本地 Vulkan AI 超分获得清晰流畅体验'**
+  String get picaQualitySrTip;
+
+  /// No description provided for @picaSafetySectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'入口与安全'**
+  String get picaSafetySectionTitle;
+
+  /// No description provided for @picaHideEntryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏哔咔入口'**
+  String get picaHideEntryTitle;
+
+  /// No description provided for @picaHideEntryDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏首页、发现、搜索、书架与详情页中的哔咔入口，可随时在账号中心或网络设置恢复'**
+  String get picaHideEntryDesc;
+
+  /// No description provided for @picaSortNewest.
+  ///
+  /// In zh, this message translates to:
+  /// **'新到旧'**
+  String get picaSortNewest;
+
+  /// No description provided for @picaSortOldest.
+  ///
+  /// In zh, this message translates to:
+  /// **'旧到新'**
+  String get picaSortOldest;
+
+  /// No description provided for @picaSortMostLiked.
+  ///
+  /// In zh, this message translates to:
+  /// **'最多喜欢'**
+  String get picaSortMostLiked;
+
+  /// No description provided for @picaSortMostViewed.
+  ///
+  /// In zh, this message translates to:
+  /// **'最多指名'**
+  String get picaSortMostViewed;
+
+  /// No description provided for @picaLeaderboardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔排行榜'**
+  String get picaLeaderboardTitle;
+
+  /// No description provided for @picaLeaderboardH24.
+  ///
+  /// In zh, this message translates to:
+  /// **'24 小时'**
+  String get picaLeaderboardH24;
+
+  /// No description provided for @picaLeaderboardD7.
+  ///
+  /// In zh, this message translates to:
+  /// **'7 天'**
+  String get picaLeaderboardD7;
+
+  /// No description provided for @picaLeaderboardD30.
+  ///
+  /// In zh, this message translates to:
+  /// **'30 天'**
+  String get picaLeaderboardD30;
+
+  /// No description provided for @picaRandomTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'随机本子'**
+  String get picaRandomTitle;
+
+  /// No description provided for @picaRandomRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'换一批'**
+  String get picaRandomRefresh;
+
+  /// No description provided for @picaCategorySquareTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'分类广场'**
+  String get picaCategorySquareTitle;
+
+  /// No description provided for @picaSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在哔咔搜索标题、作者或标签'**
+  String get picaSearchHint;
+
+  /// No description provided for @picaSearchFilterTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索排序与分类限定'**
+  String get picaSearchFilterTitle;
+
+  /// No description provided for @picaSearchFilterCategories.
+  ///
+  /// In zh, this message translates to:
+  /// **'限定分类（自动隐藏已屏蔽分区）'**
+  String get picaSearchFilterCategories;
+
+  /// No description provided for @picaSearchFilterClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空筛选'**
+  String get picaSearchFilterClear;
+
+  /// No description provided for @picaSearchFilterApply.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用筛选'**
+  String get picaSearchFilterApply;
+
+  /// No description provided for @picaCrossSearchAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'去哔咔搜同名'**
+  String get picaCrossSearchAction;
+
+  /// No description provided for @picaSearchUseRawTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'改用原标题搜：{title}'**
+  String picaSearchUseRawTitle(String title);
+
+  /// No description provided for @picaSearchUseCleanTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'改用清洗标题搜：{title}'**
+  String picaSearchUseCleanTitle(String title);
+
+  /// No description provided for @picaDetailChineseTeam.
+  ///
+  /// In zh, this message translates to:
+  /// **'汉化组：{team}'**
+  String picaDetailChineseTeam(String team);
+
+  /// No description provided for @picaDetailPagesCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 页'**
+  String picaDetailPagesCount(int count);
+
+  /// No description provided for @picaDetailLikeButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'点赞'**
+  String get picaDetailLikeButton;
+
+  /// No description provided for @picaDetailLikedButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'已赞'**
+  String get picaDetailLikedButton;
+
+  /// No description provided for @picaDetailRecommendations.
+  ///
+  /// In zh, this message translates to:
+  /// **'相关推荐'**
+  String get picaDetailRecommendations;
+
+  /// No description provided for @picaCommentsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔评论'**
+  String get picaCommentsTitle;
+
+  /// No description provided for @picaCommentsInputHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'发表评论…'**
+  String get picaCommentsInputHint;
+
+  /// No description provided for @picaCommentsReplyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'回复 {name}…'**
+  String picaCommentsReplyHint(String name);
+
+  /// No description provided for @picaCommentsSubTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'回复详情'**
+  String get picaCommentsSubTitle;
+
+  /// No description provided for @picaCommentsTopBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'置顶'**
+  String get picaCommentsTopBadge;
+
+  /// No description provided for @picaCommentsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有评论，来抢沙发吧'**
+  String get picaCommentsEmpty;
+
+  /// No description provided for @picaCommentsPostSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'评论已发表'**
+  String get picaCommentsPostSuccess;
+
+  /// No description provided for @picaBookshelfTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔收藏'**
+  String get picaBookshelfTab;
+
+  /// No description provided for @picaBookshelfDefaultTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'表站书架'**
+  String get picaBookshelfDefaultTab;
+
+  /// No description provided for @picaFilterBlockedCategoriesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔分区黑名单'**
+  String get picaFilterBlockedCategoriesTitle;
+
+  /// No description provided for @picaFilterBlockedCategoriesDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'选中的分区将在哔咔首页、榜单、搜索、分类广场和高级搜索筛选项中全部过滤'**
+  String get picaFilterBlockedCategoriesDesc;
+
+  /// No description provided for @picaFilterHiddenCategoriesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔广场隐藏分类'**
+  String get picaFilterHiddenCategoriesTitle;
+
+  /// No description provided for @picaFilterHiddenCategoriesDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅隐藏分类广场上的分区卡片，不影响搜索与榜单中的作品'**
+  String get picaFilterHiddenCategoriesDesc;
+
+  /// No description provided for @picaFilterBlockedTagsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔屏蔽标签'**
+  String get picaFilterBlockedTagsTitle;
+
+  /// No description provided for @picaFilterBlockedTagsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入标签（也可在哔咔详情页长按任意标签快速屏蔽）'**
+  String get picaFilterBlockedTagsHint;
 }
 
 class _AppLocalizationsDelegate

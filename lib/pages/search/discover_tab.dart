@@ -21,7 +21,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
   final _scrollController = ScrollController();
 
   // 请求与界面都使用同一个源快照，不在设置通知到达前混用新旧源。
-  late String _source = _user.discoverSource;
+  late String _source = _effectiveDiscoverSource(_user.discoverSource);
   late SearchInitRepository _initRepo = _repositoryForSource(_source);
   late final _copyFilterRepo = CopyFilterRepository(api: widget.api);
   late final _popularListRepos = {
@@ -59,6 +59,10 @@ class _DiscoverTabState extends State<_DiscoverTab>
   int _autoFillUsedForEpoch = 0;
   bool _autoFilling = false;
 
+  String _effectiveDiscoverSource(String raw) =>
+      (raw == 'pica' && _user.pica.hideEntry) ? 'hot' : raw;
+
+  bool get _isPicaSource => _source == 'pica' && !_user.pica.hideEntry;
   bool get _isCopySource => _source == 'copy';
   bool get _hasRawResults => _comics.isNotEmpty;
   bool get _hasVisibleResults => _visibleComics.isNotEmpty;
@@ -92,6 +96,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
   @override
   void onBranchFirstActivated() {
     unawaited(_themeIndex.ensureLoaded());
+    if (_isPicaSource) return;
     _kickFilterIndexing();
     // 仅首次激活的初始化允许读默认列表缓存；切源/重置/刷新都直连。
     unawaited(_reload(useListCache: true));
@@ -106,22 +111,24 @@ class _DiscoverTabState extends State<_DiscoverTab>
     super.dispose();
   }
 
-  SearchInitRepository _repositoryForSource(String source) =>
-      widget.initRepository.source == source
-      ? widget.initRepository
-      : SearchInitRepository(source: source, api: widget.api);
+  SearchInitRepository _repositoryForSource(String source) {
+    final effective = source == 'copy' ? 'copy' : 'hot';
+    return widget.initRepository.source == effective
+        ? widget.initRepository
+        : SearchInitRepository(source: effective, api: widget.api);
+  }
 
   bool _isCurrentMetadata(int epoch, String source) =>
       mounted &&
       epoch == _metadataEpoch &&
       source == _source &&
-      source == _user.discoverSource;
+      source == _effectiveDiscoverSource(_user.discoverSource);
 
   bool _isCurrentList(int epoch, String source) =>
       mounted &&
       epoch == _listEpoch &&
       source == _source &&
-      source == _user.discoverSource;
+      source == _effectiveDiscoverSource(_user.discoverSource);
 
   void _recomputeFiltered() {
     final exempt = _selectedTag != null && _selectedTag!.isNotEmpty
@@ -137,6 +144,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
   }
 
   void _kickFilterIndexing() {
+    if (_isPicaSource) return;
     ComicBlockedThemeSyncer.instance.kickIndexing(
       settings: _user.general,
       api: widget.api,
@@ -149,7 +157,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
   }
 
   void _onFilterChanged() {
-    if (!mounted) return;
+    if (!mounted || _isPicaSource) return;
     setState(_recomputeFiltered);
     _kickFilterIndexing();
     if (_user.general.isComicFilterActive &&
@@ -177,8 +185,12 @@ class _DiscoverTabState extends State<_DiscoverTab>
 
   void _onUserChanged() {
     if (!mounted) return;
-    final source = _user.discoverSource;
-    if (source != _source) unawaited(_switchSource(source));
+    final source = _effectiveDiscoverSource(_user.discoverSource);
+    if (source != _source) {
+      unawaited(_switchSource(source));
+    } else {
+      setState(() {});
+    }
   }
 
   /// 先同步页面快照再启动请求，避免设置异步落盘/通知期间刷新到旧源。
@@ -202,7 +214,9 @@ class _DiscoverTabState extends State<_DiscoverTab>
   Future<void> _switchSource(String source, {bool forceRefresh = false}) {
     setState(() {
       _source = source;
-      _initRepo = _repositoryForSource(source);
+      if (source != 'pica') {
+        _initRepo = _repositoryForSource(source);
+      }
       _tags = [];
       _copyFilters = m.CopyFilterOptions.empty;
       _selectedTag = null;
@@ -210,6 +224,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
       _ordering = ApiOrdering.popular;
       _tagsExpanded = false;
     });
+    if (source == 'pica') return Future<void>.value();
     final reload = _reload(forceRefresh: forceRefresh);
     unawaited(_scrollToTop());
     return reload;
@@ -764,6 +779,13 @@ class _DiscoverTabState extends State<_DiscoverTab>
                   onPressed: () =>
                       unawaited(_selectSource(_isCopySource ? 'hot' : 'copy')),
                 ),
+                if (!_user.pica.hideEntry)
+                  FilterRowAction(
+                    icon: Icons.bolt_rounded,
+                    label: l10n.homeSourcePica,
+                    tooltip: l10n.switchToPicaSource,
+                    onPressed: () => unawaited(_selectSource('pica')),
+                  ),
                 if (_canResetFilters)
                   filterRowButton(
                     onPressed: _resetFilters,
@@ -822,6 +844,16 @@ class _DiscoverTabState extends State<_DiscoverTab>
   Widget build(BuildContext context) {
     super.build(context);
     final l10n = AppLocalizations.of(context)!;
+    if (_isPicaSource) {
+      return PicaDiscoverView(
+        sourceSwitcher: FilterRowAction(
+          icon: Icons.swap_horiz,
+          label: l10n.homeSourceHot,
+          tooltip: l10n.switchToHotSource,
+          onPressed: () => unawaited(_selectSource('hot')),
+        ),
+      );
+    }
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final screenWidth = MediaQuery.of(context).size.width;
