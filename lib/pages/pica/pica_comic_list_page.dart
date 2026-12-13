@@ -24,24 +24,31 @@ import '../../widgets/sliver_comic_grid_skeleton.dart';
 import '../home_page.dart' show ComicCard;
 import 'pica_ui_helpers.dart';
 
-/// 哔咔分区 / 标签 / 作者 / 汉化组漫画列表页。
+/// 哔咔漫画列表页模式：普通分区/标签列表、完整排行榜、随机本子。
+enum PicaComicListMode { comics, leaderboard, random }
+
+/// 哔咔分区 / 标签 / 作者 / 汉化组 / 完整排行榜 / 随机本子漫画列表页。
 class PicaComicListPage extends StatefulWidget {
   const PicaComicListPage({
     super.key,
+    this.mode = PicaComicListMode.comics,
     this.title,
     this.category,
     this.tag,
     this.author,
     this.chineseTeam,
     this.initialSort = PicaSortType.dd,
+    this.initialPeriod = PicaLeaderboardPeriod.h24,
   });
 
+  final PicaComicListMode mode;
   final String? title;
   final String? category;
   final String? tag;
   final String? author;
   final String? chineseTeam;
   final PicaSortType initialSort;
+  final PicaLeaderboardPeriod initialPeriod;
 
   @override
   State<PicaComicListPage> createState() => _PicaComicListPageState();
@@ -54,6 +61,7 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
   final _scrollController = ScrollController();
 
   late PicaSortType _sort = widget.initialSort;
+  late PicaLeaderboardPeriod _period = widget.initialPeriod;
   List<PicaComicSummary> _raw = [];
   List<PicaComicSummary> _visible = const [];
   bool _loading = true;
@@ -65,6 +73,10 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
   int _epoch = 0;
   bool _canScrollUp = false;
 
+  bool get _isLeaderboard => widget.mode == PicaComicListMode.leaderboard;
+  bool get _isRandom => widget.mode == PicaComicListMode.random;
+  bool get _supportsPaging => widget.mode == PicaComicListMode.comics;
+
   Set<String> get _exemptCategories =>
       widget.category != null && widget.category!.trim().isNotEmpty
       ? {widget.category!.trim()}
@@ -75,14 +87,20 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
       ? {widget.tag!.trim()}
       : const {};
 
-  bool get _hasMore => _page < _totalPages;
+  bool get _hasMore => _supportsPaging && _page < _totalPages;
 
   @override
   void initState() {
     super.initState();
     _pica.addListener(_onFilterChanged);
     _general.addListener(_onFilterChanged);
-    unawaited(_loadFirstPage());
+    if (_pica.isLoggedIn) {
+      if (!_hydrateFromMemoryCache()) {
+        unawaited(_loadFirstPage());
+      }
+    } else {
+      _loading = false;
+    }
   }
 
   @override
@@ -91,6 +109,28 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
     _general.removeListener(_onFilterChanged);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// 榜单与随机本子优先命中首页已拉取的内存缓存，秒开完整页并减少重复请求。
+  bool _hydrateFromMemoryCache() {
+    if (_isLeaderboard) {
+      final cached = _api.cachedLeaderboard(_period);
+      if (cached != null && cached.isNotEmpty) {
+        _raw = List.of(cached);
+        _recomputeVisible();
+        _loading = false;
+        return true;
+      }
+    } else if (_isRandom) {
+      final cached = _api.cachedRandomComics;
+      if (cached != null && cached.isNotEmpty) {
+        _raw = List.of(cached);
+        _recomputeVisible();
+        _loading = false;
+        return true;
+      }
+    }
+    return false;
   }
 
   void _onFilterChanged() {
@@ -108,7 +148,7 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
     ).visible;
   }
 
-  Future<void> _loadFirstPage() async {
+  Future<void> _loadFirstPage({bool forceRefresh = false}) async {
     if (!_pica.isLoggedIn) {
       setState(() => _loading = false);
       return;
@@ -124,6 +164,33 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
       _totalPages = 1;
     });
     try {
+      if (_isLeaderboard) {
+        final items = await _api.getLeaderboard(
+          _period,
+          forceRefresh: forceRefresh,
+        );
+        if (!mounted || epoch != _epoch) return;
+        setState(() {
+          _raw = List.of(items);
+          _page = 1;
+          _totalPages = 1;
+          _recomputeVisible();
+          _loading = false;
+        });
+        return;
+      }
+      if (_isRandom) {
+        final items = await _api.getRandomComics(forceRefresh: forceRefresh);
+        if (!mounted || epoch != _epoch) return;
+        setState(() {
+          _raw = List.of(items);
+          _page = 1;
+          _totalPages = 1;
+          _recomputeVisible();
+          _loading = false;
+        });
+        return;
+      }
       final res = await _api.getComics(
         category: widget.category,
         tag: widget.tag,
@@ -156,7 +223,24 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
     }
   }
 
+  void _switchPeriod(PicaLeaderboardPeriod next) {
+    if (next == _period) return;
+    _period = next;
+    final cached = _api.cachedLeaderboard(next);
+    if (cached != null && cached.isNotEmpty) {
+      setState(() {
+        _error = null;
+        _raw = List.of(cached);
+        _recomputeVisible();
+        _loading = false;
+      });
+      return;
+    }
+    unawaited(_loadFirstPage());
+  }
+
   Future<void> _autoFillIfNeeded(int epoch) async {
+    if (!_supportsPaging) return;
     var used = 0;
     while (used < ComicContentFilter.maxAutoFillPages &&
         _hasMore &&
@@ -193,7 +277,7 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
   }
 
   Future<void> _loadMore() async {
-    if (_loading || _loadingMore || !_hasMore) return;
+    if (!_supportsPaging || _loading || _loadingMore || !_hasMore) return;
     final epoch = _epoch;
     setState(() {
       _loadingMore = true;
@@ -236,11 +320,40 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
     if (widget.title != null && widget.title!.trim().isNotEmpty) {
       return widget.title!.trim();
     }
+    if (_isLeaderboard) return l10n.picaLeaderboardTitle;
+    if (_isRandom) return l10n.picaRandomTitle;
     return widget.category ??
         widget.tag ??
         widget.author ??
         widget.chineseTeam ??
         l10n.homeSourcePica;
+  }
+
+  Widget _buildRankBadge(BuildContext context, int rank) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final (bg, fg) = switch (rank) {
+      1 => (cs.primary, cs.onPrimary),
+      2 => (cs.secondary, cs.onSecondary),
+      _ => (cs.tertiary, cs.onTertiary),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg.withValues(alpha: 0.92),
+        borderRadius: AppRadius.xsR,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          '#$rank',
+          style: tt.labelSmall?.copyWith(
+            color: fg,
+            fontWeight: FontWeight.bold,
+            fontSize: 11,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -262,6 +375,15 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
       appBar: AppBar(
         title: Text(_resolvedTitle(l10n)),
         actions: [
+          if (_isRandom && _pica.isLoggedIn)
+            TextButton.icon(
+              key: const ValueKey('pica-random-page-refresh'),
+              onPressed: _loading
+                  ? null
+                  : () => unawaited(_loadFirstPage(forceRefresh: true)),
+              icon: const Icon(Icons.refresh_rounded, size: AppIconSize.md),
+              label: Text(l10n.picaRandomRefresh),
+            ),
           IconButton(
             tooltip: l10n.comicFilterTitle,
             icon: const Icon(Icons.filter_alt_outlined),
@@ -270,26 +392,60 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
         ],
       ),
       body: !_pica.isLoggedIn
-          ? PicaLoginPromptView(onAfterLogin: _loadFirstPage)
+          ? PicaLoginPromptView(
+              onAfterLogin: () => unawaited(_loadFirstPage(forceRefresh: true)),
+            )
           : Stack(
               children: [
                 Column(
                   children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        hp,
-                        AppSpacing.sm,
-                        hp,
-                        AppSpacing.xs,
+                    if (_isLeaderboard)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          hp,
+                          AppSpacing.sm,
+                          hp,
+                          AppSpacing.xs,
+                        ),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<PicaLeaderboardPeriod>(
+                            key: const ValueKey('pica-leaderboard-period-bar'),
+                            showSelectedIcon: false,
+                            segments: [
+                              for (final p in PicaLeaderboardPeriod.values)
+                                ButtonSegment(
+                                  value: p,
+                                  label: Text(picaPeriodLabel(l10n, p)),
+                                ),
+                            ],
+                            selected: {_period},
+                            onSelectionChanged: (v) {
+                              if (v.isNotEmpty) _switchPeriod(v.first);
+                            },
+                            style: const ButtonStyle(
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (_supportsPaging)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          hp,
+                          AppSpacing.sm,
+                          hp,
+                          AppSpacing.xs,
+                        ),
+                        child: PicaSortChipsRow(
+                          selected: _sort,
+                          onSelected: (sort) {
+                            setState(() => _sort = sort);
+                            unawaited(_loadFirstPage());
+                          },
+                        ),
                       ),
-                      child: PicaSortChipsRow(
-                        selected: _sort,
-                        onSelected: (sort) {
-                          setState(() => _sort = sort);
-                          unawaited(_loadFirstPage());
-                        },
-                      ),
-                    ),
                     if (viewingBlockedCategory || viewingBlockedTag)
                       Padding(
                         padding: EdgeInsets.fromLTRB(hp, 0, hp, AppSpacing.xs),
@@ -346,7 +502,7 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
                       ),
                     Expanded(
                       child: RefreshIndicator(
-                        onRefresh: _loadFirstPage,
+                        onRefresh: () => _loadFirstPage(forceRefresh: true),
                         child: ResultScrollListener(
                           canScrollUp: _canScrollUp,
                           onCanScrollUpChanged: (v) =>
@@ -370,7 +526,9 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
                               else if (_error != null)
                                 SliverErrorRetryView(
                                   message: _error,
-                                  onRetry: _loadFirstPage,
+                                  onRetry: () => unawaited(
+                                    _loadFirstPage(forceRefresh: true),
+                                  ),
                                 )
                               else if (_raw.isEmpty)
                                 SliverFillRemaining(
@@ -405,11 +563,15 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
                                         final item = _visible[i];
                                         final comic = item.toKiraComic(route);
                                         final heroBase = ComicHeroTags.base(
-                                          scope: 'pica-list',
+                                          scope: _isLeaderboard
+                                              ? 'pica-rank-page-${_period.apiValue}'
+                                              : _isRandom
+                                              ? 'pica-random-page'
+                                              : 'pica-list',
                                           pathWord: comic.pathWord,
                                           index: i,
                                         );
-                                        return ComicCard(
+                                        final card = ComicCard(
                                           comic: comic,
                                           heroTagBase: heroBase,
                                           onTap: () => openPicaComicDetail(
@@ -418,6 +580,22 @@ class _PicaComicListPageState extends State<PicaComicListPage> {
                                             heroTagBase: heroBase,
                                           ),
                                         );
+                                        if (_isLeaderboard && i < 3) {
+                                          return Stack(
+                                            children: [
+                                              card,
+                                              Positioned(
+                                                top: AppSpacing.xs,
+                                                left: AppSpacing.xs,
+                                                child: _buildRankBadge(
+                                                  context,
+                                                  i + 1,
+                                                ),
+                                              ),
+                                            ],
+                                          );
+                                        }
+                                        return card;
                                       },
                                       childCount:
                                           _visible.length +

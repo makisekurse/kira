@@ -8,6 +8,7 @@ import 'package:kira/api/novel/novel_api.dart';
 import 'package:kira/models/api_ordering.dart';
 import 'package:kira/models/comic.dart' hide Theme;
 import 'package:kira/models/novel.dart';
+import 'package:kira/models/pica_settings.dart';
 import 'package:kira/pages/bookshelf_page.dart';
 import 'package:kira/providers/app_providers.dart';
 import 'package:kira/providers/novel_providers.dart';
@@ -407,15 +408,12 @@ void main() {
     await settle(tester);
     expect(find.text('總之就是非常可愛'), findsOneWidget);
 
-    // 切换到 4 列再切换到详细列表，验证列表展示最新话信息
-    await tester.tap(find.byKey(const ValueKey('bookshelf-view-mode-btn')));
-    await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('bookshelf-view-mode-btn')));
-    await settle(tester);
-    expect(find.text('最新 第200话'), findsOneWidget);
-
-    // 打开排序面板启用「有更新优先置顶」，有更新的 c2 排到 c1 之前
+    // 打开排序面板依次切换至 4 列与详细列表，并启用「有更新优先置顶」
     await tester.tap(find.byKey(const ValueKey('bookshelf-sort-btn')));
+    await settle(tester);
+    await tester.tap(find.text('紧凑网格（4列）'));
+    await settle(tester);
+    await tester.tap(find.text('详细列表'));
     await settle(tester);
     await tester.tap(
       find.byKey(const ValueKey('bookshelf-pin-updates-switch')),
@@ -423,9 +421,65 @@ void main() {
     await settle(tester);
     Navigator.of(tester.element(find.text('排序方式'))).pop();
     await settle(tester);
+    expect(find.text('最新 第200话'), findsOneWidget);
     final c2Y = tester.getTopLeft(find.text('總之就是非常可愛')).dy;
     final c1Y = tester.getTopLeft(find.text('異世界好色無雙錄')).dy;
     expect(c2Y, lessThan(c1Y));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('筛选行不含哔咔收藏，顶部切换收藏夹按钮可在表站与哔咔收藏间切换并响应 hideEntry', (tester) async {
+    final prefs = await SharedPreferences.getInstance();
+    final pica = PicaSettings()..resetPrefsCache();
+    await pica.initFromPrefs(prefs);
+    addTearDown(() async {
+      await pica.setHideEntry(false);
+    });
+
+    final h = _Harness();
+    h.comicRepo.cached = ComicBookshelfData(
+      items: [_item('表站缓存漫', pathWord: 'default-c1')],
+      total: 1,
+      cacheTime: DateTime.now(),
+      ordering: ApiOrdering.datetimeUpdated,
+    );
+    await h.pump(tester);
+
+    // 筛选行已移除独立的「哔咔收藏」胶囊，顶部保留「切换收藏夹」按钮。
+    expect(find.byKey(const ValueKey('bookshelf-source-pica')), findsNothing);
+    expect(find.byKey(const ValueKey('bookshelf-view-mode-btn')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('bookshelf-switch-shelf-btn')),
+      findsOneWidget,
+    );
+
+    // 点击「切换收藏夹」切到哔咔收藏（未登录时仍保留顶栏切换按钮与登录引导）。
+    await tester.tap(find.byKey(const ValueKey('bookshelf-switch-shelf-btn')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('bookshelf-shelf-option-pica')));
+    await settle(tester);
+    expect(find.text('请先登录哔咔账号'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('bookshelf-switch-shelf-btn')),
+      findsOneWidget,
+    );
+
+    // 切回表站书架。
+    await tester.tap(find.byKey(const ValueKey('bookshelf-switch-shelf-btn')));
+    await settle(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('bookshelf-shelf-option-default')),
+    );
+    await settle(tester);
+    expect(find.text('表站缓存漫'), findsOneWidget);
+
+    // 开启隐藏哔咔入口后，切换收藏夹按钮隐藏。
+    await tester.runAsync(() => pica.setHideEntry(true));
+    await settle(tester);
+    expect(
+      find.byKey(const ValueKey('bookshelf-switch-shelf-btn')),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -11,22 +12,24 @@ import '../../models/pica_models.dart';
 import '../../models/pica_settings.dart';
 import '../../routing/app_router.dart';
 import '../../theme/app_icon_sizes.dart';
-import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/comic_content_filter.dart';
 import '../../utils/cover_brightness_filter.dart';
-import '../../utils/screen_layout.dart';
 import '../../widgets/branch_bottom_slack.dart';
-import '../../widgets/comic_filter_widgets.dart';
+import '../../widgets/comic_card_surface.dart';
 import '../../widgets/comic_hero_tags.dart';
 import '../../widgets/cover_image.dart';
-import '../../widgets/error_retry_view.dart';
+import '../../widgets/filter_chip_row.dart';
 import '../../widgets/section_header.dart';
 import '../home_page.dart' show ComicCard;
+import 'pica_comic_list_page.dart';
 import 'pica_ui_helpers.dart';
 
 /// 首页切到「哔咔」源时的内容视图：排行榜 + 随机本子 + 分类广场。
+///
+/// 顶部视觉、卡片比例与宽屏自适应均对齐主站热辣/拷贝首页；
+/// 三个板块各自独立异步加载并走内存缓存，任一板块异常不会拖垮整页。
 class PicaHomeView extends StatefulWidget {
   const PicaHomeView({super.key});
 
@@ -35,6 +38,12 @@ class PicaHomeView extends StatefulWidget {
 }
 
 class _PicaHomeViewState extends State<PicaHomeView> {
+  static const _hp = 16.0;
+  static const _cardBaseExtent = 112.0;
+  static const _cardWideExtent = 150.0;
+  static const _cardAspectRatio = 0.55;
+  static const _cardSpacing = 12.0;
+
   final _api = PicaApi();
   final _pica = PicaSettings();
   final _general = GeneralSettings();
@@ -43,10 +52,22 @@ class _PicaHomeViewState extends State<PicaHomeView> {
   List<PicaComicSummary> _leaderboard = const [];
   List<PicaComicSummary> _random = const [];
   List<PicaCategory> _categories = const [];
-  bool _loading = true;
+
+  bool _refreshing = false;
   bool _loadingLeaderboard = false;
   bool _loadingRandom = false;
-  String? _error;
+  bool _loadingCategories = false;
+
+  String? _leaderboardError;
+  String? _randomError;
+  String? _categoriesError;
+
+  int _leaderboardEpoch = 0;
+  int _randomEpoch = 0;
+  int _categoriesEpoch = 0;
+
+  bool get _hasAnyData =>
+      _leaderboard.isNotEmpty || _random.isNotEmpty || _categories.isNotEmpty;
 
   @override
   void initState() {
@@ -54,10 +75,9 @@ class _PicaHomeViewState extends State<PicaHomeView> {
     _pica.addListener(_onSettingsChanged);
     _general.addListener(_onSettingsChanged);
     if (_pica.isLoggedIn) {
+      _hydrateFromCache();
       unawaited(_api.ensureDailyPunchIn());
-      unawaited(_loadAll());
-    } else {
-      _loading = false;
+      unawaited(_loadMissingSections());
     }
   }
 
@@ -73,56 +93,65 @@ class _PicaHomeViewState extends State<PicaHomeView> {
     setState(() {});
   }
 
+  void _hydrateFromCache() {
+    final cachedRank = _api.cachedLeaderboard(_period);
+    if (cachedRank != null) _leaderboard = List.of(cachedRank);
+    final cachedRandom = _api.cachedRandomComics;
+    if (cachedRandom != null) _random = List.of(cachedRandom);
+    final cachedCats = _api.cachedCategories;
+    if (cachedCats != null) _categories = List.of(cachedCats);
+  }
+
+  Future<void> _loadMissingSections() async {
+    if (!_pica.isLoggedIn) return;
+    final tasks = <Future<void>>[];
+    if (_leaderboard.isEmpty) tasks.add(_loadLeaderboard(_period));
+    if (_random.isEmpty) tasks.add(_loadRandom());
+    if (_categories.isEmpty) tasks.add(_loadCategories());
+    if (tasks.isEmpty) return;
+    await Future.wait(tasks);
+  }
+
   Future<void> _loadAll({bool forceRefresh = false}) async {
-    if (!_pica.isLoggedIn) {
-      setState(() => _loading = false);
-      return;
+    if (!_pica.isLoggedIn) return;
+    if (forceRefresh && _hasAnyData && mounted) {
+      setState(() => _refreshing = true);
     }
-    setState(() {
-      if (_leaderboard.isEmpty && _categories.isEmpty) _loading = true;
-      _error = null;
-    });
     try {
-      final results = await Future.wait<dynamic>([
-        _api.getLeaderboard(_period),
-        _api.getRandomComics(),
-        _api.getCategories(forceRefresh: forceRefresh),
+      await Future.wait([
+        _loadLeaderboard(_period, forceRefresh: forceRefresh),
+        _loadRandom(forceRefresh: forceRefresh),
+        _loadCategories(forceRefresh: forceRefresh),
       ]);
-      if (!mounted) return;
-      setState(() {
-        _leaderboard = results[0] as List<PicaComicSummary>;
-        _random = results[1] as List<PicaComicSummary>;
-        _categories = results[2] as List<PicaCategory>;
-        _loading = false;
-      });
-    } catch (e, stack) {
-      unawaited(
-        AppLogger.instance.recordWarning(
-          e,
-          stackTrace: stack,
-          source: 'pica_home.load_all',
-        ),
-      );
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
+    } finally {
+      if (mounted && _refreshing) {
+        setState(() => _refreshing = false);
+      }
     }
   }
 
-  Future<void> _switchPeriod(PicaLeaderboardPeriod next) async {
-    if (next == _period || _loadingLeaderboard) return;
-    setState(() {
-      _period = next;
-      _loadingLeaderboard = true;
-    });
-    try {
-      final list = await _api.getLeaderboard(next);
-      if (!mounted || _period != next) return;
+  Future<void> _loadLeaderboard(
+    PicaLeaderboardPeriod period, {
+    bool forceRefresh = false,
+  }) async {
+    if (!_pica.isLoggedIn) return;
+    final epoch = ++_leaderboardEpoch;
+    if (mounted) {
       setState(() {
-        _leaderboard = list;
+        _loadingLeaderboard = true;
+        _leaderboardError = null;
+      });
+    }
+    try {
+      final list = await _api.getLeaderboard(
+        period,
+        forceRefresh: forceRefresh,
+      );
+      if (!mounted || epoch != _leaderboardEpoch || _period != period) return;
+      setState(() {
+        _leaderboard = List.of(list);
         _loadingLeaderboard = false;
+        _leaderboardError = null;
       });
     } catch (e, stack) {
       unawaited(
@@ -132,19 +161,30 @@ class _PicaHomeViewState extends State<PicaHomeView> {
           source: 'pica_home.leaderboard',
         ),
       );
-      if (mounted) setState(() => _loadingLeaderboard = false);
+      if (!mounted || epoch != _leaderboardEpoch || _period != period) return;
+      setState(() {
+        _loadingLeaderboard = false;
+        _leaderboardError = e.toString();
+      });
     }
   }
 
-  Future<void> _refreshRandom() async {
-    if (_loadingRandom) return;
-    setState(() => _loadingRandom = true);
-    try {
-      final list = await _api.getRandomComics();
-      if (!mounted) return;
+  Future<void> _loadRandom({bool forceRefresh = false}) async {
+    if (!_pica.isLoggedIn) return;
+    final epoch = ++_randomEpoch;
+    if (mounted) {
       setState(() {
-        _random = list;
+        _loadingRandom = true;
+        _randomError = null;
+      });
+    }
+    try {
+      final list = await _api.getRandomComics(forceRefresh: forceRefresh);
+      if (!mounted || epoch != _randomEpoch) return;
+      setState(() {
+        _random = List.of(list);
         _loadingRandom = false;
+        _randomError = null;
       });
     } catch (e, stack) {
       unawaited(
@@ -154,92 +194,182 @@ class _PicaHomeViewState extends State<PicaHomeView> {
           source: 'pica_home.random',
         ),
       );
-      if (mounted) setState(() => _loadingRandom = false);
+      if (!mounted || epoch != _randomEpoch) return;
+      setState(() {
+        _loadingRandom = false;
+        _randomError = e.toString();
+      });
     }
   }
 
-  Widget _buildStatusBar(AppLocalizations l10n, ColorScheme cs, TextTheme tt) {
-    final profile = _pica.profile;
-    final punched = profile?.isPunched == true;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: Row(
-        children: [
-          ActionChip(
-            avatar: Icon(
-              punched
-                  ? Icons.check_circle_outline_rounded
-                  : Icons.event_available_rounded,
-              size: 16,
-              color: punched ? cs.primary : cs.onSurfaceVariant,
-            ),
-            label: Text(
-              profile != null && profile.level > 0
-                  ? 'Lv.${profile.level} · ${punched ? l10n.picaPunchedToday : l10n.picaPunchIn}'
-                  : (punched ? l10n.picaPunchedToday : l10n.picaAccountTitle),
-            ),
-            visualDensity: VisualDensity.compact,
-            onPressed: () => context.pushNamed(AppRoutes.picaAccount),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          ActionChip(
-            avatar: const Icon(Icons.dns_outlined, size: 15),
-            label: Text(
-              '${picaRouteShortLabel(l10n, _pica.apiRoute)} · ${picaQualityLabel(l10n, _pica.imageQuality)}',
-            ),
-            visualDensity: VisualDensity.compact,
-            onPressed: () => context.pushNamed(AppRoutes.picaAccount),
-          ),
-          const Spacer(),
-          IconButton(
-            tooltip: l10n.comicFilterTitle,
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.filter_alt_outlined),
-            onPressed: () => unawaited(showComicFilterSheet(context)),
-          ),
-        ],
+  Future<void> _loadCategories({bool forceRefresh = false}) async {
+    if (!_pica.isLoggedIn) return;
+    final epoch = ++_categoriesEpoch;
+    if (mounted) {
+      setState(() {
+        _loadingCategories = true;
+        _categoriesError = null;
+      });
+    }
+    try {
+      final list = await _api.getCategories(forceRefresh: forceRefresh);
+      if (!mounted || epoch != _categoriesEpoch) return;
+      setState(() {
+        _categories = List.of(list);
+        _loadingCategories = false;
+        _categoriesError = null;
+      });
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'pica_home.categories',
+        ),
+      );
+      if (!mounted || epoch != _categoriesEpoch) return;
+      setState(() {
+        _loadingCategories = false;
+        _categoriesError = e.toString();
+      });
+    }
+  }
+
+  void _switchPeriod(PicaLeaderboardPeriod next) {
+    if (next == _period) return;
+    final cached = _api.cachedLeaderboard(next);
+    setState(() {
+      _period = next;
+      _leaderboardError = null;
+      if (cached != null) {
+        _leaderboard = List.of(cached);
+        _loadingLeaderboard = false;
+      } else {
+        _leaderboard = const [];
+      }
+    });
+    if (cached == null) {
+      unawaited(_loadLeaderboard(next));
+    }
+  }
+
+  void _openFullLeaderboard() {
+    context.pushNamed(
+      AppRoutes.picaComicList,
+      extra: PicaComicListExtra(
+        mode: PicaComicListMode.leaderboard,
+        initialPeriod: _period,
       ),
     );
+  }
+
+  void _openFullRandom() {
+    context.pushNamed(
+      AppRoutes.picaComicList,
+      extra: const PicaComicListExtra(mode: PicaComicListMode.random),
+    );
+  }
+
+  static double _cardMaxExtent(double availableWidth) =>
+      availableWidth >= 720 ? _cardWideExtent : _cardBaseExtent;
+
+  static double _gridCardWidth(double availableWidth) {
+    final extent = _cardMaxExtent(availableWidth);
+    final columns = math.max(
+      1,
+      (availableWidth / (extent + _cardSpacing)).ceil(),
+    );
+    final usable = math.max(0.0, availableWidth - _cardSpacing * (columns - 1));
+    return usable / columns;
   }
 
   Widget _buildHorizontalStrip(
     List<PicaComicSummary> items, {
     required String scope,
+    required bool loading,
+    required String? error,
+    required VoidCallback onRetry,
   }) {
+    final l10n = AppLocalizations.of(context)!;
     final route = _pica.effectiveImageRoute;
     final filtered = ComicContentFilter.filterPicaComics(
       items,
       settings: _general,
       picaSettings: _pica,
     ).visible;
-    if (filtered.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return SizedBox(
-      height: 214,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: filtered.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 12),
-        itemBuilder: (context, i) {
-          final item = filtered[i];
-          final comic = item.toKiraComic(route);
-          final heroBase = ComicHeroTags.base(
-            scope: scope,
-            pathWord: comic.pathWord,
-            index: i,
-          );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final contentWidth = math.max(1.0, constraints.maxWidth - _hp * 2);
+        final cardWidth = _gridCardWidth(contentWidth);
+        final cardHeight = cardWidth / _cardAspectRatio;
+
+        if (loading && filtered.isEmpty) {
           return SizedBox(
-            width: 112,
-            child: ComicCard(
-              comic: comic,
-              heroTagBase: heroBase,
-              onTap: () =>
-                  openPicaComicDetail(context, item, heroTagBase: heroBase),
-            ),
+            height: cardHeight,
+            child: const Center(child: ExpressiveLoadingIndicator()),
           );
-        },
-      ),
+        }
+
+        if (filtered.isEmpty) {
+          if (error != null) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: _hp),
+              child: InlineRetryNotice(
+                message: l10n.picaSectionLoadFailed,
+                detail: error,
+                onRetry: onRetry,
+              ),
+            );
+          }
+          return const SizedBox.shrink();
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _hp),
+                child: InlineRetryNotice(
+                  message: l10n.picaSectionLoadFailed,
+                  detail: error,
+                  onRetry: onRetry,
+                ),
+              ),
+            SizedBox(
+              height: cardHeight,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: _hp),
+                itemCount: filtered.length,
+                separatorBuilder: (_, _) => const SizedBox(width: _cardSpacing),
+                itemBuilder: (context, i) {
+                  final item = filtered[i];
+                  final comic = item.toKiraComic(route);
+                  final heroBase = ComicHeroTags.base(
+                    scope: scope,
+                    pathWord: comic.pathWord,
+                    index: i,
+                  );
+                  return SizedBox(
+                    width: cardWidth,
+                    child: ComicCard(
+                      comic: comic,
+                      heroTagBase: heroBase,
+                      onTap: () => openPicaComicDetail(
+                        context,
+                        item,
+                        heroTagBase: heroBase,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -249,7 +379,6 @@ class _PicaHomeViewState extends State<PicaHomeView> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final hp = ScreenLayout.horizontalPadding(screenWidth);
 
     if (!_pica.isLoggedIn) {
       return PicaLoginPromptView(
@@ -260,15 +389,13 @@ class _PicaHomeViewState extends State<PicaHomeView> {
       );
     }
 
-    if (_loading) {
+    final initialLoading =
+        !_hasAnyData &&
+        _loadingLeaderboard &&
+        _loadingRandom &&
+        _loadingCategories;
+    if (initialLoading) {
       return const Center(child: ExpressiveLoadingIndicator());
-    }
-
-    if (_error != null && _leaderboard.isEmpty && _categories.isEmpty) {
-      return ErrorRetryView(
-        message: _error,
-        onRetry: () => unawaited(_loadAll(forceRefresh: true)),
-      );
     }
 
     final route = _pica.effectiveImageRoute;
@@ -293,94 +420,139 @@ class _PicaHomeViewState extends State<PicaHomeView> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverToBoxAdapter(
-            child: SizedBox(height: MediaQuery.paddingOf(context).top + 8),
+            child: SizedBox(height: MediaQuery.paddingOf(context).top),
           ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: hp),
-              child: _buildStatusBar(l10n, cs, tt),
+          if (_refreshing)
+            const SliverToBoxAdapter(
+              child: LinearProgressIndicator(minHeight: 2),
             ),
-          ),
           // ── 排行榜 ──
           SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                hp,
+              padding: const EdgeInsets.fromLTRB(_hp, AppSpacing.sm, _hp, 0),
+              child: SectionHeader(
+                key: const ValueKey('pica-home-leaderboard-header'),
+                icon: Icons.leaderboard_rounded,
+                title: l10n.picaLeaderboardTitle,
+                onTap: _openFullLeaderboard,
+                onMore: _openFullLeaderboard,
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                _hp,
                 AppSpacing.xs,
-                hp,
+                _hp,
+                AppSpacing.sm,
+              ),
+              child: FilterChipRow(
+                wrap: true,
+                options: [
+                  for (final p in PicaLeaderboardPeriod.values)
+                    FilterChipOption(
+                      label: picaPeriodLabel(l10n, p),
+                      value: p.apiValue,
+                      selected: _period == p,
+                    ),
+                ],
+                onTap: (option) {
+                  final period = PicaLeaderboardPeriod.values.firstWhere(
+                    (p) => p.apiValue == option.value,
+                    orElse: () => PicaLeaderboardPeriod.h24,
+                  );
+                  _switchPeriod(period);
+                },
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: _buildHorizontalStrip(
+              _leaderboard,
+              scope: 'pica-rank-${_period.apiValue}',
+              loading: _loadingLeaderboard,
+              error: _leaderboardError,
+              onRetry: () =>
+                  unawaited(_loadLeaderboard(_period, forceRefresh: true)),
+            ),
+          ),
+          // ── 随机本子 ──
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                _hp,
+                AppSpacing.lg,
+                _hp,
                 AppSpacing.sm,
               ),
               child: SectionHeader(
-                icon: Icons.leaderboard_rounded,
-                title: l10n.picaLeaderboardTitle,
-                trailing: Wrap(
-                  spacing: AppSpacing.xs,
+                key: const ValueKey('pica-home-random-header'),
+                icon: Icons.casino_outlined,
+                title: l10n.picaRandomTitle,
+                onTap: _openFullRandom,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final p in PicaLeaderboardPeriod.values)
-                      ChoiceChip(
-                        label: Text(picaPeriodLabel(l10n, p)),
-                        selected: _period == p,
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        onSelected: (_) => unawaited(_switchPeriod(p)),
+                    TextButton.icon(
+                      key: const ValueKey('pica-home-random-refresh'),
+                      onPressed: _loadingRandom
+                          ? null
+                          : () => unawaited(_loadRandom(forceRefresh: true)),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                        ),
+                        minimumSize: const Size(0, 34),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
+                      icon: _loadingRandom
+                          ? const SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded, size: 16),
+                      label: Text(l10n.picaRandomRefresh),
+                    ),
+                    TextButton(
+                      key: const ValueKey('pica-home-random-more'),
+                      onPressed: _openFullRandom,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                        ),
+                        minimumSize: const Size(0, 34),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(l10n.moreButton),
+                          const Icon(Icons.chevron_right, size: AppIconSize.md),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
           ),
           SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: hp),
-              child: _loadingLeaderboard
-                  ? const SizedBox(
-                      height: 214,
-                      child: Center(child: ExpressiveLoadingIndicator()),
-                    )
-                  : _buildHorizontalStrip(
-                      _leaderboard,
-                      scope: 'pica-rank-${_period.apiValue}',
-                    ),
-            ),
-          ),
-          // ── 随机本子 ──
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                hp,
-                AppSpacing.lg,
-                hp,
-                AppSpacing.sm,
-              ),
-              child: SectionHeader(
-                icon: Icons.casino_outlined,
-                title: l10n.picaRandomTitle,
-                trailing: TextButton.icon(
-                  onPressed: _loadingRandom ? null : _refreshRandom,
-                  icon: _loadingRandom
-                      ? const SizedBox.square(
-                          dimension: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded, size: 16),
-                  label: Text(l10n.picaRandomRefresh),
-                ),
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: hp),
-              child: _buildHorizontalStrip(_random, scope: 'pica-random'),
+            child: _buildHorizontalStrip(
+              _random,
+              scope: 'pica-random',
+              loading: _loadingRandom,
+              error: _randomError,
+              onRetry: () => unawaited(_loadRandom(forceRefresh: true)),
             ),
           ),
           // ── 分类广场 ──
           SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                hp,
+              padding: const EdgeInsets.fromLTRB(
+                _hp,
                 AppSpacing.lg,
-                hp,
+                _hp,
                 AppSpacing.sm,
               ),
               child: SectionHeader(
@@ -389,79 +561,110 @@ class _PicaHomeViewState extends State<PicaHomeView> {
               ),
             ),
           ),
+          if (_categoriesError != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: _hp),
+                child: InlineRetryNotice(
+                  message: l10n.picaSectionLoadFailed,
+                  detail: _categoriesError,
+                  onRetry: () => unawaited(_loadCategories(forceRefresh: true)),
+                ),
+              ),
+            ),
           SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: hp),
+            padding: const EdgeInsets.symmetric(horizontal: _hp),
             sliver: SliverGrid(
               delegate: SliverChildBuilderDelegate((context, i) {
                 final title = visibleCategories[i];
                 final thumbUrl = categoryThumbMap[title] ?? '';
-                return Card(
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(borderRadius: AppRadius.mdR),
-                  child: InkWell(
-                    onTap: () => context.pushNamed(
-                      AppRoutes.picaComicList,
-                      extra: PicaComicListExtra(title: title, category: title),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: thumbUrl.isNotEmpty
-                              ? CoverBrightnessFilter(
-                                  child: CoverImage(
-                                    url: thumbUrl,
-                                    placeholder: ColoredBox(
-                                      color: cs.surfaceContainerHighest,
-                                    ),
-                                    errorWidget: Container(
-                                      color: cs.surfaceContainerHighest,
-                                      child: Icon(
-                                        Icons.category_outlined,
-                                        size: AppIconSize.lg,
-                                        color: cs.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              : Container(
-                                  color: cs.surfaceContainerHighest,
-                                  child: Icon(
-                                    Icons.category_outlined,
-                                    size: AppIconSize.lg,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xs,
-                            vertical: AppSpacing.xs,
-                          ),
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: tt.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                return _PicaCategoryCard(
+                  title: title,
+                  thumbUrl: thumbUrl,
+                  colorScheme: cs,
+                  textTheme: tt,
+                  onTap: () => context.pushNamed(
+                    AppRoutes.picaComicList,
+                    extra: PicaComicListExtra(title: title, category: title),
                   ),
                 );
               }, childCount: visibleCategories.length),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 120,
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: _cardMaxExtent(screenWidth),
                 childAspectRatio: 0.85,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
+                mainAxisSpacing: _cardSpacing,
+                crossAxisSpacing: _cardSpacing,
               ),
             ),
           ),
           const SliverToBoxAdapter(child: BranchBottomSlack(extra: 88)),
+        ],
+      ),
+    );
+  }
+}
+
+class _PicaCategoryCard extends StatelessWidget {
+  const _PicaCategoryCard({
+    required this.title,
+    required this.thumbUrl,
+    required this.colorScheme,
+    required this.textTheme,
+    required this.onTap,
+  });
+
+  final String title;
+  final String thumbUrl;
+  final ColorScheme colorScheme;
+  final TextTheme textTheme;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ComicCardSurface(
+              child: thumbUrl.isNotEmpty
+                  ? CoverBrightnessFilter(
+                      child: CoverImage(
+                        url: thumbUrl,
+                        width: double.infinity,
+                        height: double.infinity,
+                        placeholder: ColoredBox(
+                          color: colorScheme.surfaceContainerHighest,
+                        ),
+                        errorWidget: ColoredBox(
+                          color: colorScheme.surfaceContainerHighest,
+                          child: Icon(
+                            Icons.category_outlined,
+                            size: AppIconSize.lg,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ColoredBox(
+                      color: colorScheme.surfaceContainerHighest,
+                      child: Icon(
+                        Icons.category_outlined,
+                        size: AppIconSize.lg,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500),
+          ),
         ],
       ),
     );

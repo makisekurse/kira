@@ -3288,5 +3288,7 @@
   "picaFilterHiddenCategoriesTitle": "哔咔广场隐藏分类",
   "picaFilterHiddenCategoriesDesc": "仅隐藏分类广场上的分区卡片，不影响搜索与榜单中的作品",
   "picaFilterBlockedTagsTitle": "哔咔屏蔽标签",
-  "picaFilterBlockedTagsHint": "输入标签（也可在哔咔详情页长按任意标签快速屏蔽）"
+  "picaFilterBlockedTagsHint": "输入标签（也可在哔咔详情页长按任意标签快速屏蔽）",
+  "bookshelfSwitchShelfTooltip": "切换收藏夹",
+  "picaSectionLoadFailed": "板块加载失败"
 }

@@ -13,6 +13,11 @@ extension DownloadManagerQueriesPart on DownloadManager {
   Set<String> downloadedChapterIds(String pathWord) =>
       _manifest[pathWord]?.keys.toSet() ?? const <String>{};
 
+  DownloadedChapterSummary? downloadedChapterSummary(
+    String pathWord,
+    String chapterUuid,
+  ) => _manifest[pathWord]?[chapterUuid];
+
   /// 返回全部已下载章节的 `"pathWord|chapterUuid"` 作用域集合，供超分 LRU 保护使用。
   Set<String> allDownloadedChapterScopeKeys() {
     final result = <String>{};

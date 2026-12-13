@@ -10,6 +10,7 @@ import '../../models/pica_settings.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/comic_content_filter.dart';
+import '../../utils/pica_id.dart';
 import '../../utils/screen_layout.dart';
 import '../../widgets/back_to_top_button.dart';
 import '../../widgets/branch_bottom_slack.dart';
@@ -17,13 +18,17 @@ import '../../widgets/comic_card_skeleton.dart';
 import '../../widgets/comic_filter_widgets.dart';
 import '../../widgets/comic_hero_tags.dart';
 import '../../widgets/error_retry_view.dart';
+import '../../widgets/filter_chip_row.dart';
 import '../../widgets/load_more_footer.dart';
 import '../../widgets/result_scroll_listener.dart';
+import '../../widgets/section_header.dart';
 import '../../widgets/sliver_comic_grid_skeleton.dart';
 import '../home_page.dart' show ComicCard;
 import 'pica_ui_helpers.dart';
 
 /// 「发现」标签页切换到「哔咔」源时的分区浏览视图。
+///
+/// 排序行、标签折叠横向滚动行与展开态「全部标签」内联网格均与表站发现页保持一致。
 class PicaDiscoverView extends StatefulWidget {
   const PicaDiscoverView({super.key, this.sourceSwitcher});
 
@@ -42,6 +47,8 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
 
   String? _selectedCategory;
   PicaSortType _sort = PicaSortType.dd;
+  bool _tagsExpanded = false;
+  List<PicaCategory> _apiCategories = const [];
   List<PicaComicSummary> _raw = [];
   List<PicaComicSummary> _visible = const [];
   bool _loading = true;
@@ -54,6 +61,8 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
   bool _canScrollUp = false;
 
   bool get _hasMore => _page < _totalPages;
+  bool get _canResetFilters =>
+      _selectedCategory != null || _sort != PicaSortType.dd;
 
   @override
   void initState() {
@@ -61,6 +70,12 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     _pica.addListener(_onFilterChanged);
     _general.addListener(_onFilterChanged);
     if (_pica.isLoggedIn) {
+      final cachedCats = _api.cachedCategories;
+      if (cachedCats != null) {
+        _apiCategories = List.of(cachedCats);
+      } else {
+        unawaited(_loadCategories());
+      }
       unawaited(_loadFirstPage());
     } else {
       _loading = false;
@@ -89,6 +104,126 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
           ? const {}
           : {_selectedCategory!},
     ).visible;
+  }
+
+  Future<void> _loadCategories() async {
+    try {
+      final list = await _api.getCategories();
+      if (!mounted) return;
+      setState(() => _apiCategories = List.of(list));
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'pica_discover.categories',
+        ),
+      );
+    }
+  }
+
+  List<String> _allVisibleCategories() {
+    final seen = <String>{};
+    final result = <String>[];
+    void addTitle(String raw) {
+      final title = raw.trim();
+      if (title.isEmpty || _pica.isCategoryHidden(title)) return;
+      if (seen.add(title.toLowerCase())) {
+        result.add(title);
+      }
+    }
+
+    for (final c in kPicaBuiltInCategories) {
+      addTitle(c);
+    }
+    for (final c in _apiCategories) {
+      addTitle(c.title);
+    }
+    return result;
+  }
+
+  List<FilterChipOption> _sortOptions(AppLocalizations l10n) => [
+    FilterChipOption(
+      label: picaSortLabel(l10n, PicaSortType.dd),
+      value: PicaSortType.dd.apiValue,
+      icon: Icons.schedule,
+      selected: _sort == PicaSortType.dd,
+    ),
+    FilterChipOption(
+      label: picaSortLabel(l10n, PicaSortType.da),
+      value: PicaSortType.da.apiValue,
+      icon: Icons.history,
+      selected: _sort == PicaSortType.da,
+    ),
+    FilterChipOption(
+      label: picaSortLabel(l10n, PicaSortType.ld),
+      value: PicaSortType.ld.apiValue,
+      icon: Icons.favorite_border,
+      selected: _sort == PicaSortType.ld,
+    ),
+    FilterChipOption(
+      label: picaSortLabel(l10n, PicaSortType.vd),
+      value: PicaSortType.vd.apiValue,
+      icon: Icons.whatshot,
+      selected: _sort == PicaSortType.vd,
+    ),
+  ];
+
+  List<FilterChipOption> _collapsedCategoryOptions(
+    AppLocalizations l10n,
+    List<String> allCategories,
+  ) => [
+    FilterChipOption(
+      label: l10n.searchFilterAll,
+      value: '',
+      icon: Icons.local_offer_outlined,
+      selected: _selectedCategory == null,
+    ),
+    for (final cat in allCategories)
+      if (_selectedCategory == cat || !_pica.isCategoryBlocked(cat))
+        FilterChipOption(
+          label: cat,
+          value: cat,
+          selected: _selectedCategory == cat,
+        ),
+  ];
+
+  void _selectCategory(String? category) {
+    final normalized = (category == null || category.trim().isEmpty)
+        ? null
+        : category.trim();
+    if (_selectedCategory == normalized) return;
+    setState(() => _selectedCategory = normalized);
+    unawaited(_loadFirstPage());
+  }
+
+  void _setSort(PicaSortType sort) {
+    if (_sort == sort) return;
+    setState(() => _sort = sort);
+    unawaited(_loadFirstPage());
+  }
+
+  void _resetFilters() {
+    if (!_canResetFilters) return;
+    setState(() {
+      _selectedCategory = null;
+      _sort = PicaSortType.dd;
+    });
+    unawaited(_loadFirstPage());
+  }
+
+  Future<void> _handleLongPressCategory(String category) async {
+    final trimmed = category.trim();
+    if (trimmed.isEmpty) return;
+    final nowBlocked = await confirmToggleComicThemeBlock(
+      context,
+      pathWord: PicaId.categoryThemePathWord(trimmed),
+      displayName: trimmed,
+    );
+    if (!mounted) return;
+    if (nowBlocked && _selectedCategory == trimmed) {
+      _selectCategory(null);
+    }
   }
 
   Future<void> _loadFirstPage() async {
@@ -206,6 +341,89 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     }
   }
 
+  Widget _buildSortRow(AppLocalizations l10n) {
+    return FilterChipRow(
+      options: _sortOptions(l10n),
+      wrap: true,
+      onTap: (o) => _setSort(PicaSortType.fromStorage(o.value)),
+      trailing: Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          IconButton(
+            tooltip: l10n.comicFilterTitle,
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: EdgeInsets.zero,
+            icon: const Icon(Icons.filter_alt_outlined, size: 20),
+            onPressed: () => unawaited(showComicFilterSheet(context)),
+          ),
+          if (widget.sourceSwitcher != null) widget.sourceSwitcher!,
+          if (_canResetFilters)
+            filterRowButton(
+              onPressed: _resetFilters,
+              icon: Icons.restart_alt,
+              label: l10n.resetButton,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilters(BuildContext context, double hp) {
+    final l10n = AppLocalizations.of(context)!;
+    final allCategories = _allVisibleCategories();
+    final blockedForGrid = <String>{
+      for (final cat in allCategories)
+        if (_pica.isCategoryBlocked(cat)) cat.trim().toLowerCase(),
+    };
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(hp, AppSpacing.md, hp, AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildSortRow(l10n),
+          if (allCategories.isNotEmpty && !_tagsExpanded) ...[
+            const SizedBox(height: AppSpacing.sm),
+            FilterChipRow(
+              options: _collapsedCategoryOptions(l10n, allCategories),
+              onTap: (o) => _selectCategory(o.value.isEmpty ? null : o.value),
+              onLongPress: (o) => unawaited(_handleLongPressCategory(o.value)),
+              trailing: FilterTagsToggleButton(
+                expanded: false,
+                onPressed: () => setState(() => _tagsExpanded = true),
+              ),
+            ),
+          ],
+          if (_tagsExpanded && allCategories.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            SectionHeader(
+              title: l10n.allTagsTitle,
+              trailing: FilterTagsToggleButton(
+                expanded: true,
+                onPressed: () => setState(() => _tagsExpanded = false),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            AllTagsGrid(
+              tags: [
+                for (final cat in allCategories)
+                  FilterTagOption(name: cat, pathWord: cat),
+              ],
+              selectedTag: _selectedCategory,
+              blockedTags: blockedForGrid,
+              onSelected: _selectCategory,
+              onLongPressTag: (t) =>
+                  unawaited(_handleLongPressCategory(t.name)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -214,198 +432,117 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
     final route = _pica.effectiveImageRoute;
 
-    final visibleCats = [
-      for (final c in kPicaBuiltInCategories)
-        if (!_pica.isCategoryBlocked(c) && !_pica.isCategoryHidden(c)) c,
-    ];
+    if (!_pica.isLoggedIn) {
+      return Column(
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(hp, AppSpacing.md, hp, AppSpacing.sm),
+            child: _buildSortRow(l10n),
+          ),
+          Expanded(
+            child: PicaLoginPromptView(
+              onAfterLogin: () {
+                unawaited(_loadCategories());
+                unawaited(_loadFirstPage());
+              },
+            ),
+          ),
+        ],
+      );
+    }
 
     return Stack(
       children: [
-        Column(
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                hp,
-                AppSpacing.sm,
-                hp,
-                AppSpacing.xs,
-              ),
-              child: PicaSortChipsRow(
-                selected: _sort,
-                onSelected: (sort) {
-                  setState(() => _sort = sort);
-                  unawaited(_loadFirstPage());
-                },
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: l10n.comicFilterTitle,
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.filter_alt_outlined, size: 20),
-                      onPressed: () => unawaited(showComicFilterSheet(context)),
+        RefreshIndicator(
+          onRefresh: _loadFirstPage,
+          child: ResultScrollListener(
+            canScrollUp: _canScrollUp,
+            onCanScrollUpChanged: (v) => setState(() => _canScrollUp = v),
+            onLoadMore:
+                (!_loading &&
+                    !_loadingMore &&
+                    _hasMore &&
+                    _loadMoreError == null)
+                ? _loadMore
+                : null,
+            child: CustomScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(child: _buildFilters(context, hp)),
+                if (_loading)
+                  SliverComicGridSkeleton(
+                    horizontalPadding: hp,
+                    cardExtent: cardExtent,
+                  )
+                else if (_error != null)
+                  SliverErrorRetryView(message: _error, onRetry: _loadFirstPage)
+                else if (_raw.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: Text(l10n.searchEmptyResults)),
+                  )
+                else if (_visible.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: ComicAllHiddenView(
+                      hasMore: _hasMore,
+                      loadingMore: _loadingMore,
+                      onLoadMore: _loadMore,
                     ),
-                    if (widget.sourceSwitcher != null) ...[
-                      const SizedBox(width: AppSpacing.xs),
-                      widget.sourceSwitcher!,
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            if (_pica.isLoggedIn)
-              SizedBox(
-                height: 36,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: EdgeInsets.symmetric(horizontal: hp),
-                  children: [
-                    ChoiceChip(
-                      label: Text(l10n.searchFilterAll),
-                      selected: _selectedCategory == null,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onSelected: (_) {
-                        if (_selectedCategory != null) {
-                          setState(() => _selectedCategory = null);
-                          unawaited(_loadFirstPage());
+                  )
+                else ...[
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(hp, 8, hp, 0),
+                    sliver: SliverGrid(
+                      delegate: SliverChildBuilderDelegate((_, i) {
+                        if (i >= _visible.length) {
+                          return const ComicCardSkeleton();
                         }
-                      },
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    for (final cat in visibleCats) ...[
-                      ChoiceChip(
-                        label: Text(cat),
-                        selected: _selectedCategory == cat,
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        onSelected: (_) {
-                          final next = _selectedCategory == cat ? null : cat;
-                          setState(() => _selectedCategory = next);
-                          unawaited(_loadFirstPage());
-                        },
+                        final item = _visible[i];
+                        final comic = item.toKiraComic(route);
+                        final heroBase = ComicHeroTags.base(
+                          scope: 'pica-discover',
+                          pathWord: comic.pathWord,
+                          index: i,
+                        );
+                        return ComicCard(
+                          comic: comic,
+                          heroTagBase: heroBase,
+                          onTap: () => openPicaComicDetail(
+                            context,
+                            item,
+                            heroTagBase: heroBase,
+                          ),
+                        );
+                      }, childCount: _visible.length + (_loadingMore ? 6 : 0)),
+                      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: cardExtent,
+                        childAspectRatio: 0.55,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
                       ),
-                      const SizedBox(width: AppSpacing.xs),
-                    ],
-                  ],
+                    ),
+                  ),
+                  if (_hasMore || _loadingMore)
+                    SliverToBoxAdapter(
+                      child: LoadMoreFooter(
+                        loading: _loadingMore,
+                        onPressed: _loadMore,
+                        label: _loadMoreError != null
+                            ? l10n.retryButton
+                            : l10n.loadMoreProgress(_page, _totalPages),
+                        detail: _loadMoreError,
+                        horizontalPadding: hp,
+                      ),
+                    ),
+                ],
+                const SliverToBoxAdapter(
+                  child: BranchBottomSlack(extra: AppSpacing.lg),
                 ),
-              ),
-            const SizedBox(height: AppSpacing.xs),
-            Expanded(
-              child: !_pica.isLoggedIn
-                  ? PicaLoginPromptView(onAfterLogin: _loadFirstPage)
-                  : RefreshIndicator(
-                      onRefresh: _loadFirstPage,
-                      child: ResultScrollListener(
-                        canScrollUp: _canScrollUp,
-                        onCanScrollUpChanged: (v) =>
-                            setState(() => _canScrollUp = v),
-                        onLoadMore:
-                            (!_loading &&
-                                !_loadingMore &&
-                                _hasMore &&
-                                _loadMoreError == null)
-                            ? _loadMore
-                            : null,
-                        child: CustomScrollView(
-                          controller: _scrollController,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          slivers: [
-                            if (_loading)
-                              SliverComicGridSkeleton(
-                                horizontalPadding: hp,
-                                cardExtent: cardExtent,
-                              )
-                            else if (_error != null)
-                              SliverErrorRetryView(
-                                message: _error,
-                                onRetry: _loadFirstPage,
-                              )
-                            else if (_raw.isEmpty)
-                              SliverFillRemaining(
-                                hasScrollBody: false,
-                                child: Center(
-                                  child: Text(l10n.searchEmptyResults),
-                                ),
-                              )
-                            else if (_visible.isEmpty)
-                              SliverFillRemaining(
-                                hasScrollBody: false,
-                                child: ComicAllHiddenView(
-                                  hasMore: _hasMore,
-                                  loadingMore: _loadingMore,
-                                  onLoadMore: _loadMore,
-                                ),
-                              )
-                            else ...[
-                              SliverPadding(
-                                padding: EdgeInsets.fromLTRB(hp, 8, hp, 0),
-                                sliver: SliverGrid(
-                                  delegate: SliverChildBuilderDelegate(
-                                    (_, i) {
-                                      if (i >= _visible.length) {
-                                        return const ComicCardSkeleton();
-                                      }
-                                      final item = _visible[i];
-                                      final comic = item.toKiraComic(route);
-                                      final heroBase = ComicHeroTags.base(
-                                        scope: 'pica-discover',
-                                        pathWord: comic.pathWord,
-                                        index: i,
-                                      );
-                                      return ComicCard(
-                                        comic: comic,
-                                        heroTagBase: heroBase,
-                                        onTap: () => openPicaComicDetail(
-                                          context,
-                                          item,
-                                          heroTagBase: heroBase,
-                                        ),
-                                      );
-                                    },
-                                    childCount:
-                                        _visible.length +
-                                        (_loadingMore ? 6 : 0),
-                                  ),
-                                  gridDelegate:
-                                      SliverGridDelegateWithMaxCrossAxisExtent(
-                                        maxCrossAxisExtent: cardExtent,
-                                        childAspectRatio: 0.55,
-                                        mainAxisSpacing: 12,
-                                        crossAxisSpacing: 12,
-                                      ),
-                                ),
-                              ),
-                              if (_hasMore || _loadingMore)
-                                SliverToBoxAdapter(
-                                  child: LoadMoreFooter(
-                                    loading: _loadingMore,
-                                    onPressed: _loadMore,
-                                    label: _loadMoreError != null
-                                        ? l10n.retryButton
-                                        : l10n.loadMoreProgress(
-                                            _page,
-                                            _totalPages,
-                                          ),
-                                    detail: _loadMoreError,
-                                    horizontalPadding: hp,
-                                  ),
-                                ),
-                            ],
-                            const SliverToBoxAdapter(
-                              child: BranchBottomSlack(extra: AppSpacing.lg),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+              ],
             ),
-          ],
+          ),
         ),
         if (_canScrollUp)
           Positioned(

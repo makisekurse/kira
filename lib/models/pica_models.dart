@@ -236,20 +236,28 @@ class PicaComicSummary {
   int get displayLikes => totalLikes > 0 ? totalLikes : likesCount;
 
   comic_model.Comic toKiraComic(PicaApiRoute route) {
-    final themes = <comic_model.Theme>[
-      for (final cat in categories)
-        if (cat.trim().isNotEmpty)
-          comic_model.Theme(
-            name: cat.trim(),
-            pathWord: PicaId.categoryThemePathWord(cat),
-          ),
-      for (final tag in tags)
-        if (tag.trim().isNotEmpty)
-          comic_model.Theme(
-            name: tag.trim(),
-            pathWord: PicaId.tagThemePathWord(tag),
-          ),
-    ];
+    final seen = <String>{};
+    final themes = <comic_model.Theme>[];
+    for (final cat in categories) {
+      final trimmed = cat.trim();
+      if (trimmed.isEmpty || !seen.add(trimmed.toLowerCase())) continue;
+      themes.add(
+        comic_model.Theme(
+          name: trimmed,
+          pathWord: PicaId.categoryThemePathWord(trimmed),
+        ),
+      );
+    }
+    for (final tag in tags) {
+      final trimmed = tag.trim();
+      if (trimmed.isEmpty || !seen.add(trimmed.toLowerCase())) continue;
+      themes.add(
+        comic_model.Theme(
+          name: trimmed,
+          pathWord: PicaId.tagThemePathWord(trimmed),
+        ),
+      );
+    }
     return comic_model.Comic(
       uuid: id,
       name: title,

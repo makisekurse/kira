@@ -4894,6 +4894,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get picaFilterBlockedTagsHint => '输入标签（也可在哔咔详情页长按任意标签快速屏蔽）';
+
+  @override
+  String get bookshelfSwitchShelfTooltip => '切换收藏夹';
+
+  @override
+  String get picaSectionLoadFailed => '板块加载失败';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9786,4 +9792,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get picaFilterBlockedTagsHint => '輸入標籤（也可在嗶咔詳情頁長按任意標籤快速屏蔽）';
+
+  @override
+  String get bookshelfSwitchShelfTooltip => '切換收藏夾';
+
+  @override
+  String get picaSectionLoadFailed => '板塊載入失敗';
 }

@@ -57,7 +57,7 @@ enum BookshelfTab { comic, novel }
 
 enum _BookshelfFilter { all, updated, unread, downloaded }
 
-enum _BookshelfViewMode { grid3, grid4, list }
+enum BookshelfViewMode { grid3, grid4, list }
 
 class BookshelfPage extends StatefulWidget {
   final BookshelfTab initialTab;
@@ -245,13 +245,15 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   late String? _lastToken;
   late String _ordering = _user.bookshelfOrdering;
 
+  final _picaSettings = PicaSettings();
   _BookshelfFilter _filter = _BookshelfFilter.all;
-  _BookshelfViewMode _viewMode = _BookshelfViewMode.grid3;
+  BookshelfViewMode _viewMode = BookshelfViewMode.grid3;
   bool _pinUpdates = false;
   String _searchQuery = '';
   String _normalizedSearchQuery = '';
   bool _showBackToTop = false;
   bool _showPicaShelf = false;
+  int _picaTotal = 0;
 
   static const _showUpdateOnlyKey = 'local_bookshelf_show_update_only';
   static const _legacyShowUpdateOnlyKey = 'bookshelf_show_update_only';
@@ -283,6 +285,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     _lastToken = _user.token;
     WidgetsBinding.instance.addObserver(this);
     _user.addListener(_onUserChanged);
+    _picaSettings.addListener(_onPicaSettingsChanged);
     _searchController.addListener(_onSearchChanged);
     ReadingHistory.changes.addListener(_onReadingHistoryChanged);
     BookshelfUpdateStore.comics.changes.addListener(_onReadingHistoryChanged);
@@ -319,6 +322,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     _scrollController.dispose();
     _searchController.dispose();
     _user.removeListener(_onUserChanged);
+    _picaSettings.removeListener(_onPicaSettingsChanged);
     ReadingHistory.changes.removeListener(_onReadingHistoryChanged);
     BookshelfUpdateStore.comics.changes.removeListener(
       _onReadingHistoryChanged,
@@ -328,6 +332,23 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     );
     DownloadManager().removeListener(_onDownloadsChanged);
     super.dispose();
+  }
+
+  void _onPicaSettingsChanged() {
+    if (!mounted) return;
+    if (_picaSettings.hideEntry && _showPicaShelf) {
+      setState(() => _showPicaShelf = false);
+      _notifyTotalChanged();
+      return;
+    }
+    setState(() {});
+  }
+
+  void _setShowPicaShelf(bool show) {
+    final target = show && !_picaSettings.hideEntry;
+    if (_showPicaShelf == target) return;
+    setState(() => _showPicaShelf = target);
+    _notifyTotalChanged();
   }
 
   @override
@@ -346,7 +367,8 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
 
   void _notifyTotalChanged() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onTotalChanged?.call(_total);
+      if (!mounted) return;
+      widget.onTotalChanged?.call(_showPicaShelf ? _picaTotal : _total);
     });
   }
 
@@ -484,13 +506,13 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
         : _BookshelfFilter.all;
   }
 
-  _BookshelfViewMode _parseViewMode(String? raw) {
+  BookshelfViewMode _parseViewMode(String? raw) {
     if (raw != null) {
-      for (final value in _BookshelfViewMode.values) {
+      for (final value in BookshelfViewMode.values) {
         if (value.name == raw) return value;
       }
     }
-    return _BookshelfViewMode.grid3;
+    return BookshelfViewMode.grid3;
   }
 
   void _setFilter(_BookshelfFilter filter) {
@@ -509,16 +531,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     await prefs.remove(_legacyShowUpdateOnlyKey);
   }
 
-  void _cycleViewMode() {
-    final next = switch (_viewMode) {
-      _BookshelfViewMode.grid3 => _BookshelfViewMode.grid4,
-      _BookshelfViewMode.grid4 => _BookshelfViewMode.list,
-      _BookshelfViewMode.list => _BookshelfViewMode.grid3,
-    };
-    _setViewMode(next);
-  }
-
-  void _setViewMode(_BookshelfViewMode mode) {
+  void _setViewMode(BookshelfViewMode mode) {
     if (_viewMode == mode) return;
     setState(() => _viewMode = mode);
     unawaited(() async {
@@ -735,46 +748,20 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
 
   @override
   Widget build(BuildContext context) {
-    final pica = PicaSettings();
     final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
-    if (_showPicaShelf && !pica.hideEntry) {
-      final l10n = AppLocalizations.of(context)!;
-      final topInset = _user.showNovel
-          ? 0.0
-          : MediaQuery.paddingOf(context).top;
+    if (_showPicaShelf && !_picaSettings.hideEntry) {
       return Scaffold(
-        body: Column(
-          children: [
-            SizedBox(height: topInset + 6),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: hp),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  children: [
-                    ChoiceChip(
-                      label: Text(l10n.picaBookshelfDefaultTab),
-                      selected: false,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onSelected: (_) => setState(() => _showPicaShelf = false),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    ChoiceChip(
-                      avatar: const Icon(Icons.bolt_rounded, size: 15),
-                      label: Text(l10n.picaBookshelfTab),
-                      selected: true,
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onSelected: (_) {},
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const Expanded(child: PicaBookshelfView()),
-          ],
+        body: PicaBookshelfView(
+          viewMode: _viewMode,
+          onViewModeChanged: _setViewMode,
+          shelfSwitcher: _buildShelfSwitcherButton(context),
+          onTotalChanged: (total) {
+            _picaTotal = total;
+            if (mounted && _showPicaShelf) {
+              widget.onTotalChanged?.call(total);
+            }
+          },
         ),
       );
     }

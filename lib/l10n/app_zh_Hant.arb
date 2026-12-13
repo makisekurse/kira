@@ -3257,5 +3257,7 @@
   "picaFilterHiddenCategoriesTitle": "嗶咔廣場隱藏分類",
   "picaFilterHiddenCategoriesDesc": "僅隱藏分類廣場上的分區卡片，不影響搜尋與榜單中的作品",
   "picaFilterBlockedTagsTitle": "嗶咔屏蔽標籤",
-  "picaFilterBlockedTagsHint": "輸入標籤（也可在嗶咔詳情頁長按任意標籤快速屏蔽）"
+  "picaFilterBlockedTagsHint": "輸入標籤（也可在嗶咔詳情頁長按任意標籤快速屏蔽）",
+  "bookshelfSwitchShelfTooltip": "切換收藏夾",
+  "picaSectionLoadFailed": "板塊載入失敗"
 }

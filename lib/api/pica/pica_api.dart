@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../models/chapter.dart';
 import '../../models/pica_models.dart';
@@ -27,21 +29,42 @@ class PicaApiException implements Exception {
   String toString() => message;
 }
 
+class _PicaRouteAttemptFailure implements Exception {
+  final PicaApiException exception;
+  final bool allowFailover;
+
+  const _PicaRouteAttemptFailure(this.exception, {required this.allowFailover});
+}
+
 /// 哔咔（PicACG）独立接口客户端。
 ///
 /// 复用 Kira 统一的 [AppDio]（自动继承全局代理与超时配置），
-/// 不耦合拷贝/热辣的 `ApiTransport`，支持双线路 + 自定义反代、4 档画质头、
-/// 瞬断重试以及 401 静默续登。
+/// 不耦合拷贝/热辣的 `ApiTransport`，支持双线路自动容灾 + 自定义反代、4 档画质头、
+/// 指数退避重试、分页限流并发、首页内存缓存以及 401 静默续登。
 class PicaApi {
   static final PicaApi _instance = PicaApi._();
   factory PicaApi() => _instance;
   PicaApi._();
 
+  static const List<Duration> _defaultRetryDelays = [
+    Duration(milliseconds: 350),
+    Duration(milliseconds: 800),
+    Duration(milliseconds: 1500),
+  ];
+  static const int _pageBatchConcurrency = 3;
+
   final PicaSettings _settings = PicaSettings();
-  late final Dio _dio = _createDio();
+  Dio? _dioInstance;
+  Dio? _testDioOverride;
+  List<Duration> _retryDelays = _defaultRetryDelays;
+
+  Dio get _dio => _testDioOverride ?? (_dioInstance ??= _createDio());
 
   List<PicaCategory>? _cachedCategories;
   List<String>? _cachedHotKeywords;
+  final Map<PicaLeaderboardPeriod, List<PicaComicSummary>> _leaderboardCache =
+      {};
+  List<PicaComicSummary>? _cachedRandomComics;
   final Map<String, List<PicaEpisode>> _episodesCache = {};
   Future<String?>? _reloginFuture;
 
@@ -51,41 +74,120 @@ class PicaApi {
       ..connectTimeout = const Duration(seconds: 12)
       ..receiveTimeout = const Duration(seconds: 18)
       ..responseType = ResponseType.json
-      ..validateStatus = (status) =>
-          status == 200 || status == 400 || status == 401;
+      ..validateStatus = (status) => status != null && status < 600;
     return dio;
   }
+
+  /// 仅供单元测试注入自定义 Dio 与重试间隔。
+  @visibleForTesting
+  void configureForTest({Dio? dio, List<Duration>? retryDelays}) {
+    _testDioOverride = dio;
+    _retryDelays = retryDelays ?? _defaultRetryDelays;
+  }
+
+  List<PicaComicSummary>? cachedLeaderboard(PicaLeaderboardPeriod period) =>
+      _leaderboardCache[period];
+
+  List<PicaComicSummary>? get cachedRandomComics => _cachedRandomComics;
+
+  List<PicaCategory>? get cachedCategories => _cachedCategories;
 
   void clearCaches() {
     _cachedCategories = null;
     _cachedHotKeywords = null;
+    _leaderboardCache.clear();
+    _cachedRandomComics = null;
     _episodesCache.clear();
   }
 
-  Future<Map<String, dynamic>> _request(
-    String method,
-    String path, {
+  String? _fallbackOfficialBaseUrl(String? baseUrlOverride) {
+    if (baseUrlOverride != null) return null;
+    return switch (_settings.apiRoute) {
+      PicaApiRoute.go2778 => PicaApiRoute.picacomic.defaultBaseUrl,
+      PicaApiRoute.picacomic => PicaApiRoute.go2778.defaultBaseUrl,
+      PicaApiRoute.custom => null,
+    };
+  }
+
+  static bool _isRetryableStatus(int status) =>
+      status == 429 || (status >= 500 && status < 600);
+
+  static PicaApiException _statusException(int status) {
+    if (status == 429) {
+      return const PicaApiException('哔咔请求过于频繁 (429)，请稍后重试', statusCode: 429);
+    }
+    if (status >= 500 && status < 600) {
+      return PicaApiException(
+        '哔咔服务器暂时繁忙 ($status)，请重试或切换线路',
+        statusCode: status,
+      );
+    }
+    if (status == 404) {
+      return const PicaApiException('哔咔内容不存在或已被移除 (404)', statusCode: 404);
+    }
+    if (status == 403) {
+      return const PicaApiException('哔咔请求被服务器拒绝 (403)', statusCode: 403);
+    }
+    return PicaApiException(
+      status > 0 ? '哔咔服务异常 (HTTP $status)' : '哔咔服务响应异常，请重试或切换线路',
+      statusCode: status > 0 ? status : null,
+    );
+  }
+
+  static ({PicaApiException exception, bool retryable}) _classifyDioException(
+    DioException e,
+  ) {
+    final statusCode = e.response?.statusCode;
+    if (e.type == DioExceptionType.badResponse && statusCode != null) {
+      return (
+        exception: _statusException(statusCode),
+        retryable: _isRetryableStatus(statusCode),
+      );
+    }
+    if (e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.sendTimeout) {
+      return (
+        exception: const PicaApiException('连接哔咔服务器超时，请重试或在网络设置切换线路'),
+        retryable: true,
+      );
+    }
+    if (e.type == DioExceptionType.connectionError ||
+        e.error is HandshakeException ||
+        e.error is SocketException) {
+      return (
+        exception: const PicaApiException('无法连接哔咔服务器，请切换线路或检查代理'),
+        retryable: true,
+      );
+    }
+    return (
+      exception: const PicaApiException('哔咔网络请求失败，请重试或切换线路'),
+      retryable: false,
+    );
+  }
+
+  Duration _retryDelayFor(int attempt) {
+    if (_retryDelays.isEmpty) return Duration.zero;
+    final idx = math.min(attempt, _retryDelays.length - 1);
+    return _retryDelays[idx];
+  }
+
+  Future<Map<String, dynamic>> _requestOnBaseUrl({
+    required String baseUrl,
+    required String method,
+    required String path,
+    required String cleanPath,
+    required String pathWithQuery,
     Map<String, dynamic>? query,
     Map<String, dynamic>? body,
-    bool requireAuth = true,
-    bool allowRelogin = true,
+    required bool requireAuth,
+    required bool allowRelogin,
     String? baseUrlOverride,
+    required int maxRetries,
   }) async {
-    if (requireAuth && !_settings.isLoggedIn) {
-      throw const PicaApiException('请先登录哔咔账号', isUnauthorized: true);
-    }
-    final cleanPath = path.startsWith('/') ? path.substring(1) : path;
-    final queryStr = query == null || query.isEmpty
-        ? ''
-        : Uri(
-            queryParameters: query.map((k, v) => MapEntry(k, v.toString())),
-          ).query;
-    final pathWithQuery = queryStr.isEmpty ? cleanPath : '$cleanPath?$queryStr';
-    final baseUrl = baseUrlOverride ?? _settings.activeBaseUrl;
     final fullUrl = '$baseUrl$cleanPath';
 
-    Object? lastError;
-    for (var attempt = 0; attempt < 3; attempt++) {
+    for (var attempt = 0; attempt <= maxRetries; attempt++) {
       final headers = PicaSigner.buildHeaders(
         pathWithQuery: pathWithQuery,
         method: method,
@@ -122,53 +224,149 @@ class PicaApi {
             }
           }
           await _settings.clearSession(keepCredentials: true);
-          throw const PicaApiException(
-            '哔咔登录已失效，请重新登录',
-            statusCode: 401,
-            isUnauthorized: true,
+          throw const _PicaRouteAttemptFailure(
+            PicaApiException(
+              '哔咔登录已失效，请重新登录',
+              statusCode: 401,
+              isUnauthorized: true,
+            ),
+            allowFailover: false,
           );
         }
         if (status == 400 && rawMap != null) {
           final msg = jsonString(rawMap, 'message');
-          throw PicaApiException(
-            msg.isEmpty ? '哔咔请求被拒绝 (400)' : msg,
-            statusCode: 400,
+          throw _PicaRouteAttemptFailure(
+            PicaApiException(
+              msg.isEmpty ? '哔咔请求被拒绝 (400)' : msg,
+              statusCode: 400,
+            ),
+            allowFailover: false,
           );
         }
-        if (status >= 500 && status < 600 && attempt < 2) {
-          await Future<void>.delayed(
-            Duration(milliseconds: 500 * (attempt + 1)),
+        final retryableBody = status == 200 && rawMap == null;
+        if (_isRetryableStatus(status) || retryableBody) {
+          if (attempt < maxRetries) {
+            final delay = _retryDelayFor(attempt);
+            if (delay > Duration.zero) await Future<void>.delayed(delay);
+            continue;
+          }
+          throw _PicaRouteAttemptFailure(
+            retryableBody
+                ? const PicaApiException('哔咔服务器返回异常响应，请重试或切换线路')
+                : _statusException(status),
+            allowFailover: true,
           );
-          continue;
         }
-        throw PicaApiException('哔咔服务异常 (HTTP $status)', statusCode: status);
-      } on PicaApiException {
+        throw _PicaRouteAttemptFailure(
+          _statusException(status),
+          allowFailover: false,
+        );
+      } on _PicaRouteAttemptFailure {
         rethrow;
+      } on PicaApiException catch (e) {
+        throw _PicaRouteAttemptFailure(e, allowFailover: false);
       } on DioException catch (e) {
-        lastError = e;
-        final retryable =
-            e.type == DioExceptionType.connectionTimeout ||
-            e.type == DioExceptionType.sendTimeout ||
-            e.type == DioExceptionType.receiveTimeout ||
-            e.type == DioExceptionType.connectionError ||
-            e.error is HandshakeException;
-        if (retryable && attempt < 2) {
-          await Future<void>.delayed(
-            Duration(milliseconds: 500 * (attempt + 1)),
-          );
+        final classified = _classifyDioException(e);
+        if (classified.retryable && attempt < maxRetries) {
+          final delay = _retryDelayFor(attempt);
+          if (delay > Duration.zero) await Future<void>.delayed(delay);
           continue;
         }
-        final msg = switch (e.type) {
-          DioExceptionType.connectionTimeout ||
-          DioExceptionType.receiveTimeout ||
-          DioExceptionType.sendTimeout => '连接哔咔服务器超时，可在网络设置切换线路或开启代理',
-          DioExceptionType.connectionError => '无法连接哔咔服务器，请切换线路或检查代理',
-          _ => e.message ?? e.toString(),
-        };
-        throw PicaApiException(msg);
+        throw _PicaRouteAttemptFailure(
+          classified.exception,
+          allowFailover: classified.retryable,
+        );
       }
     }
-    throw PicaApiException('请求哔咔失败: $lastError');
+    throw const _PicaRouteAttemptFailure(
+      PicaApiException('哔咔服务器暂时繁忙，请重试或切换线路'),
+      allowFailover: true,
+    );
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? query,
+    Map<String, dynamic>? body,
+    bool requireAuth = true,
+    bool allowRelogin = true,
+    String? baseUrlOverride,
+  }) async {
+    if (requireAuth && !_settings.isLoggedIn) {
+      throw const PicaApiException('请先登录哔咔账号', isUnauthorized: true);
+    }
+    final cleanPath = path.startsWith('/') ? path.substring(1) : path;
+    final queryStr = query == null || query.isEmpty
+        ? ''
+        : Uri(
+            queryParameters: query.map((k, v) => MapEntry(k, v.toString())),
+          ).query;
+    final pathWithQuery = queryStr.isEmpty ? cleanPath : '$cleanPath?$queryStr';
+    final primaryBaseUrl = baseUrlOverride ?? _settings.activeBaseUrl;
+
+    try {
+      return await _requestOnBaseUrl(
+        baseUrl: primaryBaseUrl,
+        method: method,
+        path: path,
+        cleanPath: cleanPath,
+        pathWithQuery: pathWithQuery,
+        query: query,
+        body: body,
+        requireAuth: requireAuth,
+        allowRelogin: allowRelogin,
+        baseUrlOverride: baseUrlOverride,
+        maxRetries: _defaultRetryDelays.length,
+      );
+    } on _PicaRouteAttemptFailure catch (primaryFailure) {
+      final fallbackBaseUrl = _fallbackOfficialBaseUrl(baseUrlOverride);
+      if (!primaryFailure.allowFailover ||
+          fallbackBaseUrl == null ||
+          fallbackBaseUrl == primaryBaseUrl) {
+        throw primaryFailure.exception;
+      }
+      unawaited(
+        AppLogger.instance.recordWarning(
+          '主线路请求失败 (${primaryFailure.exception.message})，自动切换备用官方线路重试: $cleanPath',
+          source: 'pica_api.route_failover',
+        ),
+      );
+      try {
+        return await _requestOnBaseUrl(
+          baseUrl: fallbackBaseUrl,
+          method: method,
+          path: path,
+          cleanPath: cleanPath,
+          pathWithQuery: pathWithQuery,
+          query: query,
+          body: body,
+          requireAuth: requireAuth,
+          allowRelogin: allowRelogin,
+          baseUrlOverride: fallbackBaseUrl,
+          maxRetries: 1,
+        );
+      } on _PicaRouteAttemptFailure catch (fallbackFailure) {
+        throw fallbackFailure.exception;
+      }
+    }
+  }
+
+  Future<List<T>> _fetchPagesBatched<T>(
+    List<int> pages,
+    Future<T> Function(int page) fetcher, {
+    int batchSize = _pageBatchConcurrency,
+  }) async {
+    final results = <T>[];
+    for (var i = 0; i < pages.length; i += batchSize) {
+      final end = math.min(i + batchSize, pages.length);
+      final chunk = pages.sublist(i, end);
+      final chunkResults = await Future.wait([
+        for (final p in chunk) fetcher(p),
+      ]);
+      results.addAll(chunkResults);
+    }
+    return results;
   }
 
   Future<String?> _trySilentRelogin() {
@@ -368,27 +566,40 @@ class PicaApi {
   }
 
   Future<List<PicaComicSummary>> getLeaderboard(
-    PicaLeaderboardPeriod period,
-  ) async {
+    PicaLeaderboardPeriod period, {
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _leaderboardCache.containsKey(period)) {
+      return _leaderboardCache[period]!;
+    }
     final raw = await _request(
       'GET',
       'comics/leaderboard',
       query: {'tt': period.apiValue, 'ct': 'VC'},
     );
     final docs = jsonList(jsonMap(raw, 'data'), 'comics');
-    return [
+    final list = [
       for (final item in docs.whereType<Map>())
         PicaComicSummary.fromJson(Map<String, dynamic>.from(item)),
     ];
+    _leaderboardCache[period] = list;
+    return list;
   }
 
-  Future<List<PicaComicSummary>> getRandomComics() async {
+  Future<List<PicaComicSummary>> getRandomComics({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _cachedRandomComics != null) {
+      return _cachedRandomComics!;
+    }
     final raw = await _request('GET', 'comics/random');
     final docs = jsonList(jsonMap(raw, 'data'), 'comics');
-    return [
+    final list = [
       for (final item in docs.whereType<Map>())
         PicaComicSummary.fromJson(Map<String, dynamic>.from(item)),
     ];
+    _cachedRandomComics = list;
+    return list;
   }
 
   Future<PicaComicDetail> getComicDetail(String comicId) async {
@@ -424,10 +635,9 @@ class PicaApi {
         PicaEpisode.fromJson(Map<String, dynamic>.from(item)),
     ];
     if (totalPages > 1) {
-      final rest = await Future.wait([
-        for (var p = 2; p <= totalPages; p++)
-          _request('GET', 'comics/$id/eps', query: {'page': p}),
-      ]);
+      final rest = await _fetchPagesBatched([
+        for (var p = 2; p <= totalPages; p++) p,
+      ], (p) => _request('GET', 'comics/$id/eps', query: {'page': p}));
       for (final raw in rest) {
         final map = jsonMap(jsonMap(raw, 'data'), 'eps');
         for (final item in jsonList(map, 'docs').whereType<Map>()) {
@@ -478,14 +688,14 @@ class PicaApi {
 
     collectDocs(pagesMap);
     if (totalPages > 1) {
-      final rest = await Future.wait([
-        for (var p = 2; p <= totalPages; p++)
-          _request(
-            'GET',
-            'comics/$comicId/order/$order/pages',
-            query: {'page': p},
-          ),
-      ]);
+      final rest = await _fetchPagesBatched(
+        [for (var p = 2; p <= totalPages; p++) p],
+        (p) => _request(
+          'GET',
+          'comics/$comicId/order/$order/pages',
+          query: {'page': p},
+        ),
+      );
       for (final raw in rest) {
         collectDocs(jsonMap(jsonMap(raw, 'data'), 'pages'));
       }
@@ -519,16 +729,24 @@ class PicaApi {
   Future<List<Chapter>> getKiraChapters(
     String comicIdOrPathWord, {
     bool forceRefresh = false,
+    int? singleEpisodePagesCount,
   }) async {
     final comicId =
         PicaId.extractComicId(comicIdOrPathWord) ?? comicIdOrPathWord.trim();
     final eps = await getAllEpisodes(comicId, forceRefresh: forceRefresh);
+    final singleSize =
+        eps.length == 1 &&
+            singleEpisodePagesCount != null &&
+            singleEpisodePagesCount > 0
+        ? singleEpisodePagesCount
+        : 0;
     return [
       for (var i = 0; i < eps.length; i++)
         Chapter(
           uuid: PicaId.chapterUuid(comicId, eps[i].order),
           index: i,
           name: eps[i].title.isEmpty ? '第 ${eps[i].order} 话' : eps[i].title,
+          size: singleSize,
           ordered: eps[i].order,
           datetimeCreated: eps[i].updatedAt.isEmpty ? null : eps[i].updatedAt,
           prev: i > 0 ? PicaId.chapterUuid(comicId, eps[i - 1].order) : null,

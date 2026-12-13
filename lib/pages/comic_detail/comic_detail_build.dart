@@ -179,18 +179,40 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
     );
     final progress = _downloads.progressOf(widget.pathWord, chapter.uuid);
     final isSelected = _selectedChapterIds.contains(chapter.uuid);
+    final downloadedSummary = isDownloaded
+        ? _downloads.downloadedChapterSummary(widget.pathWord, chapter.uuid)
+        : null;
+    final singlePicaEpisodePages =
+        _isPica &&
+            _chapterTotal == 1 &&
+            _chapters.length == 1 &&
+            (_picaDetail?.pagesCount ?? 0) > 0
+        ? _picaDetail!.pagesCount
+        : 0;
+    final effectivePageCount = chapter.size > 0
+        ? chapter.size
+        : (downloadedSummary != null && downloadedSummary.pageCount > 0
+              ? downloadedSummary.pageCount
+              : singlePicaEpisodePages);
     final srInfo = _srChapterCacheInfo[chapter.uuid];
     final hasSrCache =
-        isDownloaded && srInfo != null && srInfo.isCompleteFor(chapter.size);
+        isDownloaded &&
+        srInfo != null &&
+        (effectivePageCount > 0
+            ? srInfo.isCompleteFor(effectivePageCount)
+            : srInfo.maxPages > 0);
 
-    // 已下载时右上角有勾选徽标，副标题仍显示页数即可
+    // 哔咔 /eps 不返回单话页数，size == 0 时不展示无意义的 "0P"，
+    // 已下载或单话特例则显示真实页数，其余传 null 由 ChapterCard 垂直居中标题。
     final subtitle = isDownloading && progress != null
         ? AppLocalizations.of(
             context,
           )!.comicDetailDownloadProgress(progress.completed, progress.total)
         : isQueued
         ? AppLocalizations.of(context)!.comicDetailQueued
-        : '${chapter.size}P';
+        : effectivePageCount > 0
+        ? '${effectivePageCount}P'
+        : null;
 
     return ChapterCard(
       name: chapter.name,
@@ -236,11 +258,20 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
   Widget _buildDetailActions(Comic comic) {
     final l10n = AppLocalizations.of(context)!;
     final buttonStyle = FilledButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      minimumSize: const Size(0, 40),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       visualDensity: VisualDensity.compact,
     );
     final picaCommentsCount = _picaDetail?.commentsCount ?? 0;
+    final commentLabel = _isPica && picaCommentsCount > 0
+        ? '${l10n.chapterCommentsComment}(${formatPopularCountL10n(l10n, picaCommentsCount)})'
+        : l10n.chapterCommentsComment;
+
+    Widget actionLabel(String text) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(text, maxLines: 1, softWrap: false),
+    );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -257,9 +288,9 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
                   _selectionMode
                       ? Icons.close
                       : Icons.download_for_offline_outlined,
-                  size: 18,
+                  size: 16,
                 ),
-                label: Text(
+                label: actionLabel(
                   _selectionMode
                       ? l10n.cancelButton
                       : l10n.downloadActionButton,
@@ -267,25 +298,19 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
                 style: buttonStyle,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: FilledButton.tonalIcon(
                 onPressed:
                     (!_isPica && (comic.uuid == null || comic.uuid!.isEmpty))
                     ? null
                     : _showComicComments,
-                icon: const Icon(Icons.forum_outlined, size: 18),
-                label: Text(
-                  _isPica && picaCommentsCount > 0
-                      ? '${l10n.chapterCommentsComment}($picaCommentsCount)'
-                      : l10n.chapterCommentsComment,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                icon: const Icon(Icons.forum_outlined, size: 16),
+                label: actionLabel(commentLabel),
                 style: buttonStyle,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: FilledButton.tonalIcon(
                 onPressed:
@@ -297,9 +322,9 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
                 // 用爱心区分「收藏」（服务端）与右上角的「书签」（本地）。
                 icon: Icon(
                   _isCollected ? Icons.favorite : Icons.favorite_border,
-                  size: 18,
+                  size: 16,
                 ),
-                label: Text(
+                label: actionLabel(
                   _isCollected
                       ? l10n.alreadyCollectedLabel
                       : l10n.collectButton,

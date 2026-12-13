@@ -8853,6 +8853,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'输入标签（也可在哔咔详情页长按任意标签快速屏蔽）'**
   String get picaFilterBlockedTagsHint;
+
+  /// No description provided for @bookshelfSwitchShelfTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换收藏夹'**
+  String get bookshelfSwitchShelfTooltip;
+
+  /// No description provided for @picaSectionLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'板块加载失败'**
+  String get picaSectionLoadFailed;
 }
 
 class _AppLocalizationsDelegate

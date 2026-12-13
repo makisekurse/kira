@@ -556,12 +556,35 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     });
 
     try {
-      final result = await _api.manga.getChapterList(
+      final rawResult = await _api.manga.getChapterList(
         widget.pathWord,
         group: targetGroup,
         offset: page * _pageSize,
       );
       if (!mounted) return;
+      final singlePages = _picaDetail?.pagesCount ?? 0;
+      final result =
+          _isPica &&
+              rawResult.total == 1 &&
+              rawResult.list.length == 1 &&
+              rawResult.list.first.size <= 0 &&
+              singlePages > 0
+          ? (
+              list: [
+                Chapter(
+                  uuid: rawResult.list.first.uuid,
+                  index: rawResult.list.first.index,
+                  name: rawResult.list.first.name,
+                  size: singlePages,
+                  datetimeCreated: rawResult.list.first.datetimeCreated,
+                  prev: rawResult.list.first.prev,
+                  next: rawResult.list.first.next,
+                  ordered: rawResult.list.first.ordered,
+                ),
+              ],
+              total: rawResult.total,
+            )
+          : rawResult;
       _chapterPageCache[cacheKey] = result;
       setState(() {
         _chapters = result.list;

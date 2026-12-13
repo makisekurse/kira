@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kira/api/pica/pica_api.dart';
 import 'package:kira/api/pica/pica_signer.dart';
 import 'package:kira/backup/backup_category.dart';
 import 'package:kira/models/general_settings.dart';
@@ -10,6 +15,31 @@ import 'package:kira/utils/pica_id.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
+
+class _FakePicaAdapter implements HttpClientAdapter {
+  _FakePicaAdapter(this.handler);
+
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) => handler(options);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _jsonBody(Map<String, dynamic> data, {int statusCode = 200}) =>
+    ResponseBody.fromString(
+      jsonEncode(data),
+      statusCode,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,9 +55,15 @@ void main() {
     await general.initFromPrefs(prefs);
     pica = PicaSettings()..resetPrefsCache();
     await pica.initFromPrefs(prefs);
+    PicaApi()
+      ..clearCaches()
+      ..configureForTest();
   });
 
   tearDown(() {
+    PicaApi()
+      ..clearCaches()
+      ..configureForTest();
     teardownSecureCredentialStoreForTest();
   });
 
@@ -125,6 +161,154 @@ void main() {
         staticRef.resolveUrl(PicaApiRoute.picacomic),
         'https://storage-b.picacomic.com/static/foo/bar.png',
       );
+    });
+
+    test('PicaComicSummary.toKiraComic 对重复分类与标签按大小写无关去重', () {
+      const summary = PicaComicSummary(
+        id: 'dup-1',
+        title: '雪山素女',
+        categories: ['SM', '強暴', 'SM'],
+        tags: ['sm', '強暴', '古風'],
+        thumb: PicaImageRef(fileServer: 'https://s.example.com', path: '1.jpg'),
+      );
+      final comic = summary.toKiraComic(PicaApiRoute.picacomic);
+      expect(comic.themes.map((t) => t.name).toList(), ['SM', '強暴', '古風']);
+      expect(comic.themes.first.pathWord, PicaId.categoryThemePathWord('SM'));
+      expect(comic.themes.last.pathWord, PicaId.tagThemePathWord('古風'));
+    });
+  });
+
+  group('PicaApi 502 重试、双线路容灾、缓存与分页限流', () {
+    Dio buildDio(_FakePicaAdapter adapter) {
+      final dio = Dio(
+        BaseOptions(validateStatus: (status) => status != null && status < 600),
+      );
+      dio.httpClientAdapter = adapter;
+      return dio;
+    }
+
+    test('502 瞬时失败自动退避重试并在主线路全部失败时自动容灾切至备用官方线路', () async {
+      await pica.setApiRoute(PicaApiRoute.go2778);
+      await pica.saveSession(email: 'a@b.c', password: 'pw', token: 'tok');
+
+      final requestedHosts = <String>[];
+      final dio = buildDio(
+        _FakePicaAdapter((options) async {
+          requestedHosts.add(options.uri.host);
+          if (options.uri.host == 'picaapi.go2778.com') {
+            return _jsonBody({'error': 'bad gateway'}, statusCode: 502);
+          }
+          return _jsonBody({
+            'code': 200,
+            'data': {
+              'comics': [
+                {
+                  '_id': 'rank-1',
+                  'title': '容灾成功作品',
+                  'thumb': {
+                    'fileServer': 'https://img.picacomic.com',
+                    'path': 'a.jpg',
+                  },
+                },
+              ],
+            },
+          });
+        }),
+      );
+      PicaApi().configureForTest(dio: dio, retryDelays: const [Duration.zero]);
+
+      final list = await PicaApi().getLeaderboard(PicaLeaderboardPeriod.h24);
+      expect(list.map((e) => e.title), ['容灾成功作品']);
+      // 主线路 1 次首次 + 3 次重试 = 4 次，随后切至官方备用线路成功。
+      expect(requestedHosts.where((h) => h == 'picaapi.go2778.com').length, 4);
+      expect(
+        requestedHosts.where((h) => h == 'picaapi.picacomic.com').length,
+        1,
+      );
+
+      // 再次调用直接命中内存缓存，不发网络请求。
+      final countBeforeCache = requestedHosts.length;
+      final cached = await PicaApi().getLeaderboard(PicaLeaderboardPeriod.h24);
+      expect(cached.length, 1);
+      expect(requestedHosts.length, countBeforeCache);
+    });
+
+    test('双线路均返回 502 时收敛为友好中文提示，不透出原始 Dio 英文文案', () async {
+      await pica.setApiRoute(PicaApiRoute.go2778);
+      await pica.saveSession(email: 'a@b.c', password: 'pw', token: 'tok');
+
+      final dio = buildDio(
+        _FakePicaAdapter((_) async {
+          return _jsonBody({'message': 'bad gateway'}, statusCode: 502);
+        }),
+      );
+      PicaApi().configureForTest(dio: dio, retryDelays: const [Duration.zero]);
+
+      await expectLater(
+        () => PicaApi().getRandomComics(forceRefresh: true),
+        throwsA(
+          isA<PicaApiException>()
+              .having((e) => e.statusCode, 'statusCode', 502)
+              .having((e) => e.message, 'message', contains('502'))
+              .having(
+                (e) => e.message,
+                'message',
+                isNot(contains('validateStatus')),
+              ),
+        ),
+      );
+    });
+
+    test('多页章节分页请求受批量并发度上限约束，且单话可补填总页数', () async {
+      await pica.saveSession(email: 'a@b.c', password: 'pw', token: 'tok');
+
+      var inFlight = 0;
+      var maxInFlight = 0;
+      final dio = buildDio(
+        _FakePicaAdapter((options) async {
+          inFlight++;
+          if (inFlight > maxInFlight) maxInFlight = inFlight;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          inFlight--;
+          final page = int.parse(options.queryParameters['page'].toString());
+          if (options.path.contains('single-comic')) {
+            return _jsonBody({
+              'code': 200,
+              'data': {
+                'eps': {
+                  'pages': 1,
+                  'docs': [
+                    {'_id': 'ep1', 'title': '全一话', 'order': 1},
+                  ],
+                },
+              },
+            });
+          }
+          return _jsonBody({
+            'code': 200,
+            'data': {
+              'eps': {
+                'pages': 7,
+                'docs': [
+                  {'_id': 'ep-$page', 'title': '第$page话', 'order': page},
+                ],
+              },
+            },
+          });
+        }),
+      );
+      PicaApi().configureForTest(dio: dio, retryDelays: const [Duration.zero]);
+
+      final eps = await PicaApi().getAllEpisodes('multi-comic');
+      expect(eps.length, 7);
+      expect(maxInFlight, lessThanOrEqualTo(3));
+
+      final singleChapters = await PicaApi().getKiraChapters(
+        'single-comic',
+        singleEpisodePagesCount: 480,
+      );
+      expect(singleChapters.length, 1);
+      expect(singleChapters.first.size, 480);
     });
   });
 

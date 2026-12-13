@@ -203,20 +203,24 @@ class RankingExtra {
 
 /// Extra data for [PicaComicListPage] route.
 class PicaComicListExtra {
+  final PicaComicListMode mode;
   final String? title;
   final String? category;
   final String? tag;
   final String? author;
   final String? chineseTeam;
   final PicaSortType initialSort;
+  final PicaLeaderboardPeriod initialPeriod;
 
   const PicaComicListExtra({
+    this.mode = PicaComicListMode.comics,
     this.title,
     this.category,
     this.tag,
     this.author,
     this.chineseTeam,
     this.initialSort = PicaSortType.dd,
+    this.initialPeriod = PicaLeaderboardPeriod.h24,
   });
 }
 
@@ -641,12 +645,14 @@ GoRouter createAppRouter() {
         builder: (_, state) {
           final extra = state.extra as PicaComicListExtra?;
           return PicaComicListPage(
+            mode: extra?.mode ?? PicaComicListMode.comics,
             title: extra?.title,
             category: extra?.category,
             tag: extra?.tag,
             author: extra?.author,
             chineseTeam: extra?.chineseTeam,
             initialSort: extra?.initialSort ?? PicaSortType.dd,
+            initialPeriod: extra?.initialPeriod ?? PicaLeaderboardPeriod.h24,
           );
         },
       ),

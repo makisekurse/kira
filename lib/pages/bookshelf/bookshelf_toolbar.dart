@@ -17,11 +17,58 @@ extension _BookshelfToolbar on _BookshelfPageState {
     return 6.0 + 40.0 + 8.0 + 36.0 + 6.0;
   }
 
-  IconData _viewModeIcon(_BookshelfViewMode mode) => switch (mode) {
-    _BookshelfViewMode.grid3 => Icons.grid_view_rounded,
-    _BookshelfViewMode.grid4 => Icons.apps_rounded,
-    _BookshelfViewMode.list => Icons.view_agenda_outlined,
-  };
+  Widget _buildShelfSwitcherButton(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    return PopupMenuButton<bool>(
+      key: const ValueKey('bookshelf-switch-shelf-btn'),
+      tooltip: l10n.bookshelfSwitchShelfTooltip,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      icon: Icon(
+        Icons.swap_horiz_rounded,
+        size: AppIconSize.lg,
+        color: _showPicaShelf ? cs.primary : null,
+      ),
+      onSelected: _setShowPicaShelf,
+      itemBuilder: (context) => [
+        PopupMenuItem<bool>(
+          key: const ValueKey('bookshelf-shelf-option-default'),
+          value: false,
+          child: Row(
+            children: [
+              const Icon(Icons.menu_book_rounded, size: AppIconSize.md),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text(l10n.picaBookshelfDefaultTab)),
+              if (!_showPicaShelf)
+                Icon(
+                  Icons.check_rounded,
+                  size: AppIconSize.md,
+                  color: cs.primary,
+                ),
+            ],
+          ),
+        ),
+        PopupMenuItem<bool>(
+          key: const ValueKey('bookshelf-shelf-option-pica'),
+          value: true,
+          child: Row(
+            children: [
+              const Icon(Icons.bolt_rounded, size: AppIconSize.md),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text(l10n.picaBookshelfTab)),
+              if (_showPicaShelf)
+                Icon(
+                  Icons.check_rounded,
+                  size: AppIconSize.md,
+                  color: cs.primary,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _buildToolbar(BuildContext context, double hp) {
     final l10n = AppLocalizations.of(context)!;
@@ -92,17 +139,8 @@ extension _BookshelfToolbar on _BookshelfPageState {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.xs),
-                IconButton(
-                  key: const ValueKey('bookshelf-view-mode-btn'),
-                  tooltip: l10n.bookshelfSwitchViewTooltip,
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
-                  ),
-                  icon: Icon(_viewModeIcon(_viewMode), size: AppIconSize.lg),
-                  onPressed: _cycleViewMode,
-                ),
+                if (!_picaSettings.hideEntry)
+                  _buildShelfSwitcherButton(context),
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -271,18 +309,6 @@ extension _BookshelfToolbar on _BookshelfPageState {
                         unawaited(_confirmMarkAllUpdatesSeen(context)),
                   ),
                 ],
-                if (!PicaSettings().hideEntry) ...[
-                  const SizedBox(width: AppSpacing.sm),
-                  ChoiceChip(
-                    key: const ValueKey('bookshelf-source-pica'),
-                    avatar: const Icon(Icons.bolt_rounded, size: 15),
-                    label: Text(l10n.picaBookshelfTab),
-                    selected: false,
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onSelected: (_) => _setState(() => _showPicaShelf = true),
-                  ),
-                ],
               ],
             ),
           ),
@@ -373,21 +399,21 @@ extension _BookshelfToolbar on _BookshelfPageState {
                   AppSpacing.lg,
                   AppSpacing.sm,
                 ),
-                child: SegmentedButton<_BookshelfViewMode>(
+                child: SegmentedButton<BookshelfViewMode>(
                   showSelectedIcon: false,
                   segments: [
                     ButtonSegment(
-                      value: _BookshelfViewMode.grid3,
+                      value: BookshelfViewMode.grid3,
                       icon: const Icon(Icons.grid_view_rounded, size: 18),
                       label: Text(l10n.bookshelfViewGrid3),
                     ),
                     ButtonSegment(
-                      value: _BookshelfViewMode.grid4,
+                      value: BookshelfViewMode.grid4,
                       icon: const Icon(Icons.apps_rounded, size: 18),
                       label: Text(l10n.bookshelfViewGrid4),
                     ),
                     ButtonSegment(
-                      value: _BookshelfViewMode.list,
+                      value: BookshelfViewMode.list,
                       icon: const Icon(Icons.view_agenda_outlined, size: 18),
                       label: Text(l10n.bookshelfViewList),
                     ),

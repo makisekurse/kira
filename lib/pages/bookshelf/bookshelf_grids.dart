@@ -94,7 +94,7 @@ extension _BookshelfGrids on _BookshelfPageState {
     double hp,
     List<BookshelfItem> visible,
   ) {
-    if (_viewMode == _BookshelfViewMode.list) {
+    if (_viewMode == BookshelfViewMode.list) {
       return _buildComicList(context, hp, visible);
     }
     return _buildComicGrid(context, hp, visible);
@@ -106,7 +106,7 @@ extension _BookshelfGrids on _BookshelfPageState {
     List<BookshelfItem> visible,
   ) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final compact = _viewMode == _BookshelfViewMode.grid4;
+    final compact = _viewMode == BookshelfViewMode.grid4;
     final skeletonCount = _loadingMore ? (compact ? 8 : 6) : 0;
     final totalCount = visible.length + skeletonCount;
     final delegate = compact
