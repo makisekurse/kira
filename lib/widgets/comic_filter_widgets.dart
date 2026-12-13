@@ -6,6 +6,7 @@ import '../api/api_client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/comic.dart' as comic_model;
 import '../models/general_settings.dart';
+import '../models/pica_settings.dart';
 import '../models/user_manager.dart';
 import '../pages/comic_filter_page.dart';
 import '../theme/app_icon_sizes.dart';
@@ -13,6 +14,7 @@ import '../theme/app_spacing.dart';
 import '../utils/comic_blocked_theme_syncer.dart';
 import '../utils/comic_content_filter.dart';
 import '../utils/comic_theme_index.dart';
+import '../utils/pica_id.dart';
 import '../utils/toast.dart';
 import 'app_confirm_dialog.dart';
 import 'app_sheet.dart';
@@ -68,16 +70,51 @@ Future<void> showComicFilterSheet(
   );
 }
 
-/// 长按题材标签时的快捷屏蔽 / 取消屏蔽确认框。
+/// 长按题材/分区/标签时的快捷屏蔽 / 取消屏蔽确认框（统一支持表站与哔咔）。
 Future<bool> confirmToggleComicThemeBlock(
   BuildContext context, {
   required String pathWord,
   required String displayName,
 }) async {
+  final picaParsed = PicaId.parseThemePathWord(pathWord);
+  final l10n = AppLocalizations.of(context)!;
+  if (picaParsed != null) {
+    final pica = PicaSettings();
+    final name = displayName.trim().isEmpty
+        ? picaParsed.label
+        : displayName.trim();
+    final currentlyBlocked = picaParsed.isCategory
+        ? pica.isCategoryBlocked(picaParsed.label)
+        : pica.isTagBlocked(picaParsed.label);
+
+    final confirmed = await showConfirmDialog(
+      context,
+      title: currentlyBlocked
+          ? l10n.comicFilterToggleTagUnblockTitle(name)
+          : l10n.comicFilterToggleTagBlockTitle(name),
+      content: currentlyBlocked
+          ? l10n.comicFilterToggleTagUnblockContent
+          : l10n.comicFilterToggleTagBlockContent,
+      confirmLabel: l10n.confirmButton,
+    );
+    if (!confirmed) return false;
+
+    final nowBlocked = picaParsed.isCategory
+        ? await pica.toggleBlockedCategory(picaParsed.label)
+        : await pica.toggleBlockedTag(picaParsed.label);
+    if (!context.mounted) return nowBlocked;
+    showToast(
+      context,
+      nowBlocked
+          ? l10n.comicFilterTagBlockedToast(name)
+          : l10n.comicFilterTagUnblockedToast(name),
+    );
+    return nowBlocked;
+  }
+
   final normalized = GeneralSettings.normalizeThemePathWord(pathWord);
   if (normalized.isEmpty) return false;
   final settings = GeneralSettings();
-  final l10n = AppLocalizations.of(context)!;
   final name = displayName.trim().isEmpty ? normalized : displayName.trim();
   final currentlyBlocked = ComicContentFilter.isThemeInBlocklist(
     normalized,

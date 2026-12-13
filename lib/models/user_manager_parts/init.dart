@@ -190,6 +190,7 @@ extension UserManagerInitPart on UserManager {
     await comment.initFromPrefs(prefs);
     await theme.initFromPrefs(prefs, persistMigrations: persistMigrations);
     await network.initFromPrefs(prefs, persistMigrations: persistMigrations);
+    await pica.initFromPrefs(prefs);
     // loginSource is loaded late above; never infer COPY from token presence.
     if (revision != _accountRevision) return;
     _beginCopyAccountSuppression();
@@ -222,6 +223,7 @@ extension UserManagerInitPart on UserManager {
     comment.removeListener(_onSubStoreChanged);
     theme.removeListener(_onSubStoreChanged);
     network.removeListener(_onSubStoreChanged);
+    pica.removeListener(_onSubStoreChanged);
     copyAccount.removeListener(_onCopyAccountChanged);
     general.addListener(_onSubStoreChanged);
     reader.addListener(_onSubStoreChanged);
@@ -229,6 +231,7 @@ extension UserManagerInitPart on UserManager {
     comment.addListener(_onSubStoreChanged);
     theme.addListener(_onSubStoreChanged);
     network.addListener(_onSubStoreChanged);
+    pica.addListener(_onSubStoreChanged);
     copyAccount.addListener(_onCopyAccountChanged);
 
     _notifyListeners();

@@ -8,12 +8,15 @@ import '../../models/chapter.dart';
 import '../../models/chapter_comment.dart';
 import '../../models/comic.dart';
 import '../../models/comic_comment.dart';
+import '../../models/pica_settings.dart';
 import '../../utils/app_dio.dart';
 import '../../utils/chapter_comment_paging.dart';
 import '../../utils/comment_text.dart';
 import '../../utils/json_helpers.dart';
 import '../../utils/network_error.dart';
+import '../../utils/pica_id.dart';
 import '../api_transport.dart';
+import '../pica/pica_api.dart';
 
 class MangaApi {
   final ApiTransport _t;
@@ -485,6 +488,10 @@ class MangaApi {
 
   // 5. Comic detail
   Future<Comic> getComicDetail(String pathWord) async {
+    if (PicaId.isPica(pathWord)) {
+      final detail = await PicaApi().getComicDetail(pathWord);
+      return detail.toKiraComic(PicaSettings().effectiveImageRoute);
+    }
     final data = await _t.get(
       '/api/v3/comic2/$pathWord',
       params: {'platform': 3},
@@ -494,6 +501,7 @@ class MangaApi {
 
   // 6. User status query
   Future<Map<String, dynamic>> getComicQuery(String pathWord) async {
+    if (PicaId.isPica(pathWord)) return const {};
     return _t.get('/api/v3/comic2/$pathWord/query');
   }
 
@@ -504,6 +512,13 @@ class MangaApi {
     int limit = 100,
     int offset = 0,
   }) async {
+    if (PicaId.isPica(pathWord)) {
+      final all = await PicaApi().getKiraChapters(pathWord);
+      final slice = offset >= all.length
+          ? const <Chapter>[]
+          : all.skip(offset).take(limit).toList();
+      return (list: slice, total: all.length);
+    }
     final data = await _t.get(
       '/api/v3/comic/$pathWord/group/$group/chapters',
       params: {'limit': limit, 'offset': offset},
@@ -539,6 +554,13 @@ class MangaApi {
     String chapterUuid, {
     bool forceRefresh = false,
   }) async {
+    if (PicaId.isPica(pathWord) || PicaId.isPica(chapterUuid)) {
+      return PicaApi().getChapterDetail(
+        pathWord,
+        chapterUuid,
+        forceRefresh: forceRefresh,
+      );
+    }
     final cacheKey = _chapterDetailCacheKey(pathWord, chapterUuid);
     if (!forceRefresh) {
       final cached = await _t.cache.get(cacheKey);
@@ -582,6 +604,9 @@ class MangaApi {
     int limit = 30,
     int offset = 0,
   }) async {
+    if (PicaId.isPica(chapterId)) {
+      return (list: const <ChapterComment>[], total: 0);
+    }
     final host = _t.user.copyApiHost;
     final resp = await _t.commentDio.get(
       'https://$host/api/v3/roasts',
@@ -612,6 +637,9 @@ class MangaApi {
     String chapterId, {
     int? pages,
   }) async {
+    if (PicaId.isPica(chapterId)) {
+      return (list: const <ChapterComment>[], total: 0);
+    }
     final pageCount = normalizeChapterCommentPages(
       pages ?? _t.user.commentInitialPages,
     );

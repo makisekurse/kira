@@ -33,6 +33,7 @@ class SecureCredentialStore {
   static const _keyBackupPassword = 'backup_password_v1';
   static const _keyBackupRollbackKey = 'backup_rollback_key_v1';
   static const _keyCopyAccount = 'copy_account_v1';
+  static const _keyPicaAccount = 'pica_account_v1';
 
   /// Historical prefix, now used for the primary plaintext credential records.
   static const preferencePrefix = 'secure_mirror_';
@@ -49,6 +50,7 @@ class SecureCredentialStore {
     _keyBackupPassword,
     _keyBackupRollbackKey,
     _keyCopyAccount,
+    _keyPicaAccount,
   };
   static const _allKeys = {..._credentialKeys, _keyMigrated};
   static const legacyMigrationKeys = _allKeys;
@@ -246,6 +248,10 @@ class SecureCredentialStore {
   /// record also carries the explicit logout and legacy-import markers.
   Future<void> writeCopyAccountRecord(String value) =>
       _write(_keyCopyAccount, value);
+
+  Future<String?> readPicaAccount() => _read(_keyPicaAccount);
+  Future<void> writePicaAccount(String? value) =>
+      _writeOptional(_keyPicaAccount, value);
 
   Future<void> writeWebDavCredentials(String? value) =>
       _writeOptional(_keyWebDavCredentials, value);

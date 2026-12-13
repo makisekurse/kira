@@ -19,6 +19,7 @@ import 'general_settings.dart';
 import 'network_proxy_types.dart';
 import 'network_settings.dart';
 import 'novel_reader_status_settings.dart';
+import 'pica_settings.dart';
 import 'reader_settings.dart';
 import 'secure_credential_store.dart';
 import 'theme_settings.dart';
@@ -53,11 +54,13 @@ class UserManager extends ChangeNotifier {
   final comment = CommentSettings();
   final theme = ThemeSettings();
   final network = NetworkSettings();
+  final pica = PicaSettings();
   final CopyAccountStore _copyAccount = CopyAccountStore();
 
   CopyAccountStore get copyAccount => _copyAccount;
   String? get copyToken => copyAccount.token;
   bool get isCopyLoggedIn => copyAccount.isLoggedIn;
+  bool get isPicaLoggedIn => pica.isLoggedIn;
 
   // ── Backward-compat constant re-exports ────────────────────────────
   // These delegate to the canonical definitions in each sub-store so

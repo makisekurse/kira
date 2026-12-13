@@ -1,6 +1,9 @@
 import '../models/comic.dart' as comic_model;
 import '../models/general_settings.dart';
+import '../models/pica_models.dart';
+import '../models/pica_settings.dart';
 import 'comic_theme_index.dart';
+import 'pica_id.dart';
 import 'zh_search_normalizer.dart';
 
 /// 单部漫画命中的屏蔽原因（供详情页提示或调试诊断使用）。
@@ -27,7 +30,12 @@ class ComicFilterMatch {
     final labels = <String>[];
     final seen = <String>{};
     for (final pw in matchedThemePathWords) {
-      final label = themeNameLookup[pw] ?? index.displayNameForTheme(pw) ?? pw;
+      final picaParsed = PicaId.parseThemePathWord(pw);
+      final label =
+          picaParsed?.label ??
+          themeNameLookup[pw] ??
+          index.displayNameForTheme(pw) ??
+          pw;
       if (seen.add(label)) labels.add(label);
     }
     final keyword = matchedKeyword?.trim();
@@ -38,7 +46,7 @@ class ComicFilterMatch {
   }
 }
 
-/// 漫画找漫场景的内容屏蔽匹配引擎（官方题材标签 + 本地标签索引 + 自定义关键词）。
+/// 漫画找漫场景的内容屏蔽匹配引擎（官方题材标签 + 本地标签索引 + 自定义关键词 + 哔咔分区/标签）。
 ///
 /// 性能约定：
 /// - 标签匹配通过 `Set<String>` 在 O(1) 内完成；
@@ -79,8 +87,19 @@ abstract final class ComicContentFilter {
       ],
   };
 
-  /// 判断单个题材 `pathWord` 当前是否已加入屏蔽列表（忽略总开关，供管理/芯片状态用）。
-  static bool isThemeInBlocklist(String pathWord, {GeneralSettings? settings}) {
+  /// 判断单个题材 `pathWord`（支持表站题材与 `pica_cat:` / `pica_tag:`）是否已加入屏蔽列表。
+  static bool isThemeInBlocklist(
+    String pathWord, {
+    GeneralSettings? settings,
+    PicaSettings? picaSettings,
+  }) {
+    final picaParsed = PicaId.parseThemePathWord(pathWord);
+    if (picaParsed != null) {
+      final pica = picaSettings ?? PicaSettings();
+      return picaParsed.isCategory
+          ? pica.isCategoryBlocked(picaParsed.label)
+          : pica.isTagBlocked(picaParsed.label);
+    }
     final normalized = GeneralSettings.normalizeThemePathWord(pathWord);
     if (normalized.isEmpty) return false;
     final store = settings ?? GeneralSettings();
@@ -115,6 +134,144 @@ abstract final class ComicContentFilter {
     };
   }
 
+  static Set<String> _normalizePicaLabels(Set<String> labels) {
+    if (labels.isEmpty) return const <String>{};
+    return {
+      for (final raw in labels)
+        if (PicaId.normalizeLabel(raw).isNotEmpty) PicaId.normalizeLabel(raw),
+    };
+  }
+
+  /// 判断单部哔咔漫画是否命中屏蔽规则（哔咔分区黑名单 + 哔咔标签屏蔽 + 跨源关键词）。
+  static ComicFilterMatch? matchPicaComic(
+    PicaComicSummary comic, {
+    GeneralSettings? settings,
+    PicaSettings? picaSettings,
+    Set<String> exemptCategories = const {},
+    Set<String> exemptTags = const {},
+  }) {
+    final store = settings ?? GeneralSettings();
+    if (!store.comicFilterEnabled) return null;
+    final pica = picaSettings ?? PicaSettings();
+    final compiledKeywords = _compileKeywords(store);
+    if (!pica.hasBlockedRules && compiledKeywords.isEmpty) return null;
+    return _matchPicaPrepared(
+      comic,
+      blockedCategories: pica.blockedCategoryNormSet,
+      blockedTags: pica.blockedTagNormSet,
+      compiledKeywords: compiledKeywords,
+      exemptCategories: _normalizePicaLabels(exemptCategories),
+      exemptTags: _normalizePicaLabels(exemptTags),
+    );
+  }
+
+  static ComicFilterMatch? _matchPicaPrepared(
+    PicaComicSummary comic, {
+    required Set<String> blockedCategories,
+    required Set<String> blockedTags,
+    required List<({String kw, bool isAscii, String display})> compiledKeywords,
+    required Set<String> exemptCategories,
+    required Set<String> exemptTags,
+  }) {
+    List<String>? matched;
+    if (blockedCategories.isNotEmpty) {
+      for (final cat in comic.categories) {
+        final norm = PicaId.normalizeLabel(cat);
+        if (norm.isNotEmpty &&
+            blockedCategories.contains(norm) &&
+            !exemptCategories.contains(norm)) {
+          (matched ??= <String>[]).add(PicaId.categoryThemePathWord(cat));
+        }
+      }
+    }
+    if (blockedTags.isNotEmpty) {
+      for (final tag in comic.tags) {
+        final norm = PicaId.normalizeLabel(tag);
+        if (norm.isNotEmpty &&
+            blockedTags.contains(norm) &&
+            !exemptTags.contains(norm)) {
+          (matched ??= <String>[]).add(PicaId.tagThemePathWord(tag));
+        }
+      }
+    }
+    if (matched != null) {
+      return ComicFilterMatch(matchedThemePathWords: matched);
+    }
+
+    if (compiledKeywords.isEmpty) return null;
+    final haystackBuf = StringBuffer();
+    void appendPart(String part) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) return;
+      if (haystackBuf.isNotEmpty) haystackBuf.write(' ');
+      haystackBuf.write(trimmed);
+    }
+
+    appendPart(comic.title);
+    appendPart(comic.author);
+    for (final cat in comic.categories) {
+      appendPart(cat);
+    }
+    for (final tag in comic.tags) {
+      appendPart(tag);
+    }
+    if (haystackBuf.isEmpty) return null;
+    final normalizedHaystack = ZhSearchNormalizer.normalize(
+      haystackBuf.toString(),
+    );
+    if (normalizedHaystack.isEmpty) return null;
+    for (final entry in compiledKeywords) {
+      final hit = entry.isAscii
+          ? _containsAsciiBounded(normalizedHaystack, entry.kw)
+          : normalizedHaystack.contains(entry.kw);
+      if (hit) {
+        return ComicFilterMatch(matchedKeyword: entry.display);
+      }
+    }
+    return null;
+  }
+
+  /// 过滤哔咔漫画列表并返回可见条目与屏蔽数量。
+  static ({List<PicaComicSummary> visible, int hiddenCount}) filterPicaComics(
+    List<PicaComicSummary> comics, {
+    GeneralSettings? settings,
+    PicaSettings? picaSettings,
+    Set<String> exemptCategories = const {},
+    Set<String> exemptTags = const {},
+  }) {
+    final store = settings ?? GeneralSettings();
+    final pica = picaSettings ?? PicaSettings();
+    final compiledKeywords = _compileKeywords(store);
+    if (!store.comicFilterEnabled ||
+        comics.isEmpty ||
+        (!pica.hasBlockedRules && compiledKeywords.isEmpty)) {
+      return (visible: comics, hiddenCount: 0);
+    }
+    final normExemptCats = _normalizePicaLabels(exemptCategories);
+    final normExemptTags = _normalizePicaLabels(exemptTags);
+    final visible = <PicaComicSummary>[];
+    var hiddenCount = 0;
+    for (final comic in comics) {
+      if (_matchPicaPrepared(
+            comic,
+            blockedCategories: pica.blockedCategoryNormSet,
+            blockedTags: pica.blockedTagNormSet,
+            compiledKeywords: compiledKeywords,
+            exemptCategories: normExemptCats,
+            exemptTags: normExemptTags,
+          ) !=
+          null) {
+        hiddenCount++;
+      } else {
+        visible.add(comic);
+      }
+    }
+    if (hiddenCount == 0) {
+      return (visible: comics, hiddenCount: 0);
+    }
+    return (visible: visible, hiddenCount: hiddenCount);
+  }
+
   /// 判断单部漫画是否命中当前启用中的屏蔽规则；未命中返回 `null`。
   ///
   /// [exemptThemePathWords] 用于用户主动点选了某个已屏蔽题材查看专题页时，
@@ -122,10 +279,53 @@ abstract final class ComicContentFilter {
   static ComicFilterMatch? matchComic(
     comic_model.Comic comic, {
     GeneralSettings? settings,
+    PicaSettings? picaSettings,
     ComicThemeIndex? themeIndex,
     Set<String> exemptThemePathWords = const {},
   }) {
     final store = settings ?? GeneralSettings();
+    if (!store.comicFilterEnabled) return null;
+    if (PicaId.isPica(comic.pathWord)) {
+      final pica = picaSettings ?? PicaSettings();
+      final categories = <String>[];
+      final tags = <String>[];
+      for (final t in comic.themes) {
+        final parsed = PicaId.parseThemePathWord(t.pathWord);
+        if (parsed != null) {
+          if (parsed.isCategory) {
+            categories.add(parsed.label);
+          } else {
+            tags.add(parsed.label);
+          }
+        }
+      }
+      final exemptCats = <String>{};
+      final exemptTags = <String>{};
+      for (final raw in exemptThemePathWords) {
+        final parsed = PicaId.parseThemePathWord(raw);
+        if (parsed != null) {
+          if (parsed.isCategory) {
+            exemptCats.add(parsed.label);
+          } else {
+            exemptTags.add(parsed.label);
+          }
+        }
+      }
+      return matchPicaComic(
+        PicaComicSummary(
+          id: PicaId.extractComicId(comic.pathWord) ?? comic.uuid ?? '',
+          title: comic.name,
+          author: comic.authors.map((a) => a.name).join(' '),
+          categories: categories,
+          tags: tags,
+          thumb: const PicaImageRef(fileServer: '', path: ''),
+        ),
+        settings: store,
+        picaSettings: pica,
+        exemptCategories: exemptCats,
+        exemptTags: exemptTags,
+      );
+    }
     if (!store.isComicFilterActive) return null;
     return _matchComicPrepared(
       comic,
