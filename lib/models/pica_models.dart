@@ -136,9 +136,12 @@ class PicaImageRef {
 
   String resolveUrl(PicaApiRoute route) {
     if (!isValid) return '';
-    final raw = fileServer.contains('static')
-        ? '$fileServer/$path'
-        : '$fileServer/static/$path';
+    final cleanPath = path.startsWith('/') ? path.substring(1) : path;
+    final hasStatic =
+        fileServer.contains('static') || cleanPath.startsWith('static/');
+    final raw = hasStatic
+        ? '$fileServer/$cleanPath'
+        : '$fileServer/static/$cleanPath';
     final uri = Uri.tryParse(raw);
     final normalized = uri == null
         ? raw
@@ -348,6 +351,36 @@ class PicaComicDetail extends PicaComicSummary {
       createdAt: jsonString(json, 'created_at'),
     );
   }
+
+  PicaComicDetail copyWith({
+    int? totalLikes,
+    int? likesCount,
+    int? commentsCount,
+    bool? isLiked,
+    bool? isFavourite,
+  }) => PicaComicDetail(
+    id: id,
+    title: title,
+    author: author,
+    pagesCount: pagesCount,
+    epsCount: epsCount,
+    finished: finished,
+    categories: categories,
+    tags: tags,
+    thumb: thumb,
+    totalViews: totalViews,
+    totalLikes: totalLikes ?? this.totalLikes,
+    likesCount: likesCount ?? this.likesCount,
+    chineseTeam: chineseTeam,
+    description: description,
+    updatedAt: updatedAt,
+    commentsCount: commentsCount ?? this.commentsCount,
+    isLiked: isLiked ?? this.isLiked,
+    isFavourite: isFavourite ?? this.isFavourite,
+    creatorName: creatorName,
+    creatorAvatarUrl: creatorAvatarUrl,
+    createdAt: createdAt,
+  );
 }
 
 class PicaEpisode {

@@ -310,6 +310,126 @@ void main() {
       expect(singleChapters.length, 1);
       expect(singleChapters.first.size, 480);
     });
+
+    test('收藏/点赞/发评论等非幂等写操作绝不自动重试或容灾重发，并发送 {} 载荷与严格校验 action', () async {
+      await pica.setApiRoute(PicaApiRoute.go2778);
+      await pica.saveSession(email: 'a@b.c', password: 'pw', token: 'tok');
+
+      // 1. 同一秒内连续构造请求头会生成独立随机 nonce，避免代理重放/缓存命中。
+      final h1 = PicaSigner.buildHeaders(
+        pathWithQuery: 'comics/c1/favourite',
+        method: 'POST',
+        token: 'tok',
+        imageQuality: PicaImageQuality.original,
+        timestampSeconds: 1700000000,
+      );
+      final h2 = PicaSigner.buildHeaders(
+        pathWithQuery: 'comics/c1/favourite',
+        method: 'POST',
+        token: 'tok',
+        imageQuality: PicaImageQuality.original,
+        timestampSeconds: 1700000000,
+      );
+      expect(h1['nonce']!.length, 32);
+      expect(h2['nonce']!.length, 32);
+      expect(h1['nonce'], isNot(h2['nonce']));
+      expect(h1['signature'], isNot(h2['signature']));
+
+      // 2. toggleFavourite 遇到 502 仅发 1 次，绝不重试或切到备用线路导致二次翻转。
+      var favouriteAttempts = 0;
+      Object? capturedBody;
+      final failDio = buildDio(
+        _FakePicaAdapter((options) async {
+          favouriteAttempts++;
+          capturedBody = options.data;
+          return _jsonBody({'error': 'bad gateway'}, statusCode: 502);
+        }),
+      );
+      PicaApi().configureForTest(
+        dio: failDio,
+        retryDelays: const [Duration.zero],
+      );
+
+      await expectLater(
+        () => PicaApi().toggleFavourite('pica:comic-502'),
+        throwsA(
+          isA<PicaApiException>().having((e) => e.statusCode, 'code', 502),
+        ),
+      );
+      expect(favouriteAttempts, 1);
+      expect(capturedBody, isA<Map>());
+
+      // 3. 连续收藏 -> 取消收藏 -> 再次收藏都能准确解析，且支持纯文本 JSON 响应与拦截异常 action。
+      var serverFav = false;
+      var callCount = 0;
+      final toggleDio = buildDio(
+        _FakePicaAdapter((options) async {
+          callCount++;
+          if (callCount == 4) {
+            return _jsonBody({
+              'code': 200,
+              'data': {'action': ''},
+            });
+          }
+          serverFav = !serverFav;
+          final payload = jsonEncode({
+            'code': 200,
+            'message': 'success',
+            'data': {'action': serverFav ? 'favourite' : 'un_favourite'},
+          });
+          // 第 2 次模拟代理返回 text/plain 包裹的 JSON 字符串，验证仍可正确解码。
+          return ResponseBody.fromString(
+            payload,
+            200,
+            headers: {
+              Headers.contentTypeHeader: [
+                callCount == 2 ? 'text/plain' : Headers.jsonContentType,
+              ],
+            },
+          );
+        }),
+      );
+      PicaApi().configureForTest(
+        dio: toggleDio,
+        retryDelays: const [Duration.zero],
+      );
+
+      expect(await PicaApi().toggleFavourite('pica:comic-1'), isTrue);
+      expect(await PicaApi().toggleFavourite('pica:comic-1'), isFalse);
+      expect(await PicaApi().toggleFavourite('pica:comic-1'), isTrue);
+      await expectLater(
+        () => PicaApi().toggleFavourite('pica:comic-1'),
+        throwsA(isA<PicaApiException>()),
+      );
+
+      // 4. 含空格分类名（如 Love Live）的签名路径与 Dio 实际发送 URL 完全一致。
+      RequestOptions? capturedQueryReq;
+      final queryDio = buildDio(
+        _FakePicaAdapter((options) async {
+          capturedQueryReq = options;
+          return _jsonBody({
+            'code': 200,
+            'data': {
+              'comics': {'page': 1, 'pages': 1, 'total': 0, 'docs': []},
+            },
+          });
+        }),
+      );
+      PicaApi().configureForTest(
+        dio: queryDio,
+        retryDelays: const [Duration.zero],
+      );
+      await PicaApi().getComics(category: 'Love Live');
+      expect(capturedQueryReq, isNotNull);
+      final expectedPathWithQuery = 'comics?${capturedQueryReq!.uri.query}';
+      final expectedSig = PicaSigner.sign(
+        pathWithQuery: expectedPathWithQuery,
+        timestamp: capturedQueryReq!.headers['time'].toString(),
+        method: 'GET',
+        requestNonce: capturedQueryReq!.headers['nonce'].toString(),
+      );
+      expect(capturedQueryReq!.headers['signature'], expectedSig);
+    });
   });
 
   group('PicaSettings 持久化、凭据隔离与备份白名单', () {

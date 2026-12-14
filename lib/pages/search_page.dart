@@ -17,6 +17,7 @@ import '../repositories/search_init_repository.dart';
 import '../routing/app_router.dart';
 import '../routing/branch_activation.dart';
 import '../theme/app_icon_sizes.dart';
+import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
 import '../utils/app_logger.dart';
 import '../utils/comic_blocked_theme_syncer.dart';

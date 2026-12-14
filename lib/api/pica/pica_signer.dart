@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 
@@ -12,6 +13,19 @@ abstract final class PicaSigner {
   static const String nonce = '4ce7a7aa759b40f794d189a88b84aba8';
 
   static final List<int> _secretBytes = utf8.encode(_secretKey);
+  static final math.Random _random = math.Random.secure();
+
+  /// 生成 32 位小写十六进制随机 nonce，避免同秒连续请求（如取消收藏后立刻重收藏）
+  /// 产生完全相同的 `(nonce, time, signature)` 而触发代理缓存或重放拦截。
+  static String generateNonce() {
+    final buf = StringBuffer();
+    for (var i = 0; i < 16; i++) {
+      final b = _random.nextInt(256);
+      if (b < 16) buf.write('0');
+      buf.write(b.toRadixString(16));
+    }
+    return buf.toString();
+  }
 
   static String sign({
     required String pathWithQuery,
@@ -36,14 +50,19 @@ abstract final class PicaSigner {
     required PicaImageQuality imageQuality,
     String channel = '1',
     int? timestampSeconds,
+    String? requestNonce,
   }) {
     final ts =
         (timestampSeconds ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000))
             .toString();
+    final effectiveNonce = (requestNonce != null && requestNonce.isNotEmpty)
+        ? requestNonce
+        : generateNonce();
     final signature = sign(
       pathWithQuery: pathWithQuery,
       timestamp: ts,
       method: method,
+      requestNonce: effectiveNonce,
     );
     return {
       'accept': 'application/vnd.picacomic.com.v1+json',
@@ -54,7 +73,7 @@ abstract final class PicaSigner {
       'app-platform': 'android',
       'app-uuid': 'defaultUuid',
       'app-version': '2.2.1.3.3.4',
-      'nonce': nonce,
+      'nonce': effectiveNonce,
       'app-channel': channel,
       'time': ts,
       'signature': signature,

@@ -88,6 +88,8 @@ class _PicaSearchBodyState extends State<PicaSearchBody> {
   int _totalPages = 1;
   int _epoch = 0;
   bool _canScrollUp = false;
+  late bool _wasLoggedIn;
+  late String _lastToken;
 
   bool get _hasMore => _page < _totalPages;
   bool get _idle => _searchQuery == null;
@@ -95,6 +97,8 @@ class _PicaSearchBodyState extends State<PicaSearchBody> {
   @override
   void initState() {
     super.initState();
+    _wasLoggedIn = _pica.isLoggedIn;
+    _lastToken = _pica.token;
     _pica.addListener(_onFilterChanged);
     _general.addListener(_onFilterChanged);
     if (_pica.isLoggedIn) {
@@ -118,7 +122,45 @@ class _PicaSearchBodyState extends State<PicaSearchBody> {
 
   void _onFilterChanged() {
     if (!mounted) return;
+    final loggedIn = _pica.isLoggedIn;
+    final token = _pica.token;
+    final sessionChanged = loggedIn != _wasLoggedIn || token != _lastToken;
+    _wasLoggedIn = loggedIn;
+    _lastToken = token;
+    if (sessionChanged) {
+      if (loggedIn) {
+        unawaited(_loadHotKeywords(forceRefresh: true));
+        final activeQuery = _searchQuery ?? widget.initialQuery?.trim() ?? '';
+        if (activeQuery.isNotEmpty) {
+          _searchController.text = activeQuery;
+          unawaited(_doSearch(activeQuery));
+        } else {
+          setState(() {});
+        }
+      } else {
+        ++_epoch;
+        setState(() {
+          _hotKeywords = const [];
+          _raw = [];
+          _visible = const [];
+          _searching = false;
+          _loadingMore = false;
+          _error = null;
+          _loadMoreError = null;
+          _page = 1;
+          _totalPages = 1;
+        });
+      }
+      return;
+    }
     setState(_recomputeVisible);
+  }
+
+  void _appendUniqueRaw(Iterable<PicaComicSummary> incoming) {
+    final existing = {for (final item in _raw) item.id};
+    for (final item in incoming) {
+      if (existing.add(item.id)) _raw.add(item);
+    }
   }
 
   void _recomputeVisible() {
@@ -229,7 +271,7 @@ class _PicaSearchBodyState extends State<PicaSearchBody> {
         );
         if (!mounted || epoch != _epoch) return;
         setState(() {
-          _raw.addAll(next.items);
+          _appendUniqueRaw(next.items);
           _page = next.page;
           _totalPages = next.totalPages;
           _recomputeVisible();
@@ -265,7 +307,7 @@ class _PicaSearchBodyState extends State<PicaSearchBody> {
       );
       if (!mounted || epoch != _epoch) return;
       setState(() {
-        _raw.addAll(res.items);
+        _appendUniqueRaw(res.items);
         _page = res.page;
         _totalPages = res.totalPages;
         _recomputeVisible();

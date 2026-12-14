@@ -10,6 +10,7 @@ import 'package:kira/l10n/app_localizations.dart';
 import 'package:kira/models/pica_models.dart';
 import 'package:kira/models/pica_settings.dart';
 import 'package:kira/pages/pica/pica_account_page.dart';
+import 'package:kira/pages/pica/pica_bookshelf_view.dart';
 import 'package:kira/pages/pica/pica_comic_list_page.dart';
 import 'package:kira/pages/pica/pica_discover_view.dart';
 import 'package:kira/pages/pica/pica_filter_section.dart';
@@ -54,12 +55,14 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final pica = PicaSettings()..resetPrefsCache();
     await pica.initFromPrefs(prefs);
+    PicaApi.favouriteChanges.value = null;
     PicaApi()
       ..clearCaches()
       ..configureForTest();
   });
 
   tearDown(() {
+    PicaApi.favouriteChanges.value = null;
     PicaApi()
       ..clearCaches()
       ..configureForTest();
@@ -320,8 +323,26 @@ void main() {
     });
     PicaApi().configureForTest(dio: dio, retryDelays: const [Duration.zero]);
 
-    await tester.pumpWidget(wrapWithApp(const PicaDiscoverView()));
+    await tester.pumpWidget(
+      wrapWithApp(
+        PicaDiscoverView(
+          sourceSwitcher: FilledButton.tonal(
+            key: const ValueKey('test-pica-source-switcher'),
+            onPressed: () {},
+            child: const Text('哔咔'),
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
+
+    // 不再出现多余的漫画屏蔽图标，切源按钮与排序胶囊保持同一水平行不折行。
+    expect(find.byIcon(Icons.filter_alt_outlined), findsNothing);
+    final sortChipY = tester.getCenter(find.text('新到旧')).dy;
+    final switcherY = tester
+        .getCenter(find.byKey(const ValueKey('test-pica-source-switcher')))
+        .dy;
+    expect((sortChipY - switcherY).abs(), lessThan(8));
 
     expect(find.text('展开'), findsOneWidget);
     expect(find.text('全部标签'), findsNothing);
@@ -337,6 +358,75 @@ void main() {
 
     expect(find.text('全部标签'), findsNothing);
     expect(find.text('展开'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PicaBookshelfView 响应登录态变化自动拉取并实时同步详情页收藏增删', (tester) async {
+    tester.view.physicalSize = const Size(420, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final dio = Dio(
+      BaseOptions(validateStatus: (status) => status != null && status < 600),
+    );
+    dio.httpClientAdapter = _FakeUiAdapter((options) async {
+      return _uiJson({
+        'code': 200,
+        'data': {
+          'comics': {
+            'page': 1,
+            'pages': 1,
+            'total': 1,
+            'docs': [
+              {
+                '_id': 'fav-1',
+                'title': '初始收藏作品',
+                'thumb': {'fileServer': '', 'path': ''},
+              },
+            ],
+          },
+        },
+      });
+    });
+    PicaApi().configureForTest(dio: dio, retryDelays: const [Duration.zero]);
+
+    int? reportedTotal;
+    await tester.pumpWidget(
+      wrapWithApp(PicaBookshelfView(onTotalChanged: (t) => reportedTotal = t)),
+    );
+    await tester.pumpAndSettle();
+
+    // 初始未登录显示引导页。
+    expect(find.text('初始收藏作品'), findsNothing);
+
+    // 模拟从「我的 -> 哔咔账号」登录后，书架自动拉取，不再停留在空态。
+    await PicaSettings().saveSession(
+      email: 'a@b.c',
+      password: 'pw',
+      token: 'tok-live',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('初始收藏作品'), findsOneWidget);
+    expect(reportedTotal, 1);
+
+    // 详情页取消收藏后即时移除，再次收藏后即时插回。
+    PicaApi.notifyFavouriteChanged('pica:fav-1', isFavourite: false);
+    await tester.pumpAndSettle();
+    expect(find.text('初始收藏作品'), findsNothing);
+    expect(reportedTotal, 0);
+
+    PicaApi.notifyFavouriteChanged(
+      'pica:fav-1',
+      isFavourite: true,
+      comic: const PicaComicSummary(
+        id: 'fav-1',
+        title: '初始收藏作品',
+        thumb: PicaImageRef(fileServer: '', path: ''),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('初始收藏作品'), findsOneWidget);
+    expect(reportedTotal, 1);
     expect(tester.takeException(), isNull);
   });
 }

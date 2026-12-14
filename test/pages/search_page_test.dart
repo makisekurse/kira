@@ -75,9 +75,24 @@ Future<void> _selectFilter(WidgetTester tester, String label) async {
   await pumpSearchFrames(tester);
 }
 
-/// 排序行行尾的源切换按钮显示**当前**源，点击后切到另一个源。
+/// 排序行行尾的统一源切换按钮显示**当前**源；启用三源时弹出菜单选择目标源。
 Future<void> _selectSource(WidgetTester tester, String targetLabel) async {
   final l10n = _l10n(tester);
+  final switcher = find.byKey(const ValueKey('discover-source-switcher'));
+  if (switcher.evaluate().isNotEmpty) {
+    await tester.ensureVisible(switcher);
+    await pumpSearchFrames(tester);
+    await tester.tap(switcher);
+    await pumpSearchFrames(tester);
+    final optionKey = targetLabel == l10n.homeSourceCopy
+        ? const ValueKey('discover-source-option-copy')
+        : targetLabel == l10n.homeSourcePica
+        ? const ValueKey('discover-source-option-pica')
+        : const ValueKey('discover-source-option-hot');
+    await tester.tap(find.byKey(optionKey));
+    await pumpSearchFrames(tester);
+    return;
+  }
   final tooltip = targetLabel == l10n.homeSourceCopy
       ? l10n.switchToCopySource
       : l10n.switchToHotSource;
@@ -94,10 +109,14 @@ bool _sourceToggleShows(WidgetTester tester, String label) => find
     .evaluate()
     .isNotEmpty;
 
-Finder get _sourceToggle => find.ancestor(
-  of: find.byIcon(Icons.swap_horiz),
-  matching: find.byType(FilledButton),
-);
+Finder get _sourceToggle {
+  final switcher = find.byKey(const ValueKey('discover-source-switcher'));
+  if (switcher.evaluate().isNotEmpty) return switcher;
+  return find.ancestor(
+    of: find.byIcon(Icons.swap_horiz),
+    matching: find.byType(FilledButton),
+  );
+}
 
 void _finishStale(PendingComicRequest request, {required bool fails}) {
   if (fails) {

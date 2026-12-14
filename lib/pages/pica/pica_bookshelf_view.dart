@@ -71,15 +71,21 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
   String? _loadMoreError;
   int _page = 1;
   int _totalPages = 1;
+  int _total = 0;
   int _epoch = 0;
   bool _canScrollUp = false;
+  late bool _wasLoggedIn;
+  late String _lastToken;
 
   bool get _hasMore => _page < _totalPages;
 
   @override
   void initState() {
     super.initState();
+    _wasLoggedIn = _pica.isLoggedIn;
+    _lastToken = _pica.token;
     _pica.addListener(_onPicaChanged);
+    PicaApi.favouriteChanges.addListener(_onFavouriteChanged);
     _searchController.addListener(() {
       final next = _searchController.text.trim();
       if (next != _query && mounted) setState(() => _query = next);
@@ -93,6 +99,7 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
 
   @override
   void dispose() {
+    PicaApi.favouriteChanges.removeListener(_onFavouriteChanged);
     _pica.removeListener(_onPicaChanged);
     _scrollController.dispose();
     _searchController.dispose();
@@ -101,7 +108,60 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
 
   void _onPicaChanged() {
     if (!mounted) return;
+    final loggedIn = _pica.isLoggedIn;
+    final token = _pica.token;
+    final sessionChanged = loggedIn != _wasLoggedIn || token != _lastToken;
+    _wasLoggedIn = loggedIn;
+    _lastToken = token;
+    if (sessionChanged) {
+      if (loggedIn) {
+        unawaited(_loadFirst());
+      } else {
+        ++_epoch;
+        setState(() {
+          _items = [];
+          _page = 1;
+          _totalPages = 1;
+          _total = 0;
+          _loading = false;
+          _loadingMore = false;
+          _error = null;
+          _loadMoreError = null;
+        });
+        widget.onTotalChanged?.call(0);
+      }
+      return;
+    }
     setState(() {});
+  }
+
+  void _onFavouriteChanged() {
+    if (!mounted || !_pica.isLoggedIn) return;
+    final change = PicaApi.favouriteChanges.value;
+    if (change == null) return;
+    final idx = _items.indexWhere((item) => item.id == change.comicId);
+    if (!change.isFavourite) {
+      if (idx < 0) return;
+      setState(() {
+        _items.removeAt(idx);
+        if (_total > 0) _total--;
+      });
+      widget.onTotalChanged?.call(_total);
+      return;
+    }
+    if (idx >= 0) return;
+    final summary = change.comic;
+    if (summary != null && _sort == PicaSortType.dd && !_loading) {
+      setState(() {
+        _items.insert(0, summary);
+        _total++;
+      });
+      widget.onTotalChanged?.call(_total);
+      return;
+    }
+    if (!_loading) {
+      unawaited(_loadFirst());
+    }
   }
 
   Future<void> _loadFirst() async {
@@ -120,13 +180,17 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
     try {
       final res = await _api.getFavouriteComics(sort: _sort);
       if (!mounted || epoch != _epoch) return;
+      final nextTotal = res.total < res.items.length
+          ? res.items.length
+          : res.total;
       setState(() {
         _items = List.of(res.items);
         _page = res.page;
         _totalPages = res.totalPages;
+        _total = nextTotal;
         _loading = false;
       });
-      widget.onTotalChanged?.call(res.total);
+      widget.onTotalChanged?.call(nextTotal);
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -153,10 +217,16 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
     try {
       final res = await _api.getFavouriteComics(sort: _sort, page: _page + 1);
       if (!mounted || epoch != _epoch) return;
+      final existingIds = {for (final item in _items) item.id};
+      final fresh = [
+        for (final item in res.items)
+          if (existingIds.add(item.id)) item,
+      ];
       setState(() {
-        _items.addAll(res.items);
+        _items.addAll(fresh);
         _page = res.page;
         _totalPages = res.totalPages;
+        if (res.total > _total) _total = res.total;
         _loadingMore = false;
       });
     } catch (e, stack) {

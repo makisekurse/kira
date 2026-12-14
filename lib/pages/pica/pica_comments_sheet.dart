@@ -52,6 +52,7 @@ class _PicaCommentsSheetBodyState extends State<_PicaCommentsSheetBody> {
   final _scrollController = ScrollController();
 
   List<PicaComment> _comments = [];
+  final Set<String> _likingCommentIds = {};
   bool _loading = true;
   bool _loadingMore = false;
   bool _sending = false;
@@ -159,27 +160,29 @@ class _PicaCommentsSheetBodyState extends State<_PicaCommentsSheetBody> {
   }
 
   Future<void> _toggleLike(int index) async {
+    if (index < 0 || index >= _comments.length) return;
     final c = _comments[index];
+    if (_likingCommentIds.contains(c.id)) return;
+    setState(() => _likingCommentIds.add(c.id));
     try {
       final liked = await _api.toggleCommentLike(c.id);
-      if (!mounted ||
-          index >= _comments.length ||
-          _comments[index].id != c.id) {
-        return;
-      }
-      final delta = liked == c.isLiked ? 0 : (liked ? 1 : -1);
+      if (!mounted) return;
+      final currentIndex = _comments.indexWhere((item) => item.id == c.id);
+      if (currentIndex < 0) return;
+      final current = _comments[currentIndex];
+      final delta = liked == current.isLiked ? 0 : (liked ? 1 : -1);
       setState(() {
-        _comments[index] = PicaComment(
-          id: c.id,
-          content: c.content,
-          userId: c.userId,
-          userName: c.userName,
-          userAvatarUrl: c.userAvatarUrl,
-          createdAt: c.createdAt,
-          likesCount: (c.likesCount + delta).clamp(0, 1 << 30),
-          commentsCount: c.commentsCount,
+        _comments[currentIndex] = PicaComment(
+          id: current.id,
+          content: current.content,
+          userId: current.userId,
+          userName: current.userName,
+          userAvatarUrl: current.userAvatarUrl,
+          createdAt: current.createdAt,
+          likesCount: (current.likesCount + delta).clamp(0, 1 << 30),
+          commentsCount: current.commentsCount,
           isLiked: liked,
-          isTop: c.isTop,
+          isTop: current.isTop,
         );
       });
     } catch (e, stack) {
@@ -191,6 +194,12 @@ class _PicaCommentsSheetBodyState extends State<_PicaCommentsSheetBody> {
         ),
       );
       if (mounted) showToast(context, e.toString(), isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _likingCommentIds.remove(c.id));
+      } else {
+        _likingCommentIds.remove(c.id);
+      }
     }
   }
 
@@ -311,7 +320,9 @@ class _PicaCommentsSheetBodyState extends State<_PicaCommentsSheetBody> {
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: () => unawaited(_toggleLike(index)),
+                        onPressed: _likingCommentIds.contains(comment.id)
+                            ? null
+                            : () => unawaited(_toggleLike(index)),
                         icon: Icon(
                           comment.isLiked
                               ? Icons.thumb_up_rounded

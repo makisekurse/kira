@@ -1,6 +1,17 @@
 part of '../comic_detail_page.dart';
 
 extension _ComicDetailActions on _ComicDetailPageState {
+  static bool _isUncertainPicaMutationError(Object error) {
+    if (error is PicaApiException) {
+      if (error.isUnauthorized) return false;
+      final code = error.statusCode;
+      if (code != null && code >= 400 && code < 500 && code != 429) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Future<void> _toggleCollect() async {
     if (_isPica) {
       if (_collecting) return;
@@ -11,7 +22,17 @@ extension _ComicDetailActions on _ComicDetailPageState {
       });
       try {
         final collected = await PicaApi().toggleFavourite(widget.pathWord);
-        if (mounted) _setState(() => _isCollected = collected);
+        if (mounted) {
+          _setState(() {
+            _isCollected = collected;
+            _picaDetail = _picaDetail?.copyWith(isFavourite: collected);
+          });
+        }
+        PicaApi.notifyFavouriteChanged(
+          widget.pathWord,
+          isFavourite: collected,
+          comic: _picaDetail,
+        );
         await _saveCache();
       } catch (e, stack) {
         unawaited(
@@ -21,7 +42,30 @@ extension _ComicDetailActions on _ComicDetailPageState {
             source: 'comic_detail.pica_toggle_favourite',
           ),
         );
-        if (mounted) {
+        var reconciled = false;
+        if (_isUncertainPicaMutationError(e)) {
+          try {
+            final latest = await PicaApi().getComicDetail(widget.pathWord);
+            if (!mounted) return;
+            if (latest.isFavourite != prev) {
+              reconciled = true;
+              _setState(() {
+                _picaDetail = latest;
+                _isCollected = latest.isFavourite;
+                if (!_picaLiking) _picaLiked = latest.isLiked;
+              });
+              PicaApi.notifyFavouriteChanged(
+                widget.pathWord,
+                isFavourite: latest.isFavourite,
+                comic: latest,
+              );
+              await _saveCache();
+            }
+          } catch (_) {
+            // 核对失败时回滚至切换前状态并展示原报错。
+          }
+        }
+        if (!reconciled && mounted) {
           _setState(() => _isCollected = prev);
           showToast(context, e.toString(), isError: true);
         }
@@ -79,28 +123,12 @@ extension _ComicDetailActions on _ComicDetailPageState {
         _setState(() {
           _picaLiked = liked;
           if (detail != null) {
-            _picaDetail = PicaComicDetail(
-              id: detail.id,
-              title: detail.title,
-              author: detail.author,
-              pagesCount: detail.pagesCount,
-              epsCount: detail.epsCount,
-              finished: detail.finished,
-              categories: detail.categories,
-              tags: detail.tags,
-              thumb: detail.thumb,
-              totalViews: detail.totalViews,
-              totalLikes: (detail.displayLikes + delta).clamp(0, 1 << 30),
-              likesCount: (detail.displayLikes + delta).clamp(0, 1 << 30),
-              chineseTeam: detail.chineseTeam,
-              description: detail.description,
-              updatedAt: detail.updatedAt,
-              commentsCount: detail.commentsCount,
+            final nextLikes = (detail.displayLikes + delta).clamp(0, 1 << 30);
+            _picaDetail = detail.copyWith(
+              totalLikes: nextLikes,
+              likesCount: nextLikes,
               isLiked: liked,
               isFavourite: _isCollected,
-              creatorName: detail.creatorName,
-              creatorAvatarUrl: detail.creatorAvatarUrl,
-              createdAt: detail.createdAt,
             );
           }
         });
@@ -113,7 +141,24 @@ extension _ComicDetailActions on _ComicDetailPageState {
           source: 'comic_detail.pica_toggle_like',
         ),
       );
-      if (mounted) {
+      var reconciled = false;
+      if (_isUncertainPicaMutationError(e)) {
+        try {
+          final latest = await PicaApi().getComicDetail(widget.pathWord);
+          if (!mounted) return;
+          if (latest.isLiked != prev) {
+            reconciled = true;
+            _setState(() {
+              _picaDetail = latest.copyWith(
+                isFavourite: _collecting ? _isCollected : latest.isFavourite,
+              );
+              _picaLiked = latest.isLiked;
+              if (!_collecting) _isCollected = latest.isFavourite;
+            });
+          }
+        } catch (_) {}
+      }
+      if (!reconciled && mounted) {
         _setState(() => _picaLiked = prev);
         showToast(context, e.toString(), isError: true);
       }

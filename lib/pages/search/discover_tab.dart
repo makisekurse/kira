@@ -247,7 +247,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
   }
 
   Future<void> _refresh() {
-    final source = _user.discoverSource;
+    final source = _effectiveDiscoverSource(_user.discoverSource);
     if (source != _source) {
       return _switchSource(source, forceRefresh: true);
     }
@@ -768,24 +768,17 @@ class _DiscoverTabState extends State<_DiscoverTab>
             options: _orderingOptions(l10n),
             wrap: true,
             onTap: (o) => _setOrdering(o.value),
-            // 行尾固定：数据源切换与重置（重置只在有筛选时出现）。
+            // 行尾固定：三源统一切换按钮与重置（重置只在有筛选时出现）。
             trailing: Wrap(
               spacing: AppSpacing.xs,
               runSpacing: AppSpacing.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _SourceToggle(
-                  isCopy: _isCopySource,
-                  onPressed: () =>
-                      unawaited(_selectSource(_isCopySource ? 'hot' : 'copy')),
+                _DiscoverSourceSwitcher(
+                  currentSource: _source,
+                  allowPica: !_user.pica.hideEntry,
+                  onSelected: (next) => unawaited(_selectSource(next)),
                 ),
-                if (!_user.pica.hideEntry)
-                  FilterRowAction(
-                    icon: Icons.bolt_rounded,
-                    label: l10n.homeSourcePica,
-                    tooltip: l10n.switchToPicaSource,
-                    onPressed: () => unawaited(_selectSource('pica')),
-                  ),
                 if (_canResetFilters)
                   filterRowButton(
                     onPressed: _resetFilters,
@@ -843,17 +836,16 @@ class _DiscoverTabState extends State<_DiscoverTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final l10n = AppLocalizations.of(context)!;
     if (_isPicaSource) {
       return PicaDiscoverView(
-        sourceSwitcher: FilterRowAction(
-          icon: Icons.swap_horiz,
-          label: l10n.homeSourceHot,
-          tooltip: l10n.switchToHotSource,
-          onPressed: () => unawaited(_selectSource('hot')),
+        sourceSwitcher: _DiscoverSourceSwitcher(
+          currentSource: _source,
+          allowPica: !_user.pica.hideEntry,
+          onSelected: (next) => unawaited(_selectSource(next)),
         ),
       );
     }
+    final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final screenWidth = MediaQuery.of(context).size.width;

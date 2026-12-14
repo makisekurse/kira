@@ -65,6 +65,8 @@ class _PicaHomeViewState extends State<PicaHomeView> {
   int _leaderboardEpoch = 0;
   int _randomEpoch = 0;
   int _categoriesEpoch = 0;
+  late bool _wasLoggedIn;
+  late String _lastToken;
 
   bool get _hasAnyData =>
       _leaderboard.isNotEmpty || _random.isNotEmpty || _categories.isNotEmpty;
@@ -72,6 +74,8 @@ class _PicaHomeViewState extends State<PicaHomeView> {
   @override
   void initState() {
     super.initState();
+    _wasLoggedIn = _pica.isLoggedIn;
+    _lastToken = _pica.token;
     _pica.addListener(_onSettingsChanged);
     _general.addListener(_onSettingsChanged);
     if (_pica.isLoggedIn) {
@@ -90,6 +94,35 @@ class _PicaHomeViewState extends State<PicaHomeView> {
 
   void _onSettingsChanged() {
     if (!mounted) return;
+    final loggedIn = _pica.isLoggedIn;
+    final token = _pica.token;
+    final sessionChanged = loggedIn != _wasLoggedIn || token != _lastToken;
+    _wasLoggedIn = loggedIn;
+    _lastToken = token;
+    if (sessionChanged) {
+      if (loggedIn) {
+        _hydrateFromCache();
+        unawaited(_api.ensureDailyPunchIn());
+        unawaited(_loadAll(forceRefresh: !_hasAnyData));
+      } else {
+        ++_leaderboardEpoch;
+        ++_randomEpoch;
+        ++_categoriesEpoch;
+        setState(() {
+          _leaderboard = const [];
+          _random = const [];
+          _categories = const [];
+          _loadingLeaderboard = false;
+          _loadingRandom = false;
+          _loadingCategories = false;
+          _leaderboardError = null;
+          _randomError = null;
+          _categoriesError = null;
+          _refreshing = false;
+        });
+      }
+      return;
+    }
     setState(() {});
   }
 

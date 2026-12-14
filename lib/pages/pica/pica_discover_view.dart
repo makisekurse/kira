@@ -59,6 +59,8 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
   int _totalPages = 1;
   int _epoch = 0;
   bool _canScrollUp = false;
+  late bool _wasLoggedIn;
+  late String _lastToken;
 
   bool get _hasMore => _page < _totalPages;
   bool get _canResetFilters =>
@@ -67,6 +69,8 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
   @override
   void initState() {
     super.initState();
+    _wasLoggedIn = _pica.isLoggedIn;
+    _lastToken = _pica.token;
     _pica.addListener(_onFilterChanged);
     _general.addListener(_onFilterChanged);
     if (_pica.isLoggedIn) {
@@ -92,7 +96,38 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
 
   void _onFilterChanged() {
     if (!mounted) return;
+    final loggedIn = _pica.isLoggedIn;
+    final token = _pica.token;
+    final sessionChanged = loggedIn != _wasLoggedIn || token != _lastToken;
+    _wasLoggedIn = loggedIn;
+    _lastToken = token;
+    if (sessionChanged) {
+      if (loggedIn) {
+        unawaited(_loadCategories());
+        unawaited(_loadFirstPage());
+      } else {
+        ++_epoch;
+        setState(() {
+          _raw = [];
+          _visible = const [];
+          _loading = false;
+          _loadingMore = false;
+          _error = null;
+          _loadMoreError = null;
+          _page = 1;
+          _totalPages = 1;
+        });
+      }
+      return;
+    }
     setState(_recomputeVisible);
+  }
+
+  void _appendUniqueRaw(Iterable<PicaComicSummary> incoming) {
+    final existing = {for (final item in _raw) item.id};
+    for (final item in incoming) {
+      if (existing.add(item.id)) _raw.add(item);
+    }
   }
 
   void _recomputeVisible() {
@@ -285,7 +320,7 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
         );
         if (!mounted || epoch != _epoch) return;
         setState(() {
-          _raw.addAll(next.items);
+          _appendUniqueRaw(next.items);
           _page = next.page;
           _totalPages = next.totalPages;
           _recomputeVisible();
@@ -319,7 +354,7 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
       );
       if (!mounted || epoch != _epoch) return;
       setState(() {
-        _raw.addAll(res.items);
+        _appendUniqueRaw(res.items);
         _page = res.page;
         _totalPages = res.totalPages;
         _recomputeVisible();
@@ -342,32 +377,29 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
   }
 
   Widget _buildSortRow(AppLocalizations l10n) {
+    final hasTrailing = widget.sourceSwitcher != null || _canResetFilters;
     return FilterChipRow(
       options: _sortOptions(l10n),
-      wrap: true,
+      // 哔咔有 4 项排序，横向滚动并将切源/重置固定在同行右侧，
+      // 与热辣/拷贝保持单行对齐、不把切源按钮挤到第二行。
       onTap: (o) => _setSort(PicaSortType.fromStorage(o.value)),
-      trailing: Wrap(
-        spacing: AppSpacing.xs,
-        runSpacing: AppSpacing.xs,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          IconButton(
-            tooltip: l10n.comicFilterTitle,
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-            padding: EdgeInsets.zero,
-            icon: const Icon(Icons.filter_alt_outlined, size: 20),
-            onPressed: () => unawaited(showComicFilterSheet(context)),
-          ),
-          if (widget.sourceSwitcher != null) widget.sourceSwitcher!,
-          if (_canResetFilters)
-            filterRowButton(
-              onPressed: _resetFilters,
-              icon: Icons.restart_alt,
-              label: l10n.resetButton,
-            ),
-        ],
-      ),
+      trailing: hasTrailing
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.sourceSwitcher != null) widget.sourceSwitcher!,
+                if (_canResetFilters) ...[
+                  if (widget.sourceSwitcher != null)
+                    const SizedBox(width: AppSpacing.xs),
+                  filterRowButton(
+                    onPressed: _resetFilters,
+                    icon: Icons.restart_alt,
+                    label: l10n.resetButton,
+                  ),
+                ],
+              ],
+            )
+          : null,
     );
   }
 
@@ -435,10 +467,19 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     if (!_pica.isLoggedIn) {
       return Column(
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(hp, AppSpacing.md, hp, AppSpacing.sm),
-            child: _buildSortRow(l10n),
-          ),
+          if (widget.sourceSwitcher != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                hp,
+                AppSpacing.md,
+                hp,
+                AppSpacing.sm,
+              ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: widget.sourceSwitcher!,
+              ),
+            ),
           Expanded(
             child: PicaLoginPromptView(
               onAfterLogin: () {

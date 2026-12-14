@@ -403,10 +403,15 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
         if (_comicError != null) setState(() => _comicError = null);
         final comic = detail.toKiraComic(_picaSettings.effectiveImageRoute);
         setState(() {
-          _picaDetail = detail;
+          final nextCollected = _collecting ? _isCollected : detail.isFavourite;
+          final nextLiked = _picaLiking ? _picaLiked : detail.isLiked;
+          _picaDetail = detail.copyWith(
+            isFavourite: nextCollected,
+            isLiked: nextLiked,
+          );
           _comic = comic;
-          _isCollected = detail.isFavourite;
-          _picaLiked = detail.isLiked;
+          _isCollected = nextCollected;
+          _picaLiked = nextLiked;
           _collectStateLoading = false;
           _loadingComic = false;
           _selectedGroup = 'default';

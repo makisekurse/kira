@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
 import '../../models/chapter.dart';
 import '../../models/pica_models.dart';
@@ -13,6 +14,13 @@ import '../../utils/app_logger.dart';
 import '../../utils/json_helpers.dart';
 import '../../utils/pica_id.dart';
 import 'pica_signer.dart';
+
+typedef PicaFavouriteChange = ({
+  String comicId,
+  bool isFavourite,
+  PicaComicSummary? comic,
+  int seq,
+});
 
 class PicaApiException implements Exception {
   final String message;
@@ -40,11 +48,33 @@ class _PicaRouteAttemptFailure implements Exception {
 ///
 /// 复用 Kira 统一的 [AppDio]（自动继承全局代理与超时配置），
 /// 不耦合拷贝/热辣的 `ApiTransport`，支持双线路自动容灾 + 自定义反代、4 档画质头、
-/// 指数退避重试、分页限流并发、首页内存缓存以及 401 静默续登。
+/// 幂等请求指数退避重试（非幂等写/切换操作绝不自动重试或容灾重发）、分页限流并发、
+/// 首页内存缓存以及 401 静默续登。
 class PicaApi {
   static final PicaApi _instance = PicaApi._();
   factory PicaApi() => _instance;
   PicaApi._();
+
+  /// 哔咔收藏状态变更通知（供哔咔书架即时增删，无需手动下拉刷新）。
+  static final ValueNotifier<PicaFavouriteChange?> favouriteChanges =
+      ValueNotifier<PicaFavouriteChange?>(null);
+  static int _favouriteChangeSeq = 0;
+
+  static void notifyFavouriteChanged(
+    String comicIdOrPathWord, {
+    required bool isFavourite,
+    PicaComicSummary? comic,
+  }) {
+    final id =
+        PicaId.extractComicId(comicIdOrPathWord) ?? comicIdOrPathWord.trim();
+    if (id.isEmpty) return;
+    favouriteChanges.value = (
+      comicId: id,
+      isFavourite: isFavourite,
+      comic: comic,
+      seq: ++_favouriteChangeSeq,
+    );
+  }
 
   static const List<Duration> _defaultRetryDelays = [
     Duration(milliseconds: 350),
@@ -92,6 +122,12 @@ class PicaApi {
 
   List<PicaCategory>? get cachedCategories => _cachedCategories;
 
+  void invalidateEpisodesCache(String comicIdOrPathWord) {
+    final id =
+        PicaId.extractComicId(comicIdOrPathWord) ?? comicIdOrPathWord.trim();
+    if (id.isNotEmpty) _episodesCache.remove(id);
+  }
+
   void clearCaches() {
     _cachedCategories = null;
     _cachedHotKeywords = null;
@@ -111,6 +147,21 @@ class PicaApi {
 
   static bool _isRetryableStatus(int status) =>
       status == 429 || (status >= 500 && status < 600);
+
+  static Map<String, dynamic>? _extractJsonMap(dynamic data) {
+    if (data is Map) return Map<String, dynamic>.from(data);
+    if (data is String) {
+      final trimmed = data.trim();
+      if (trimmed.isEmpty) return null;
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
 
   static PicaApiException _statusException(int status) {
     if (status == 429) {
@@ -177,15 +228,21 @@ class PicaApi {
     required String method,
     required String path,
     required String cleanPath,
-    required String pathWithQuery,
     Map<String, dynamic>? query,
     Map<String, dynamic>? body,
     required bool requireAuth,
     required bool allowRelogin,
+    required bool idempotent,
     String? baseUrlOverride,
     required int maxRetries,
   }) async {
     final fullUrl = '$baseUrl$cleanPath';
+    // 直接以 Dio 最终发送的 RequestOptions.uri.query 参与签名，确保含空格/中文
+    // 的分类或标签参数（如「Love Live」「英語 ENG」）与实际发送 URL 逐字节一致。
+    final reqUri = RequestOptions(path: fullUrl, queryParameters: query).uri;
+    final pathWithQuery = reqUri.hasQuery
+        ? '$cleanPath?${reqUri.query}'
+        : cleanPath;
 
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
       final headers = PicaSigner.buildHeaders(
@@ -202,13 +259,12 @@ class PicaApi {
           options: Options(method: method, headers: headers),
         );
         final status = resp.statusCode ?? 0;
-        final rawMap = resp.data is Map
-            ? Map<String, dynamic>.from(resp.data as Map)
-            : null;
-        if (status == 200 && rawMap != null) {
-          return rawMap;
-        }
-        if (status == 401) {
+        final rawMap = _extractJsonMap(resp.data);
+        final bizCode = rawMap == null
+            ? status
+            : jsonInt(rawMap, 'code', fallback: status);
+        if (status == 401 ||
+            (status == 200 && rawMap != null && bizCode == 401)) {
           if (requireAuth && allowRelogin && _settings.hasSavedCredentials) {
             final newToken = await _trySilentRelogin();
             if (newToken != null && newToken.isNotEmpty) {
@@ -219,6 +275,7 @@ class PicaApi {
                 body: body,
                 requireAuth: requireAuth,
                 allowRelogin: false,
+                idempotent: idempotent,
                 baseUrlOverride: baseUrlOverride,
               );
             }
@@ -229,6 +286,30 @@ class PicaApi {
               '哔咔登录已失效，请重新登录',
               statusCode: 401,
               isUnauthorized: true,
+            ),
+            allowFailover: false,
+          );
+        }
+        if (status == 200 && rawMap != null) {
+          if (bizCode == 200) {
+            return rawMap;
+          }
+          if (idempotent && _isRetryableStatus(bizCode)) {
+            if (attempt < maxRetries) {
+              final delay = _retryDelayFor(attempt);
+              if (delay > Duration.zero) await Future<void>.delayed(delay);
+              continue;
+            }
+            throw _PicaRouteAttemptFailure(
+              _statusException(bizCode),
+              allowFailover: true,
+            );
+          }
+          final msg = jsonString(rawMap, 'message');
+          throw _PicaRouteAttemptFailure(
+            PicaApiException(
+              msg.isEmpty ? '哔咔服务异常 ($bizCode)' : msg,
+              statusCode: bizCode > 0 ? bizCode : null,
             ),
             allowFailover: false,
           );
@@ -245,7 +326,7 @@ class PicaApi {
         }
         final retryableBody = status == 200 && rawMap == null;
         if (_isRetryableStatus(status) || retryableBody) {
-          if (attempt < maxRetries) {
+          if (idempotent && attempt < maxRetries) {
             final delay = _retryDelayFor(attempt);
             if (delay > Duration.zero) await Future<void>.delayed(delay);
             continue;
@@ -254,7 +335,7 @@ class PicaApi {
             retryableBody
                 ? const PicaApiException('哔咔服务器返回异常响应，请重试或切换线路')
                 : _statusException(status),
-            allowFailover: true,
+            allowFailover: idempotent,
           );
         }
         throw _PicaRouteAttemptFailure(
@@ -267,20 +348,20 @@ class PicaApi {
         throw _PicaRouteAttemptFailure(e, allowFailover: false);
       } on DioException catch (e) {
         final classified = _classifyDioException(e);
-        if (classified.retryable && attempt < maxRetries) {
+        if (idempotent && classified.retryable && attempt < maxRetries) {
           final delay = _retryDelayFor(attempt);
           if (delay > Duration.zero) await Future<void>.delayed(delay);
           continue;
         }
         throw _PicaRouteAttemptFailure(
           classified.exception,
-          allowFailover: classified.retryable,
+          allowFailover: idempotent && classified.retryable,
         );
       }
     }
-    throw const _PicaRouteAttemptFailure(
-      PicaApiException('哔咔服务器暂时繁忙，请重试或切换线路'),
-      allowFailover: true,
+    throw _PicaRouteAttemptFailure(
+      const PicaApiException('哔咔服务器暂时繁忙，请重试或切换线路'),
+      allowFailover: idempotent,
     );
   }
 
@@ -291,18 +372,13 @@ class PicaApi {
     Map<String, dynamic>? body,
     bool requireAuth = true,
     bool allowRelogin = true,
+    bool idempotent = true,
     String? baseUrlOverride,
   }) async {
     if (requireAuth && !_settings.isLoggedIn) {
       throw const PicaApiException('请先登录哔咔账号', isUnauthorized: true);
     }
     final cleanPath = path.startsWith('/') ? path.substring(1) : path;
-    final queryStr = query == null || query.isEmpty
-        ? ''
-        : Uri(
-            queryParameters: query.map((k, v) => MapEntry(k, v.toString())),
-          ).query;
-    final pathWithQuery = queryStr.isEmpty ? cleanPath : '$cleanPath?$queryStr';
     final primaryBaseUrl = baseUrlOverride ?? _settings.activeBaseUrl;
 
     try {
@@ -311,17 +387,18 @@ class PicaApi {
         method: method,
         path: path,
         cleanPath: cleanPath,
-        pathWithQuery: pathWithQuery,
         query: query,
         body: body,
         requireAuth: requireAuth,
         allowRelogin: allowRelogin,
+        idempotent: idempotent,
         baseUrlOverride: baseUrlOverride,
-        maxRetries: _defaultRetryDelays.length,
+        maxRetries: idempotent ? _defaultRetryDelays.length : 0,
       );
     } on _PicaRouteAttemptFailure catch (primaryFailure) {
       final fallbackBaseUrl = _fallbackOfficialBaseUrl(baseUrlOverride);
-      if (!primaryFailure.allowFailover ||
+      if (!idempotent ||
+          !primaryFailure.allowFailover ||
           fallbackBaseUrl == null ||
           fallbackBaseUrl == primaryBaseUrl) {
         throw primaryFailure.exception;
@@ -338,11 +415,11 @@ class PicaApi {
           method: method,
           path: path,
           cleanPath: cleanPath,
-          pathWithQuery: pathWithQuery,
           query: query,
           body: body,
           requireAuth: requireAuth,
           allowRelogin: allowRelogin,
+          idempotent: idempotent,
           baseUrlOverride: fallbackBaseUrl,
           maxRetries: 1,
         );
@@ -451,7 +528,12 @@ class PicaApi {
   }
 
   Future<bool> punchIn() async {
-    final raw = await _request('POST', 'users/punch-in');
+    final raw = await _request(
+      'POST',
+      'users/punch-in',
+      body: const <String, dynamic>{},
+      idempotent: false,
+    );
     final res = jsonMap(jsonMap(raw, 'data'), 'res');
     final status = jsonString(res, 'status');
     final today = _todayKey();
@@ -757,18 +839,55 @@ class PicaApi {
     ];
   }
 
+  static bool _parseToggleAction(
+    Map<String, dynamic> raw, {
+    required Set<String> activeValues,
+    required Set<String> inactiveValues,
+    required String errorMessage,
+  }) {
+    final action = jsonString(
+      jsonMap(raw, 'data'),
+      'action',
+    ).trim().toLowerCase();
+    if (activeValues.contains(action)) return true;
+    if (inactiveValues.contains(action)) return false;
+    throw PicaApiException(errorMessage);
+  }
+
   /// 切换收藏，返回切换后是否已收藏。
+  ///
+  /// 非幂等切换操作绝不自动重试或跨线路重发，避免代理 502/超时后二次翻转把状态改回原样。
   Future<bool> toggleFavourite(String comicId) async {
     final id = PicaId.extractComicId(comicId) ?? comicId.trim();
-    final raw = await _request('POST', 'comics/$id/favourite');
-    return jsonString(jsonMap(raw, 'data'), 'action') == 'favourite';
+    final raw = await _request(
+      'POST',
+      'comics/$id/favourite',
+      body: const <String, dynamic>{},
+      idempotent: false,
+    );
+    return _parseToggleAction(
+      raw,
+      activeValues: const {'favourite', 'favorite'},
+      inactiveValues: const {'un_favourite', 'unfavourite', 'un_favorite'},
+      errorMessage: '哔咔收藏状态返回异常，请刷新重试',
+    );
   }
 
   /// 切换点赞，返回切换后是否已点赞。
   Future<bool> toggleLike(String comicId) async {
     final id = PicaId.extractComicId(comicId) ?? comicId.trim();
-    final raw = await _request('POST', 'comics/$id/like');
-    return jsonString(jsonMap(raw, 'data'), 'action') == 'like';
+    final raw = await _request(
+      'POST',
+      'comics/$id/like',
+      body: const <String, dynamic>{},
+      idempotent: false,
+    );
+    return _parseToggleAction(
+      raw,
+      activeValues: const {'like'},
+      inactiveValues: const {'unlike', 'un_like'},
+      errorMessage: '哔咔点赞状态返回异常，请刷新重试',
+    );
   }
 
   Future<PicaPagedResult<PicaComicSummary>> getFavouriteComics({
@@ -843,6 +962,7 @@ class PicaApi {
       'POST',
       'comics/$id/comments',
       body: {'content': content.trim()},
+      idempotent: false,
     );
   }
 
@@ -851,12 +971,23 @@ class PicaApi {
       'POST',
       'comments/$commentId',
       body: {'content': content.trim()},
+      idempotent: false,
     );
   }
 
   Future<bool> toggleCommentLike(String commentId) async {
-    final raw = await _request('POST', 'comments/$commentId/like');
-    return jsonString(jsonMap(raw, 'data'), 'action') == 'like';
+    final raw = await _request(
+      'POST',
+      'comments/$commentId/like',
+      body: const <String, dynamic>{},
+      idempotent: false,
+    );
+    return _parseToggleAction(
+      raw,
+      activeValues: const {'like'},
+      inactiveValues: const {'unlike', 'un_like'},
+      errorMessage: '哔咔评论点赞状态返回异常，请刷新重试',
+    );
   }
 
   /// 探测指定哔咔线路的连通性与延迟（ms）；失败返回 null。

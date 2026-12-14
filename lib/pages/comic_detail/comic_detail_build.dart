@@ -4,6 +4,9 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
   Future<void> _refresh() async {
     _exitSelectionMode();
     _chapterPageCache.clear();
+    if (_isPica) {
+      PicaApi().invalidateEpisodesCache(widget.pathWord);
+    }
     await _loadLocalHistory();
     await _loadComic();
   }
