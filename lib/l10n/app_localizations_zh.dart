@@ -4624,15 +4624,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get readerVerticalWidthRatioDesc => '缩小竖向条漫的横向占比，平板或大屏下阅读更省视线';
 
   @override
-  String get readerFloatingNextChapter => '末页悬浮「下一话」按钮';
-
-  @override
-  String get readerFloatingNextChapterDesc => '读到章节最后两页时弹出，长按可拖到顺手位置';
-
-  @override
-  String get readerFloatingNextChapterTooltip => '下一话（长按可拖动位置）';
-
-  @override
   String get readerAutoScrollMode => '滚动方式';
 
   @override
@@ -9520,15 +9511,6 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerVerticalWidthRatioDesc => '縮小豎向條漫的橫向佔比，平板或大螢幕閱讀更輕鬆';
-
-  @override
-  String get readerFloatingNextChapter => '末頁懸浮「下一話」按鈕';
-
-  @override
-  String get readerFloatingNextChapterDesc => '讀到章節最後兩頁時彈出，長按可拖曳到順手位置';
-
-  @override
-  String get readerFloatingNextChapterTooltip => '下一話（長按可拖曳位置）';
 
   @override
   String get readerAutoScrollMode => '捲動方式';

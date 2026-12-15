@@ -223,9 +223,6 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   static const _keyAutoScrollSmooth = 'reader_auto_scroll_smooth';
   static const _keyAutoScrollSpeed = 'reader_auto_scroll_speed';
   static const _keyVerticalWidthRatio = 'reader_vertical_width_ratio';
-  static const _keyFloatingNextChapter = 'reader_floating_next_chapter';
-  static const _keyFloatingNextChapterX = 'reader_floating_next_chapter_x';
-  static const _keyFloatingNextChapterY = 'reader_floating_next_chapter_y';
   static const _keyPreloadCount = 'reader_preload_count';
   static const _keyContinuousReading = 'reader_continuous_reading';
   static const _keyChapterEndAction = 'reader_chapter_end_action';
@@ -318,9 +315,6 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   bool _autoScrollSmooth = false;
   double _autoScrollSpeed = 2.5;
   double _verticalWidthRatio = 1.0;
-  bool _floatingNextChapter = true;
-  double _floatingNextChapterX = 0.94;
-  double _floatingNextChapterY = 0.86;
   int _preloadCount = 3;
   bool _continuousReading = true;
   ReaderChapterEndAction _chapterEndAction =
@@ -459,9 +453,6 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   bool get autoScrollSmooth => _autoScrollSmooth;
   double get autoScrollSpeed => _autoScrollSpeed;
   double get verticalWidthRatio => _verticalWidthRatio;
-  bool get floatingNextChapter => _floatingNextChapter;
-  double get floatingNextChapterX => _floatingNextChapterX;
-  double get floatingNextChapterY => _floatingNextChapterY;
   int get preloadCount => _preloadCount;
   bool get continuousReading => _continuousReading;
   ReaderChapterEndAction get chapterEndAction => _chapterEndAction;
@@ -604,11 +595,6 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     );
     _verticalWidthRatio = (prefs.getDouble(_keyVerticalWidthRatio) ?? 1.0)
         .clamp(0.3, 1.0);
-    _floatingNextChapter = prefs.getBool(_keyFloatingNextChapter) ?? true;
-    _floatingNextChapterX = (prefs.getDouble(_keyFloatingNextChapterX) ?? 0.94)
-        .clamp(0.0, 1.0);
-    _floatingNextChapterY = (prefs.getDouble(_keyFloatingNextChapterY) ?? 0.86)
-        .clamp(0.0, 1.0);
     _preloadCount = (prefs.getInt(_keyPreloadCount) ?? 3).clamp(2, 8);
     _continuousReading = prefs.getBool(_keyContinuousReading) ?? true;
     _chapterEndAction = ReaderChapterEndAction.fromStorage(
@@ -1008,25 +994,6 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     if (_verticalWidthRatio == clamped) return Future<void>.value();
     _verticalWidthRatio = clamped;
     return setDouble(_keyVerticalWidthRatio, clamped);
-  }
-
-  Future<void> setFloatingNextChapter(bool value) => _setBoolIfChanged(
-    _floatingNextChapter,
-    value,
-    (v) => _floatingNextChapter = v,
-    _keyFloatingNextChapter,
-  );
-
-  Future<void> setFloatingNextChapterPosition(double dx, double dy) async {
-    final cx = dx.clamp(0.0, 1.0);
-    final cy = dy.clamp(0.0, 1.0);
-    if (_floatingNextChapterX == cx && _floatingNextChapterY == cy) return;
-    _floatingNextChapterX = cx;
-    _floatingNextChapterY = cy;
-    final p = await prefs;
-    await p.setDouble(_keyFloatingNextChapterX, cx);
-    await p.setDouble(_keyFloatingNextChapterY, cy);
-    notifyListeners();
   }
 
   Future<void> setPreloadCount(int value) => _setIntIfChanged(

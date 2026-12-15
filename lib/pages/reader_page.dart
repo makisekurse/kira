@@ -56,7 +56,6 @@ import 'pica/pica_comments_sheet.dart';
 import 'pica/pica_ui_helpers.dart';
 import 'reader/chain_scroll_layout.dart';
 import 'reader/reader_contents_sheet.dart';
-import 'reader/reader_floating_next_chapter.dart';
 import 'reader/reader_image_enhancer.dart';
 import 'reader/reader_image_viewer.dart';
 import 'reader/reader_inline_comments.dart';
@@ -1187,30 +1186,6 @@ class _ReaderPageState extends State<ReaderPage>
                           currentPage: _currentPage,
                           totalPages: _detail?.contents.length ?? 0,
                         ),
-                ),
-              ),
-            if (_detail != null)
-              ReaderFloatingNextChapter(
-                visible:
-                    _user.reader.floatingNextChapter &&
-                    !_loading &&
-                    !_switchingChapter &&
-                    !_qualityPanelOpen &&
-                    !effectiveShowToolbar &&
-                    _detail!.next != null &&
-                    _detail!.contents.isNotEmpty &&
-                    _currentPage >=
-                        (_detail!.contents.length - 1).clamp(
-                          1,
-                          _detail!.contents.length,
-                        ),
-                position: FractionalOffset(
-                  _user.reader.floatingNextChapterX,
-                  _user.reader.floatingNextChapterY,
-                ),
-                onNextChapter: () => _goChapter(_detail!.next),
-                onPositionCommitted: (pos) => unawaited(
-                  _user.reader.setFloatingNextChapterPosition(pos.dx, pos.dy),
                 ),
               ),
             _ReaderTopBar(

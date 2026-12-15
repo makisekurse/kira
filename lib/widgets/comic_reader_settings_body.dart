@@ -520,17 +520,6 @@ class _ComicReaderSettingsBodyState extends State<ComicReaderSettingsBody>
                 ReaderChapterEndAction.endPage =>
                   l10n.readerChapterEndActionDescEndPage,
               }, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-              const SizedBox(height: AppSpacing.xs),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.readerFloatingNextChapter),
-                subtitle: Text(l10n.readerFloatingNextChapterDesc),
-                value: _user.reader.floatingNextChapter,
-                onChanged: (v) {
-                  unawaited(_user.reader.setFloatingNextChapter(v));
-                  _notifyChanged();
-                },
-              ),
             ],
           ),
         ),

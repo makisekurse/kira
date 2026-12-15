@@ -8338,24 +8338,6 @@ abstract class AppLocalizations {
   /// **'缩小竖向条漫的横向占比，平板或大屏下阅读更省视线'**
   String get readerVerticalWidthRatioDesc;
 
-  /// No description provided for @readerFloatingNextChapter.
-  ///
-  /// In zh, this message translates to:
-  /// **'末页悬浮「下一话」按钮'**
-  String get readerFloatingNextChapter;
-
-  /// No description provided for @readerFloatingNextChapterDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'读到章节最后两页时弹出，长按可拖到顺手位置'**
-  String get readerFloatingNextChapterDesc;
-
-  /// No description provided for @readerFloatingNextChapterTooltip.
-  ///
-  /// In zh, this message translates to:
-  /// **'下一话（长按可拖动位置）'**
-  String get readerFloatingNextChapterTooltip;
-
   /// No description provided for @readerAutoScrollMode.
   ///
   /// In zh, this message translates to:

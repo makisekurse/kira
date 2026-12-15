@@ -31,6 +31,9 @@ abstract final class BackupSchema {
     'zhipu_prompt_presets',
     'ai_providers',
     'ai_active_provider',
+    'reader_floating_next_chapter',
+    'reader_floating_next_chapter_x',
+    'reader_floating_next_chapter_y',
   };
 
   static const accountKeys = {
@@ -80,7 +83,6 @@ abstract final class BackupSchema {
     'reader_continuous_reading',
     'reader_double_tap_image_viewer',
     'reader_first_page_single',
-    'reader_floating_next_chapter',
     'reader_instant_page_turn',
     'reader_keep_screen_on',
     'reader_long_press_zoom_enabled',
@@ -166,8 +168,6 @@ abstract final class BackupSchema {
     'reader_auto_scroll_resume_delay',
     'reader_auto_scroll_speed',
     'reader_dimming',
-    'reader_floating_next_chapter_x',
-    'reader_floating_next_chapter_y',
     'reader_horizontal_image_scale',
     'reader_image_gap',
     'reader_long_press_zoom_pan_sensitivity',
