@@ -54,27 +54,41 @@ extension _ReaderImagePipeline on _ReaderPageState {
     );
   }
 
-  int _readerDisplayMemCacheWidth() {
+  ({int? width, int? height}) _readerDisplayMemCacheDims() {
     final screenSize = MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     if (_isHorizontalScrollMode) {
-      return (screenSize.height * dpr).round();
+      final scale = _user.readerHorizontalImageScale.clamp(0.4, 1.5);
+      return (width: null, height: (screenSize.height * scale * dpr).round());
     }
     final widthScale = _isPageMode
         ? 1.0
         : _user.reader.verticalWidthRatio.clamp(0.3, 1.0);
-    return (screenSize.width * widthScale * dpr).round();
+    return (width: (screenSize.width * widthScale * dpr).round(), height: null);
   }
 
-  ImageProvider _networkPreloadProvider(String url, int memCacheWidth) {
+  ImageProvider _wrapDisplayResize(
+    ImageProvider base,
+    ({int? width, int? height}) dims,
+  ) => ResizeImage.resizeIfNeeded(dims.width, dims.height, base);
+
+  ImageProvider _networkPreloadProvider(
+    String url,
+    ({int? width, int? height}) dims,
+  ) {
     final base = CachedNetworkImageProvider(
       url,
       cacheManager: _readerImageCacheManager,
     );
-    return ResizeImage.resizeIfNeeded(memCacheWidth, null, base);
+    return _wrapDisplayResize(base, dims);
   }
 
-  // ── 智能预加载（方向感知 + memCacheWidth 对齐 + 交互滑动自动中断）──
+  ImageProvider _downloadedPreloadProvider(
+    String filePath,
+    ({int? width, int? height}) dims,
+  ) => _wrapDisplayResize(FileImage(File(filePath)), dims);
+
+  // ── 智能预加载（方向感知 + memCache 尺寸键 100% 对齐 + 离线/在线全覆盖 + 交互滑动自动中断）──
 
   List<int> _preloadOffsets(int range, {required bool backward}) {
     final offsets = <int>[];
@@ -119,18 +133,23 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final backward = centerIndex < _lastPreloadAnchor;
     _lastPreloadAnchor = centerIndex;
     final effectiveRange = _resolvePreloadRange(range);
-    final memCacheWidth = _readerDisplayMemCacheWidth();
+    final dims = _readerDisplayMemCacheDims();
     final providers = <ImageProvider>[];
     for (final offset in _preloadOffsets(effectiveRange, backward: backward)) {
       final i = centerIndex + offset;
       if (i < 0 || i >= count) continue;
+      final source = detail.contents[i];
+      if (source.isEmpty) continue;
       final srHit = _peekDirectSrHit(detail.uuid, i);
       if (srHit != null) {
         providers.add(_srDirectImageProvider(srHit.file));
         continue;
       }
-      if (detail.isDownloaded) continue;
-      providers.add(_networkPreloadProvider(detail.contents[i], memCacheWidth));
+      if (detail.isDownloaded) {
+        providers.add(_downloadedPreloadProvider(source, dims));
+        continue;
+      }
+      providers.add(_networkPreloadProvider(source, dims));
     }
     _runStaggeredPreload(providers);
     _scheduleNextPageEnhancementPrefetch();
@@ -143,7 +162,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final backward = globalAnchor < _lastPreloadAnchor;
     _lastPreloadAnchor = globalAnchor;
     final effectiveRange = _resolvePreloadRange(range);
-    final memCacheWidth = _readerDisplayMemCacheWidth();
+    final dims = _readerDisplayMemCacheDims();
     final providers = <ImageProvider>[];
     for (final offset in _preloadOffsets(effectiveRange, backward: backward)) {
       var ci = chapterIndex;
@@ -159,13 +178,18 @@ extension _ReaderImagePipeline on _ReaderPageState {
       }
       if (li < 0 || li >= _chain[ci].contents.length) continue;
       final chap = _chain[ci];
+      final source = chap.contents[li];
+      if (source.isEmpty) continue;
       final srHit = _peekDirectSrHit(chap.uuid, li);
       if (srHit != null) {
         providers.add(_srDirectImageProvider(srHit.file));
         continue;
       }
-      if (chap.isDownloaded) continue;
-      providers.add(_networkPreloadProvider(chap.contents[li], memCacheWidth));
+      if (chap.isDownloaded) {
+        providers.add(_downloadedPreloadProvider(source, dims));
+        continue;
+      }
+      providers.add(_networkPreloadProvider(source, dims));
     }
     _runStaggeredPreload(providers);
     _scheduleNextPageEnhancementPrefetch();
@@ -895,6 +919,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     }
     final imageGesture = _ReaderImageGesture(
       key: ValueKey('reader-image-${chapter.uuid}-$localIndex'),
+      canDoubleTapAt: _isPageMode ? _canPageModeDoubleTapAt : null,
       onSingleTap: _isPageMode
           ? _handlePageModeTapAt
           : (_) => _handleReadingSurfaceTap(),
@@ -1311,7 +1336,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     final imageFit = _isHorizontalScrollMode
         ? BoxFit.fitHeight
         : (useFullViewport ? BoxFit.contain : BoxFit.fitWidth);
-    final memCacheWidth = _readerDisplayMemCacheWidth();
+    final memCacheDims = _readerDisplayMemCacheDims();
 
     final estimatedPlaceholderH = !useFullViewport
         ? _estimatedPlaceholderHeight(imageSource)
@@ -1358,10 +1383,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
       );
     } else if (chapter.isDownloaded) {
       _clearImageRetryState(key);
-      final fileProvider = ResizeImage.resizeIfNeeded(
-        _isHorizontalScrollMode ? null : memCacheWidth,
-        _isHorizontalScrollMode ? memCacheWidth : null,
-        FileImage(File(imageSource)),
+      final fileProvider = _downloadedPreloadProvider(
+        imageSource,
+        memCacheDims,
       );
       image = Image(
         image: fileProvider,
@@ -1369,6 +1393,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
         alignment: alignment,
         width: _isHorizontalScrollMode ? null : double.infinity,
         height: useFullViewport ? double.infinity : null,
+        gaplessPlayback: true,
         frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
           // 图片首帧渲染后，直接复用已解码的 fileProvider 解析宽高比，避免二次全尺寸解码原图。
           if (frame == 0 && !_imageNaturalSizes.containsKey(imageSource)) {
@@ -1452,23 +1477,32 @@ extension _ReaderImagePipeline on _ReaderPageState {
         cacheManager: _readerImageCacheManager,
         fit: imageFit,
         alignment: alignment,
-        memCacheWidth: memCacheWidth,
+        memCacheWidth: memCacheDims.width,
+        memCacheHeight: memCacheDims.height,
         width: _isHorizontalScrollMode ? null : double.infinity,
         height: useFullViewport ? double.infinity : null,
-        // 交叉淡出期间 octo_image 会把真图居中叠在占位区域上，占位尺寸
-        // 估算偏大时已读侧留缝、淡出结束尺寸骤变引发跳动。过渡缩短到
-        // 250ms 减少灰罩停留，并配合过渡撑块让真图贴住已读侧边缘，
-        // 尺寸纠正只落在未读侧（见 _imageRevealAlignment）。
-        fadeInDuration: _ReaderPageState._imageTransitionDuration,
-        fadeOutDuration: _ReaderPageState._imageTransitionDuration,
-        imageBuilder: (_, imageProvider) {
+        // 翻页模式下已预解码页命中同步渲染不淡入，冷加载页仅做极短淡入且不叠加载圈交叉淡出，减少合成层开销；
+        // 滚动模式维持 250ms 配合过渡撑块让真图贴住已读侧边缘，尺寸纠正只落在未读侧。
+        fadeInDuration: _isPageMode
+            ? const Duration(milliseconds: 120)
+            : _ReaderPageState._imageTransitionDuration,
+        fadeOutDuration: _isPageMode
+            ? Duration.zero
+            : _ReaderPageState._imageTransitionDuration,
+        imageBuilder: (_, rawImageProvider) {
           _clearImageRetryState(key);
-          // 图片加载成功后，异步解析其原始尺寸并缓存。
-          _resolveAndCacheImageSize(imageProvider, imageSource);
+          // CachedNetworkImage 的 imageBuilder 回调传入的是未包裹 ResizeImage 的原始 provider，
+          // 必须补齐与 OctoImage / precacheImage 完全一致的显示尺寸缩放包裹，确保 100% 命中已预解码纹理，
+          // 彻底消除翻页瞬间二次全分辨率解码引发的掉帧与闪空白。
+          final displayProvider = _wrapDisplayResize(
+            rawImageProvider,
+            memCacheDims,
+          );
+          _resolveAndCacheImageSize(displayProvider, imageSource);
           final loadedImage = _buildEnhancedOrPlainImage(
             chapter: chapter,
             localIndex: localIndex,
-            imageProvider: imageProvider,
+            imageProvider: displayProvider,
             fit: imageFit,
             alignment: alignment,
             width: _isHorizontalScrollMode ? null : double.infinity,

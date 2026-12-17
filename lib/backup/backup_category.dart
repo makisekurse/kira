@@ -70,6 +70,7 @@ abstract final class BackupSchema {
     'comment_show_time',
     'comment_show_user_name',
     'copy_auto_update',
+    'discover_list_view',
     'download_chapter_comments',
     'image_viewer_auto_rotate_landscape',
     'nav_browse_history_local',

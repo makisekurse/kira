@@ -2,7 +2,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker;
+import 'package:flutter/gestures.dart'
+    show
+        DoubleTapGestureRecognizer,
+        PointerDeviceKind,
+        PointerDownEvent,
+        TapGestureRecognizer,
+        VelocityTracker;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -372,6 +378,7 @@ class _ReaderPageState extends State<ReaderPage>
   DateTime? _lastVolumeKeyEventAt;
   int? _programmaticTargetPageItem;
   int _programmaticTurnSerial = 0;
+  bool _programmaticPageAnimating = false;
   int _onPageChangedSeq = 0;
   Timer? _pageSettleTimer;
   VoidCallback? _deferredPageSettleWork;
@@ -1265,9 +1272,11 @@ class _ReaderPageState extends State<ReaderPage>
                 onToggleAutoScroll: () => _setAutoScroll(!_autoScrollEnabled),
                 onComments: _showChapterComments,
                 onSettings: _showSettingsPanel,
-                onNextChapter: _detail!.next != null
-                    ? () => _goChapter(_detail!.next)
-                    : null,
+                onNextChapter: () => _goChapter(
+                  _detail!.next,
+                  fromChapter: _detail,
+                  isNext: true,
+                ),
               ),
             if (_qualityPanelOpen)
               ReaderQualityPanel(

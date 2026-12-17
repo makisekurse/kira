@@ -9,9 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kira/api/api_client.dart';
 import 'package:kira/api/manga/manga_api.dart';
 import 'package:kira/models/chapter.dart';
+import 'package:kira/models/comic.dart' as m;
 import 'package:kira/models/reader_settings.dart';
 import 'package:kira/models/user_manager.dart';
 import 'package:kira/pages/reader_page.dart';
+import 'package:kira/repositories/comic_detail_repository.dart';
+import 'package:kira/utils/app_storage.dart';
 import 'package:kira/utils/bookmark_store.dart';
 import 'package:kira/utils/reading_history.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,8 +97,7 @@ Future<String> _writePng(Directory dir, String name, int w, int h) async {
 
 Future<void> _tapRightEdge(WidgetTester tester, {bool settle = true}) async {
   await tester.tapAt(const Offset(360, 400));
-  // _ReaderImageGesture 注册了双击识别器，单击会在双击超时窗口（300ms）后派发。
-  await tester.pump(const Duration(milliseconds: 350));
+  await tester.pump(const Duration(milliseconds: 50));
   if (settle) {
     await tester.pumpAndSettle();
   }
@@ -118,13 +120,16 @@ void main() {
   late ApiClient originalApi;
   late Directory tempDir;
   late List<String> files;
+  late List<String> fourFiles;
 
   setUpAll(() async {
     tempDir = await Directory.systemTemp.createTemp('kira-chain-transition-');
-    files = [
-      await _writePng(tempDir, 'p0', 80, 120),
-      await _writePng(tempDir, 'p1', 80, 120),
-    ];
+    final p0 = await _writePng(tempDir, 'p0', 80, 120);
+    final p1 = await _writePng(tempDir, 'p1', 80, 120);
+    final p2 = await _writePng(tempDir, 'p2', 80, 120);
+    final p3 = await _writePng(tempDir, 'p3', 80, 120);
+    files = [p0, p1];
+    fourFiles = [p0, p1, p2, p3];
   });
 
   tearDownAll(() async {
@@ -416,6 +421,166 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('reader-image-ch2-0')), findsOneWidget);
 
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'edge page-turn tap responds immediately without 300ms double-tap delay, and rapid 80ms taps turn two pages without triggering zoom',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+
+      final api = _ControllableMangaApi({
+        'ch1': ChapterDetail(
+          uuid: 'ch1',
+          index: 0,
+          name: '第 1 话',
+          contents: fourFiles,
+          isDownloaded: true,
+        ),
+      });
+      ApiClient.setTestInstance(_FakeApi(api));
+
+      final user = UserManager();
+      await user.setReaderMode(1);
+      await user.setReaderScrollDirection(0);
+      await user.reader.setPageLayout(ReaderPageLayout.single);
+      await user.reader.setInstantPageTurn(false);
+      await user.reader.setDoubleTapImageViewer(false);
+
+      await tester.pumpWidget(
+        wrapWithApp(
+          const ReaderPage(
+            pathWord: 'instant-edge-tap-test',
+            comicName: '零延迟翻页测试',
+            group: 'default',
+            chapterUuid: 'ch1',
+            chapterName: '第 1 话',
+          ),
+          wrapInScaffold: false,
+        ),
+      );
+      await _pumpUntilPageViewReady(tester);
+
+      final controller = tester
+          .widget<PageView>(find.byType(PageView))
+          .controller!;
+      expect(controller.page?.round(), 0);
+
+      // 单击右侧翻页热区：抬手后无需等待 300ms 双击超时，230ms 内已完整翻到第 2 页。
+      await tester.tapAt(const Offset(360, 400));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(controller.position.isScrollingNotifier.value, isTrue);
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(controller.page?.round(), 1);
+      expect(find.byKey(const ValueKey('reader-image-ch1-1')), findsOneWidget);
+
+      // 80ms 间隔快速连点两次右侧热区：连翻 2 页直达第 4 页，且不会误触发 1.75x 放大锁死 PageView。
+      await tester.tapAt(const Offset(360, 400));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(const Offset(360, 400));
+      await tester.pumpAndSettle();
+
+      expect(controller.page?.round(), 3);
+      expect(find.byKey(const ValueKey('reader-image-ch1-3')), findsOneWidget);
+      expect(
+        tester.widget<PageView>(find.byType(PageView)).physics,
+        isNot(isA<NeverScrollableScrollPhysics>()),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'inlineComments chapter-end next button and catalog-hydrated missing next link switch reliably to next chapter',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+
+      const pathWord = 'catalog-fallback-next-test';
+      await AppStorage.cache.remove('comic_detail_$pathWord');
+      await ComicDetailRepository(pathWord).saveToCache(
+        ComicDetailData(
+          comic: m.Comic(name: '目录兜底测试', pathWord: pathWord, cover: ''),
+          chapters: [
+            Chapter(uuid: 'ch1', index: 0, name: '第 1 话'),
+            Chapter(uuid: 'ch2', index: 1, name: '第 2 话'),
+          ],
+          selectedGroup: 'default',
+          chapterPage: 0,
+          chapterTotal: 2,
+          isCollected: false,
+        ),
+      );
+
+      final api = _ControllableMangaApi({
+        // 模拟旧缓存/离线下载当时作为最新话导致 next 为空字符串。
+        'ch1': ChapterDetail.fromDownloadedJson({
+          'uuid': 'ch1',
+          'index': 0,
+          'name': '第 1 话',
+          'contents': files,
+          'next': '',
+        }),
+        'ch2': ChapterDetail(
+          uuid: 'ch2',
+          index: 1,
+          name: '第 2 话',
+          contents: files,
+          prev: 'ch1',
+          isDownloaded: true,
+        ),
+        'ch3': ChapterDetail(
+          uuid: 'ch3',
+          index: 2,
+          name: '第 3 话',
+          contents: files,
+          prev: 'ch2',
+          isDownloaded: true,
+        ),
+      });
+      ApiClient.setTestInstance(_FakeApi(api));
+
+      final user = UserManager();
+      await user.setReaderMode(1);
+      await user.setReaderScrollDirection(0);
+      await user.reader.setPageLayout(ReaderPageLayout.single);
+      await user.reader.setInstantPageTurn(false);
+      await user.reader.setChapterEndAction(
+        ReaderChapterEndAction.inlineComments,
+      );
+
+      await tester.pumpWidget(
+        wrapWithApp(
+          const ReaderPage(
+            pathWord: pathWord,
+            comicName: '目录兜底测试',
+            group: 'default',
+            chapterUuid: 'ch1',
+            chapterName: '第 1 话',
+            initialPage: 2,
+          ),
+          wrapInScaffold: false,
+        ),
+      );
+      await _pumpUntilPageViewReady(tester);
+
+      // 滑入默认 inlineComments 章末评论页：next 已从详情目录缓存补全为 ch2，点击「下一话」可靠切入 ch2。
+      await tester.drag(find.byType(PageView), const Offset(-320, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('下一话'), findsOneWidget);
+
+      await tester.tap(find.text('下一话'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reader-image-ch2-0')), findsOneWidget);
+
+      await AppStorage.cache.remove('comic_detail_$pathWord');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     },

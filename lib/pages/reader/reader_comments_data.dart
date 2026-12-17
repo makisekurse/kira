@@ -132,7 +132,7 @@ extension _ReaderCommentsData on _ReaderPageState {
             ? null
             : () {
                 Navigator.of(context).maybePop();
-                _goChapter(detail.next);
+                _goChapter(detail.next, fromChapter: detail, isNext: true);
               },
       ),
     );

@@ -11,11 +11,13 @@ class GeneralSettings extends PrefsStore {
 
   static const _keyAutoCheckClipboardSharedLinks =
       'auto_check_clipboard_shared_links';
+  static const keyDiscoverListView = 'discover_list_view';
   static const keyComicFilterEnabled = 'comic_filter_enabled';
   static const keyComicBlockedThemes = 'comic_filter_blocked_themes';
   static const keyComicBlockedKeywords = 'comic_filter_blocked_keywords';
 
   bool _autoCheckClipboardSharedLinks = false;
+  bool _discoverListView = false;
   bool _comicFilterEnabled = true;
   List<String> _comicBlockedThemes = const [];
   Set<String> _comicBlockedThemeSet = const {};
@@ -24,6 +26,7 @@ class GeneralSettings extends PrefsStore {
   int _comicFilterRevision = 0;
 
   bool get autoCheckClipboardSharedLinks => _autoCheckClipboardSharedLinks;
+  bool get discoverListView => _discoverListView;
   bool get comicFilterEnabled => _comicFilterEnabled;
   List<String> get comicBlockedThemes => _comicBlockedThemes;
   Set<String> get comicBlockedThemeSet => _comicBlockedThemeSet;
@@ -89,6 +92,7 @@ class GeneralSettings extends PrefsStore {
     syncPrefs(prefs);
     _autoCheckClipboardSharedLinks =
         prefs.getBool(_keyAutoCheckClipboardSharedLinks) ?? false;
+    _discoverListView = prefs.getBool(keyDiscoverListView) ?? false;
     _comicFilterEnabled = prefs.getBool(keyComicFilterEnabled) ?? true;
     _applyThemes(
       _sanitizeThemes(prefs.getStringList(keyComicBlockedThemes) ?? const []),
@@ -105,6 +109,12 @@ class GeneralSettings extends PrefsStore {
     if (_autoCheckClipboardSharedLinks == enabled) return;
     _autoCheckClipboardSharedLinks = enabled;
     await setBool(_keyAutoCheckClipboardSharedLinks, enabled);
+  }
+
+  Future<void> setDiscoverListView(bool enabled) async {
+    if (_discoverListView == enabled) return;
+    _discoverListView = enabled;
+    await setBool(keyDiscoverListView, enabled);
   }
 
   Future<void> setComicFilterEnabled(bool enabled) async {

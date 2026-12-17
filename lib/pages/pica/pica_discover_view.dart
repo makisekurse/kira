@@ -10,11 +10,13 @@ import '../../models/pica_settings.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/comic_content_filter.dart';
+import '../../utils/download_manager.dart';
 import '../../utils/pica_id.dart';
 import '../../utils/screen_layout.dart';
 import '../../widgets/back_to_top_button.dart';
 import '../../widgets/branch_bottom_slack.dart';
 import '../../widgets/comic_card_skeleton.dart';
+import '../../widgets/comic_detailed_list_card.dart';
 import '../../widgets/comic_filter_widgets.dart';
 import '../../widgets/comic_hero_tags.dart';
 import '../../widgets/error_retry_view.dart';
@@ -30,7 +32,14 @@ import 'pica_ui_helpers.dart';
 ///
 /// 排序行、标签折叠横向滚动行与展开态「全部标签」内联网格均与表站发现页保持一致。
 class PicaDiscoverView extends StatefulWidget {
-  const PicaDiscoverView({super.key, this.sourceSwitcher});
+  const PicaDiscoverView({
+    super.key,
+    this.viewModeSwitcher,
+    this.sourceSwitcher,
+  });
+
+  /// 排序行行尾视图模式切换按钮（网格 ↔ 详细列表）。
+  final Widget? viewModeSwitcher;
 
   /// 排序行行尾切回表站源的操作组件。
   final Widget? sourceSwitcher;
@@ -377,29 +386,37 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
   }
 
   Widget _buildSortRow(AppLocalizations l10n) {
-    final hasTrailing = widget.sourceSwitcher != null || _canResetFilters;
+    final viewSwitcher =
+        widget.viewModeSwitcher ??
+        DiscoverViewModeButton(
+          isListView: _general.discoverListView,
+          onToggle: () => unawaited(
+            _general.setDiscoverListView(!_general.discoverListView),
+          ),
+        );
     return FilterChipRow(
       options: _sortOptions(l10n),
-      // 哔咔有 4 项排序，横向滚动并将切源/重置固定在同行右侧，
+      // 哔咔有 4 项排序，横向滚动并将视图切换/切源/重置固定在同行右侧，
       // 与热辣/拷贝保持单行对齐、不把切源按钮挤到第二行。
       onTap: (o) => _setSort(PicaSortType.fromStorage(o.value)),
-      trailing: hasTrailing
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.sourceSwitcher != null) widget.sourceSwitcher!,
-                if (_canResetFilters) ...[
-                  if (widget.sourceSwitcher != null)
-                    const SizedBox(width: AppSpacing.xs),
-                  filterRowButton(
-                    onPressed: _resetFilters,
-                    icon: Icons.restart_alt,
-                    label: l10n.resetButton,
-                  ),
-                ],
-              ],
-            )
-          : null,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          viewSwitcher,
+          if (widget.sourceSwitcher != null) ...[
+            const SizedBox(width: AppSpacing.xs),
+            widget.sourceSwitcher!,
+          ],
+          if (_canResetFilters) ...[
+            const SizedBox(width: AppSpacing.xs),
+            filterRowButton(
+              onPressed: _resetFilters,
+              icon: Icons.restart_alt,
+              label: l10n.resetButton,
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -463,6 +480,7 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
     final route = _pica.effectiveImageRoute;
+    final isListView = _general.discoverListView;
 
     if (!_pica.isLoggedIn) {
       return Column(
@@ -492,6 +510,8 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
       );
     }
 
+    final downloads = DownloadManager();
+
     return Stack(
       children: [
         RefreshIndicator(
@@ -512,10 +532,12 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
               slivers: [
                 SliverToBoxAdapter(child: _buildFilters(context, hp)),
                 if (_loading)
-                  SliverComicGridSkeleton(
-                    horizontalPadding: hp,
-                    cardExtent: cardExtent,
-                  )
+                  isListView
+                      ? SliverComicDetailedListSkeleton(horizontalPadding: hp)
+                      : SliverComicGridSkeleton(
+                          horizontalPadding: hp,
+                          cardExtent: cardExtent,
+                        )
                 else if (_error != null)
                   SliverErrorRetryView(message: _error, onRetry: _loadFirstPage)
                 else if (_raw.isEmpty)
@@ -533,38 +555,89 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
                     ),
                   )
                 else ...[
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(hp, 8, hp, 0),
-                    sliver: SliverGrid(
-                      delegate: SliverChildBuilderDelegate((_, i) {
-                        if (i >= _visible.length) {
-                          return const ComicCardSkeleton();
-                        }
-                        final item = _visible[i];
-                        final comic = item.toKiraComic(route);
-                        final heroBase = ComicHeroTags.base(
-                          scope: 'pica-discover',
-                          pathWord: comic.pathWord,
-                          index: i,
-                        );
-                        return ComicCard(
-                          comic: comic,
-                          heroTagBase: heroBase,
-                          onTap: () => openPicaComicDetail(
-                            context,
-                            item,
+                  if (isListView)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(hp, 8, hp, 0),
+                      sliver: SliverList.separated(
+                        itemCount: _visible.length + (_loadingMore ? 3 : 0),
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: AppSpacing.sm),
+                        itemBuilder: (_, i) {
+                          if (i >= _visible.length) {
+                            return const ComicDetailedListCardSkeleton();
+                          }
+                          final item = _visible[i];
+                          final comic = item.toKiraComic(route);
+                          final heroBase = ComicHeroTags.base(
+                            scope: 'pica-discover-list',
+                            pathWord: comic.pathWord,
+                            index: i,
+                          );
+                          final episodeSummary =
+                              item.epsCount > 0 && item.pagesCount > 0
+                              ? '${item.epsCount} 话 · ${item.pagesCount} 页'
+                              : item.epsCount > 0
+                              ? '${item.epsCount} 话'
+                              : item.pagesCount > 0
+                              ? '${item.pagesCount} 页'
+                              : null;
+                          final downloadedCount =
+                              downloads.hasDownloadedChapters(comic.pathWord)
+                              ? downloads
+                                    .downloadedChapterIds(comic.pathWord)
+                                    .length
+                              : 0;
+                          return ComicDetailedListCard(
+                            comic: comic,
                             heroTagBase: heroBase,
-                          ),
-                        );
-                      }, childCount: _visible.length + (_loadingMore ? 6 : 0)),
-                      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: cardExtent,
-                        childAspectRatio: 0.55,
-                        mainAxisSpacing: 12,
-                        crossAxisSpacing: 12,
+                            extraSubtitle: episodeSummary,
+                            statusLabel: item.finished ? '已完结' : null,
+                            downloadedCount: downloadedCount,
+                            onTap: () => openPicaComicDetail(
+                              context,
+                              item,
+                              heroTagBase: heroBase,
+                            ),
+                          );
+                        },
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(hp, 8, hp, 0),
+                      sliver: SliverGrid(
+                        delegate: SliverChildBuilderDelegate(
+                          (_, i) {
+                            if (i >= _visible.length) {
+                              return const ComicCardSkeleton();
+                            }
+                            final item = _visible[i];
+                            final comic = item.toKiraComic(route);
+                            final heroBase = ComicHeroTags.base(
+                              scope: 'pica-discover',
+                              pathWord: comic.pathWord,
+                              index: i,
+                            );
+                            return ComicCard(
+                              comic: comic,
+                              heroTagBase: heroBase,
+                              onTap: () => openPicaComicDetail(
+                                context,
+                                item,
+                                heroTagBase: heroBase,
+                              ),
+                            );
+                          },
+                          childCount: _visible.length + (_loadingMore ? 6 : 0),
+                        ),
+                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: cardExtent,
+                          childAspectRatio: 0.55,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                        ),
                       ),
                     ),
-                  ),
                   if (_hasMore || _loadingMore)
                     SliverToBoxAdapter(
                       child: LoadMoreFooter(

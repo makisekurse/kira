@@ -59,6 +59,7 @@ extension _CacheEntryFormat on _CacheManagementPageState {
       'update_mirror_',
       'use_update_mirror',
       'disclaimer_',
+      'discover_',
       'api_route',
       'banner_',
       'download_',

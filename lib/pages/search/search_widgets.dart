@@ -185,3 +185,68 @@ class _ComicGrid extends StatelessWidget {
     );
   }
 }
+
+/// 漫画结果详细列表（与收藏夹详细列表同款），供发现页切换为详细列表视图时渲染。
+class _ComicDetailedList extends StatelessWidget {
+  final List<Comic> comics;
+  final double hp;
+  final bool loadingMore;
+  final String scope;
+  final Map<String, String> progressByPathWord;
+  final Map<String, String> tagNamesByPathWord;
+  final void Function(Comic comic, String heroTagBase) onOpen;
+
+  const _ComicDetailedList({
+    required this.comics,
+    required this.hp,
+    required this.loadingMore,
+    required this.scope,
+    this.progressByPathWord = const {},
+    this.tagNamesByPathWord = const {},
+    required this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final downloads = DownloadManager();
+    final themeIndex = ComicThemeIndex.instance;
+    final tailSkeletons = loadingMore ? 3 : 0;
+
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(hp, 8, hp, 0),
+      sliver: SliverList.separated(
+        itemCount: comics.length + tailSkeletons,
+        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+        itemBuilder: (_, i) {
+          if (i >= comics.length) {
+            return const ComicDetailedListCardSkeleton();
+          }
+          final comic = comics[i];
+          final heroTagBase = ComicHeroTags.base(
+            scope: '$scope-list',
+            pathWord: comic.pathWord,
+            index: i,
+          );
+          final cachedThemeIds = themeIndex.themesFor(comic.pathWord);
+          final themeLabels = <String>[
+            for (final id in cachedThemeIds)
+              if ((tagNamesByPathWord[id] ?? '').isNotEmpty)
+                tagNamesByPathWord[id]!,
+          ];
+          final downloadedCount =
+              downloads.hasDownloadedChapters(comic.pathWord)
+              ? downloads.downloadedChapterIds(comic.pathWord).length
+              : 0;
+          return ComicDetailedListCard(
+            comic: comic,
+            heroTagBase: heroTagBase,
+            progressChapterName: progressByPathWord[comic.pathWord],
+            themeLabels: themeLabels,
+            downloadedCount: downloadedCount,
+            onTap: () => onOpen(comic, heroTagBase),
+          );
+        },
+      ),
+    );
+  }
+}

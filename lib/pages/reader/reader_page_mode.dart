@@ -269,24 +269,41 @@ extension _ReaderPageMode on _ReaderPageState {
         _pageController.position.isScrollingNotifier.value;
     if (forceInstant || _user.readerInstantPageTurn || alreadyScrolling) {
       _programmaticTargetPageItem = null;
+      _programmaticPageAnimating = false;
       _programmaticTurnSerial++;
       _pageController.jumpToPage(pageItemIndex);
       if (mounted && _canRebuildScrollList) {
         _flushPendingChainPrune();
       }
     } else {
+      final turnDuration = adaptiveDuration(
+        context,
+        const Duration(milliseconds: 200),
+      );
+      if (turnDuration <= Duration.zero) {
+        _programmaticTargetPageItem = null;
+        _programmaticPageAnimating = false;
+        _programmaticTurnSerial++;
+        _pageController.jumpToPage(pageItemIndex);
+        if (mounted && _canRebuildScrollList) {
+          _flushPendingChainPrune();
+        }
+        return;
+      }
       _programmaticTargetPageItem = pageItemIndex;
+      _programmaticPageAnimating = true;
       final serial = ++_programmaticTurnSerial;
       unawaited(
         _pageController
             .animateToPage(
               pageItemIndex,
-              duration: const Duration(milliseconds: 260),
+              duration: turnDuration,
               curve: Curves.easeOutCubic,
             )
             .whenComplete(() {
               if (_programmaticTurnSerial == serial) {
                 _programmaticTargetPageItem = null;
+                _programmaticPageAnimating = false;
                 if (mounted && _canRebuildScrollList) {
                   _flushPendingChainPrune();
                 }
@@ -297,10 +314,26 @@ extension _ReaderPageMode on _ReaderPageState {
   }
 
   /// 翻页模式：直接跳到已拼接在 [_chain] 中指定章节的第一页（零重装、零闪屏）。
-  void _jumpToChainedChapterStart(int chapterIdx) {
-    if (chapterIdx < 0 || chapterIdx >= _chain.length) return;
+  /// 仅当 [PageController] 已挂载且目标页落在已布局滚动范围内时返回 true；
+  /// 否则返回 false，由调用方无缝切换为整章直入，彻底杜绝「点击下一话无反应」。
+  bool _jumpToChainedChapterStart(int chapterIdx) {
+    if (chapterIdx < 0 || chapterIdx >= _chain.length) return false;
+    if (!_isPageMode || !_pageController.hasClients) return false;
+    final position = _pageController.position;
+    if (!position.hasViewportDimension || !position.hasContentDimensions) {
+      return false;
+    }
+    final viewport = position.viewportDimension;
+    if (viewport <= 0) return false;
     final newStart = _chainChapterStart(chapterIdx);
     final targetItem = pageItemIndexForGlobalPage(_pageItems, newStart);
+    if (targetItem < 0 || targetItem >= _pageItems.length) return false;
+    final targetPixels =
+        targetItem * viewport * _pageController.viewportFraction;
+    if (targetPixels < position.minScrollExtent - 0.5 ||
+        targetPixels > position.maxScrollExtent + 0.5) {
+      return false;
+    }
     final chapterChanged = _syncActiveChapterFromGlobal(chapterIdx);
     _activeChapterEndUuid = null;
     _currentPage = 1;
@@ -317,6 +350,7 @@ extension _ReaderPageMode on _ReaderPageState {
     if (chapterChanged) {
       unawaited(_preloadComments());
     }
+    return true;
   }
 
   /// 翻页模式：用户主动翻页/越界滑动/点击下一话且下一话尚未入链时，
@@ -423,6 +457,26 @@ extension _ReaderPageMode on _ReaderPageState {
   }
 
   // ── 翻页模式 ──
+
+  /// 翻页模式下某触点是否允许进入双击识别竞技场：
+  /// - 已处于放大状态（需任意位置双击复位）或用户显式开启了「双击打开图片查看器」时全屏允许；
+  /// - 正常阅读态仅中央 1/3 菜单区响应双击快速缩放，左右/上下 1/3 翻页热区跳过 300ms 双击等待，
+  ///   单击抬手 0ms 立即翻页，快速连点翻页也不会误触发画面放大锁死手势。
+  bool _canPageModeDoubleTapAt(Offset globalPosition) {
+    if (!mounted || _qualityPanelOpen) return false;
+    if (_pageImageZoomed ||
+        _activePageZoomController.zoomed ||
+        _doubleTapImageViewerEnabled) {
+      return true;
+    }
+    final size = MediaQuery.sizeOf(context);
+    if (_isVerticalPageMode) {
+      final y = globalPosition.dy;
+      return y >= size.height / 3 && y <= size.height * 2 / 3;
+    }
+    final x = globalPosition.dx;
+    return x >= size.width / 3 && x <= size.width * 2 / 3;
+  }
 
   void _handlePageModeTapAt(Offset globalPosition) {
     if (!mounted) return;
@@ -561,6 +615,7 @@ extension _ReaderPageMode on _ReaderPageState {
 
     final gesture = _ReaderImageGesture(
       key: ValueKey('reader-spread-${spread.stableKey(_spreadPages)}'),
+      canDoubleTapAt: _canPageModeDoubleTapAt,
       onSingleTap: _handlePageModeTapAt,
       onDoubleTap: (pos) {
         if (isActiveSpread && _activePageZoomController.zoomed) {
@@ -698,10 +753,18 @@ extension _ReaderPageMode on _ReaderPageState {
     final pageView = NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (_suppressingPageShiftNotification) return false;
-        _recordFlingBrakeScroll(n);
+        if (n.depth == 0 && !_programmaticPageAnimating) {
+          _recordFlingBrakeScroll(n);
+        }
         if (n is ScrollStartNotification && n.depth == 0) {
+          if (n.dragDetails != null) {
+            _programmaticTargetPageItem = null;
+            _programmaticPageAnimating = false;
+            _programmaticTurnSerial++;
+          }
           _beginPageTurnInteraction();
         } else if (n is ScrollEndNotification && n.depth == 0) {
+          _programmaticPageAnimating = false;
           _overscrollNextTriggeredForGesture = false;
           if (!_volumeKeyRapidTurning) {
             _endPageTurnInteraction();
@@ -885,7 +948,13 @@ extension _ReaderPageMode on _ReaderPageState {
                     onCatalog: _showContentsSheet,
                     onOpenFullSheet: () =>
                         _showChapterComments(chapter: chapter),
-                    onNextChapter: chapter.next != null ? _nextPage : null,
+                    onNextChapter: chapter.next != null
+                        ? () => _goChapter(
+                            chapter.next,
+                            fromChapter: chapter,
+                            isNext: true,
+                          )
+                        : null,
                   );
                 }
                 return _PageModeChapterEndPage(
@@ -896,7 +965,11 @@ extension _ReaderPageMode on _ReaderPageState {
                   onCatalog: _showContentsSheet,
                   onComments: () => _showChapterComments(chapter: chapter),
                   onNextChapter: chapter.next != null
-                      ? () => _goChapter(chapter.next)
+                      ? () => _goChapter(
+                          chapter.next,
+                          fromChapter: chapter,
+                          isNext: true,
+                        )
                       : null,
                 );
               case ReaderSpreadPageItem(:final spreadIndex, :final spread):
@@ -936,8 +1009,6 @@ extension _ReaderPageMode on _ReaderPageState {
       onPointerDown: (_) {
         _flingBrakeGuard.onPointerDown(DateTime.now());
         _overscrollNextTriggeredForGesture = false;
-        _programmaticTargetPageItem = null;
-        _programmaticTurnSerial++;
         // 手指触屏即刻拉起 GPU 交互让路，让唯一在途 Tile 在滑过 18px touch-slop 前完成。
         _beginPageTurnInteraction();
       },

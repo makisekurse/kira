@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kira/backup/backup_codec.dart';
+import 'package:kira/models/general_settings.dart';
 import 'package:kira/models/reader_settings.dart';
 import 'package:kira/models/secure_credential_store.dart';
 import 'package:kira/utils/settings_backup.dart';
@@ -15,6 +16,7 @@ class _ReaderSettingsRuntime extends TestBackupRuntime {
     if (categories.contains(BackupCategory.settings)) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
+      await GeneralSettings().initFromPrefs(prefs);
       await ReaderSettings().initFromPrefs(prefs);
     }
   }
@@ -22,6 +24,7 @@ class _ReaderSettingsRuntime extends TestBackupRuntime {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  final generalSettings = GeneralSettings();
   final settings = ReaderSettings();
   final codec = BackupCodec();
   late AccountPreferencesPlatform platform;
@@ -38,22 +41,27 @@ void main() {
   setUp(() async {
     platform = AccountPreferencesPlatform()..install();
     SecureCredentialStore.resetInstance();
+    generalSettings.resetPrefsCache();
     settings.resetPrefsCache();
-    await settings.initFromPrefs(await SharedPreferences.getInstance());
+    final prefs = await SharedPreferences.getInstance();
+    await generalSettings.initFromPrefs(prefs);
+    await settings.initFromPrefs(prefs);
     journal = MemoryBackupJournal();
     runtime = _ReaderSettingsRuntime();
     service = createService();
   });
 
   tearDown(() {
+    generalSettings.resetPrefsCache();
     settings.resetPrefsCache();
     platform.dispose();
     SecureCredentialStore.resetInstance();
   });
 
   test(
-    'page layout, viewer trigger, sharpness, and Route C quality settings survive backup round-trip',
+    'page layout, viewer trigger, sharpness, discover list view, and Route C quality settings survive backup round-trip',
     () async {
+      await generalSettings.setDiscoverListView(true);
       await settings.setPageLayout(ReaderPageLayout.doublePage);
       await settings.setFirstPageSingle(false);
       await settings.setDoubleTapImageViewer(true);
@@ -83,6 +91,7 @@ void main() {
       final parsed = await codec.decode(encoded.bytes);
 
       // Reset to defaults / clean storage, then restore from parsed backup.
+      await generalSettings.setDiscoverListView(false);
       await settings.setPageLayout(ReaderPageLayout.single);
       await settings.setFirstPageSingle(true);
       await settings.setDoubleTapImageViewer(false);
@@ -106,6 +115,7 @@ void main() {
 
       await service.restore(parsed, {BackupCategory.settings});
 
+      expect(generalSettings.discoverListView, isTrue);
       expect(settings.pageLayout, ReaderPageLayout.doublePage);
       expect(settings.firstPageSingle, isFalse);
       expect(settings.doubleTapImageViewer, isTrue);

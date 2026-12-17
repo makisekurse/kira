@@ -768,12 +768,16 @@ class _DiscoverTabState extends State<_DiscoverTab>
             options: _orderingOptions(l10n),
             wrap: true,
             onTap: (o) => _setOrdering(o.value),
-            // 行尾固定：三源统一切换按钮与重置（重置只在有筛选时出现）。
+            // 行尾固定：视图切换、三源统一切换按钮与重置（重置只在有筛选时出现）。
             trailing: Wrap(
               spacing: AppSpacing.xs,
               runSpacing: AppSpacing.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                DiscoverViewModeButton(
+                  isListView: _user.general.discoverListView,
+                  onToggle: _toggleViewMode,
+                ),
                 _DiscoverSourceSwitcher(
                   currentSource: _source,
                   allowPica: !_user.pica.hideEntry,
@@ -833,11 +837,48 @@ class _DiscoverTabState extends State<_DiscoverTab>
     );
   }
 
+  void _toggleViewMode() {
+    final next = !_user.general.discoverListView;
+    unawaited(_user.general.setDiscoverListView(next));
+    if (next) {
+      unawaited(_syncVisibleReadingProgress());
+    }
+  }
+
+  final Map<String, String> _localProgressByPathWord = {};
+
+  Future<void> _syncVisibleReadingProgress() async {
+    if (!_user.general.discoverListView || _visibleComics.isEmpty) return;
+    final snapshot = List<Comic>.of(_visibleComics);
+    final updates = <String, String>{};
+    for (final comic in snapshot) {
+      final pw = comic.pathWord;
+      if (pw.isEmpty || _localProgressByPathWord.containsKey(pw)) continue;
+      final rec = await ReadingHistory.get(pw);
+      final name = rec?.chapterName.trim() ?? '';
+      updates[pw] = name;
+    }
+    if (!mounted || updates.isEmpty) return;
+    var hasNonEmpty = false;
+    for (final entry in updates.entries) {
+      _localProgressByPathWord[entry.key] = entry.value;
+      if (entry.value.isNotEmpty) hasNonEmpty = true;
+    }
+    if (hasNonEmpty) {
+      setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final isListView = _user.general.discoverListView;
     if (_isPicaSource) {
       return PicaDiscoverView(
+        viewModeSwitcher: DiscoverViewModeButton(
+          isListView: isListView,
+          onToggle: _toggleViewMode,
+        ),
         sourceSwitcher: _DiscoverSourceSwitcher(
           currentSource: _source,
           allowPica: !_user.pica.hideEntry,
@@ -845,12 +886,38 @@ class _DiscoverTabState extends State<_DiscoverTab>
         ),
       );
     }
+    if (isListView && _hasVisibleResults) {
+      unawaited(_syncVisibleReadingProgress());
+    }
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final screenWidth = MediaQuery.of(context).size.width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
+    final tagNamesByPathWord = <String, String>{
+      for (final t in _tags)
+        GeneralSettings.normalizeThemePathWord(t.pathWord): t.name,
+    };
+
+    void openComic(Comic comic, String heroTagBase) {
+      context
+          .pushNamed(
+            AppRoutes.comicDetail,
+            pathParameters: {'pathWord': comic.pathWord},
+            extra: ComicDetailExtra(
+              initialComic: comic,
+              heroTagBase: heroTagBase,
+            ),
+          )
+          .then((_) {
+            if (!mounted) return;
+            _localProgressByPathWord.remove(comic.pathWord);
+            if (_user.general.discoverListView) {
+              unawaited(_syncVisibleReadingProgress());
+            }
+          });
+    }
 
     return Stack(
       children: [
@@ -868,10 +935,12 @@ class _DiscoverTabState extends State<_DiscoverTab>
                 // 全部筛选和题材网格一起滚出视口，只有外层 TabBar 固定。
                 SliverToBoxAdapter(child: _buildFilters(context, hp)),
                 if (_searching && !_hasRawResults)
-                  SliverComicGridSkeleton(
-                    horizontalPadding: hp,
-                    cardExtent: cardExtent,
-                  ),
+                  isListView
+                      ? SliverComicDetailedListSkeleton(horizontalPadding: hp)
+                      : SliverComicGridSkeleton(
+                          horizontalPadding: hp,
+                          cardExtent: cardExtent,
+                        ),
                 if (!_searching && _listFailed && !_hasRawResults)
                   SliverErrorRetryView(
                     message: _listError == null
@@ -919,21 +988,24 @@ class _DiscoverTabState extends State<_DiscoverTab>
                     ),
                   ),
                 if (_hasVisibleResults)
-                  _ComicGrid(
-                    comics: _visibleComics,
-                    hp: hp,
-                    cardExtent: cardExtent,
-                    loadingMore: _loadingMore,
-                    scope: 'discover',
-                    onOpen: (comic, heroTagBase) => context.pushNamed(
-                      AppRoutes.comicDetail,
-                      pathParameters: {'pathWord': comic.pathWord},
-                      extra: ComicDetailExtra(
-                        initialComic: comic,
-                        heroTagBase: heroTagBase,
-                      ),
-                    ),
-                  ),
+                  isListView
+                      ? _ComicDetailedList(
+                          comics: _visibleComics,
+                          hp: hp,
+                          loadingMore: _loadingMore,
+                          scope: 'discover',
+                          progressByPathWord: _localProgressByPathWord,
+                          tagNamesByPathWord: tagNamesByPathWord,
+                          onOpen: openComic,
+                        )
+                      : _ComicGrid(
+                          comics: _visibleComics,
+                          hp: hp,
+                          cardExtent: cardExtent,
+                          loadingMore: _loadingMore,
+                          scope: 'discover',
+                          onOpen: openComic,
+                        ),
                 if (_listFailed && _hasRawResults)
                   SliverToBoxAdapter(
                     child: Padding(

@@ -1,4 +1,11 @@
+import '../utils/json_helpers.dart';
 import 'chapter_comment.dart';
+
+String? _normalizeChapterLink(Object? raw) {
+  final value = raw?.toString().trim();
+  if (value == null || value.isEmpty) return null;
+  return value;
+}
 
 class Chapter {
   final String uuid;
@@ -16,20 +23,21 @@ class Chapter {
     required this.name,
     this.size = 0,
     this.datetimeCreated,
-    this.prev,
-    this.next,
+    String? prev,
+    String? next,
     this.ordered = 0,
-  });
+  }) : prev = _normalizeChapterLink(prev),
+       next = _normalizeChapterLink(next);
 
   factory Chapter.fromJson(Map<String, dynamic> json) => Chapter(
-    uuid: json['uuid'] ?? '',
-    index: json['index'] ?? 0,
-    name: json['name'] ?? '',
-    size: json['size'] ?? 0,
-    datetimeCreated: json['datetime_created'],
-    prev: json['prev'],
-    next: json['next'],
-    ordered: json['ordered'] ?? 0,
+    uuid: jsonString(json, 'uuid'),
+    index: jsonInt(json, 'index'),
+    name: jsonString(json, 'name'),
+    size: jsonInt(json, 'size'),
+    datetimeCreated: json['datetime_created']?.toString(),
+    prev: _normalizeChapterLink(json['prev']),
+    next: _normalizeChapterLink(json['next']),
+    ordered: jsonInt(json, 'ordered'),
   );
 
   Map<String, dynamic> toJson() => {
@@ -68,36 +76,38 @@ class ChapterDetail extends Chapter {
   });
 
   factory ChapterDetail.fromJson(Map<String, dynamic> json) {
-    final chapter = json['chapter'] as Map<String, dynamic>;
-    final images =
-        (chapter['contents'] as List?)
-            ?.map((c) => c['url'] as String)
-            .toList() ??
-        [];
+    final chapter = jsonMap(json, 'chapter') ?? const <String, dynamic>{};
+    final images = <String>[
+      for (final item in jsonList(chapter, 'contents'))
+        if (item is Map && item['url'] != null)
+          item['url'].toString()
+        else if (item is String && item.isNotEmpty)
+          item,
+    ];
     return ChapterDetail(
-      uuid: chapter['uuid'] ?? '',
-      index: chapter['index'] ?? 0,
-      name: chapter['name'] ?? '',
-      size: chapter['size'] ?? 0,
-      datetimeCreated: chapter['datetime_created'],
-      prev: chapter['prev'],
-      next: chapter['next'],
-      ordered: chapter['ordered'] ?? 0,
+      uuid: jsonString(chapter, 'uuid'),
+      index: jsonInt(chapter, 'index'),
+      name: jsonString(chapter, 'name'),
+      size: jsonInt(chapter, 'size'),
+      datetimeCreated: chapter['datetime_created']?.toString(),
+      prev: _normalizeChapterLink(chapter['prev']),
+      next: _normalizeChapterLink(chapter['next']),
+      ordered: jsonInt(chapter, 'ordered'),
       contents: images,
-      isLong: chapter['is_long'] ?? false,
+      isLong: jsonBool(chapter, 'is_long'),
     );
   }
 
   factory ChapterDetail.fromDownloadedJson(Map<String, dynamic> json) =>
       ChapterDetail(
-        uuid: json['uuid'] ?? '',
-        index: json['index'] ?? 0,
-        name: json['name'] ?? '',
-        size: json['size'] ?? 0,
-        datetimeCreated: json['datetime_created'],
-        prev: json['prev'],
-        next: json['next'],
-        ordered: json['ordered'] ?? 0,
+        uuid: jsonString(json, 'uuid'),
+        index: jsonInt(json, 'index'),
+        name: jsonString(json, 'name'),
+        size: jsonInt(json, 'size'),
+        datetimeCreated: json['datetime_created']?.toString(),
+        prev: _normalizeChapterLink(json['prev']),
+        next: _normalizeChapterLink(json['next']),
+        ordered: jsonInt(json, 'ordered'),
         contents:
             (json['contents'] as List?)
                 ?.map((item) => item.toString())
@@ -107,14 +117,14 @@ class ChapterDetail extends Chapter {
         isDownloaded: true,
         comments:
             (json['comments'] as List?)
-                ?.map(
-                  (item) => ChapterComment.fromJson(
-                    Map<String, dynamic>.from(item as Map),
-                  ),
+                ?.whereType<Map>()
+                .map(
+                  (item) =>
+                      ChapterComment.fromJson(Map<String, dynamic>.from(item)),
                 )
                 .toList() ??
             const [],
-        commentTotal: json['comment_total'] as int? ?? 0,
+        commentTotal: jsonInt(json, 'comment_total'),
       );
 
   ChapterDetail copyWith({

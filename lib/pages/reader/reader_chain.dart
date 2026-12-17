@@ -135,10 +135,18 @@ extension _ReaderChain on _ReaderPageState {
   /// 链尾裁剪不改变任何现存 item 的索引，随时可做。链首裁剪会让索引整体前移，
   /// 仅在 [_canRebuildScrollList] 时执行；滚动或翻页动画途中改为登记
   /// [_chainPrunePending]，等列表停稳后由 [_flushPendingChainPrune] 补做。
-  bool _pruneChainWindow() {
+  bool _pruneChainWindow({String? preserveTailUuid}) {
     if (!_continuousReading || _chain.isEmpty) return false;
 
-    final maxKeepIndex = _chainIndex + _ReaderPageState._maxChainChaptersAhead;
+    var maxKeepIndex = _chainIndex + _ReaderPageState._maxChainChaptersAhead;
+    if (preserveTailUuid != null) {
+      final preservedIdx = _chain.lastIndexWhere(
+        (c) => c.uuid == preserveTailUuid,
+      );
+      if (preservedIdx > maxKeepIndex) {
+        maxKeepIndex = preservedIdx;
+      }
+    }
     final aheadRemoveCount = _chain.length - 1 - maxKeepIndex;
     final behindRemoveCount =
         _chainIndex - _ReaderPageState._maxChainChaptersBehind;
@@ -269,20 +277,62 @@ extension _ReaderChain on _ReaderPageState {
     )];
   }
 
-  void _goChapter(String? uuid) {
-    if (uuid == null) return;
-    if (_continuousReading && _isPageMode && _chain.isNotEmpty) {
-      final existingIdx = _chain.indexWhere((c) => c.uuid == uuid);
-      if (existingIdx >= 0) {
-        _jumpToChainedChapterStart(existingIdx);
-        return;
-      }
-      if (_chain.last.next == uuid) {
-        _advanceToNextChapterInPageMode();
-        return;
-      }
+  /// 显式切换章节统一入口（底栏上一话/下一话、章末过渡页/内嵌评论「下一话」、评论弹层「下一话」、阅读内目录选章）：
+  /// - 立即解除在途翻页/预取锁并收起工具栏，绝不静默吞掉用户点击；
+  /// - 若目标话已在内存中就绪：翻页模式优先原位 0ms 跳入，未就绪或滚动模式则 0ms 直接提升为当前独立章；
+  /// - 若目标话尚未入链（或 `uuid` 缺失需从目录反查）：走与详情页目录点击完全一致的整章加载通道（立即展示加载遮罩，失败提示明确原因）。
+  void _goChapter(
+    String? uuid, {
+    ChapterDetail? fromChapter,
+    bool isNext = false,
+  }) {
+    if (!mounted) return;
+    _advancingToNextChainChapter = false;
+    _programmaticTargetPageItem = null;
+    _programmaticTurnSerial++;
+    if (_showToolbar) {
+      _setState(() => _showToolbar = false);
+      _systemUi.setToolbarVisible(false);
     }
-    unawaited(_loadChapter(targetUuid: uuid));
+
+    final trimmed = uuid?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      final anchor = fromChapter ?? _detail;
+      if (!isNext || anchor == null) return;
+      unawaited(_resolveAndGoNextChapter(anchor));
+      return;
+    }
+
+    final existingIdx = _chain.indexWhere(
+      (c) => c.uuid == trimmed && c.contents.isNotEmpty,
+    );
+    if (existingIdx >= 0) {
+      if (_continuousReading &&
+          _isPageMode &&
+          _jumpToChainedChapterStart(existingIdx)) {
+        return;
+      }
+      _promoteLoadedChapter(_chain[existingIdx]);
+      return;
+    }
+
+    unawaited(_loadChapter(targetUuid: trimmed));
+  }
+
+  Future<void> _resolveAndGoNextChapter(ChapterDetail anchor) async {
+    if (_switchingChapter) return;
+    _setState(() => _switchingChapter = true);
+    final resolved = await _resolveNextChapterUuidForTap(anchor);
+    if (!mounted) return;
+    if (resolved == null || resolved.isEmpty) {
+      _setState(() => _switchingChapter = false);
+      showToast(
+        context,
+        AppLocalizations.of(context)!.readerAlreadyLastChapter,
+      );
+      return;
+    }
+    await _loadChapter(targetUuid: resolved);
   }
 
   /// 从上游限流报错（如 `Expected available in 8 seconds.`）推导后台预取退避时长。
@@ -367,9 +417,13 @@ extension _ReaderChain on _ReaderPageState {
         _rebuildChainStructure();
         // 链尾增长：登记新章图片归属（供阅读统计埋点反查）
         _registerChapterStatsUrls(next);
-        // 链尾增长后按「前1后1」窗口裁剪，避免长会话无限膨胀。
-        _pruneChainWindow();
+        // 链尾增长后按「前1后1」窗口裁剪，但保护刚拼入的新章不被同帧误删。
+        _pruneChainWindow(preserveTailUuid: next.uuid);
       });
+      // 若追加章节来自旧缓存或离线记录且缺少 next/prev，后台自动从目录补全。
+      if (next.next == null || next.prev == null) {
+        unawaited(_hydrateChapterNavigation(next));
+      }
       // 追加后立即预加载该话评论，使分隔区评论按钮能显示数量
       if (_user.commentPreload) unawaited(_preloadComments(chapter: next));
       unawaited(_syncSrChapterIndices());
@@ -580,6 +634,9 @@ extension _ReaderChain on _ReaderPageState {
       ),
     );
     unawaited(_enqueueAutoChainChapters());
+    if (newDetail.next == null || newDetail.prev == null) {
+      unawaited(_hydrateChapterNavigation(newDetail));
+    }
     if (_isPageMode) {
       _chainPrunePending = true;
       if (_canRebuildScrollList) {

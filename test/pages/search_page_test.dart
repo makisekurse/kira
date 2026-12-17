@@ -7,10 +7,12 @@ import 'package:google_nav_bar/google_nav_bar.dart';
 import 'package:kira/l10n/app_localizations.dart';
 import 'package:kira/models/api_ordering.dart';
 import 'package:kira/models/comic.dart' as m;
+import 'package:kira/models/general_settings.dart';
 import 'package:kira/models/user_manager.dart';
 import 'package:kira/pages/home_page.dart' show ComicCard;
 import 'package:kira/repositories/search_init_repository.dart';
 import 'package:kira/utils/app_storage.dart';
+import 'package:kira/widgets/comic_detailed_list_card.dart';
 import 'package:kira/widgets/error_retry_view.dart';
 import 'package:kira/widgets/load_more_footer.dart';
 import 'package:kira/widgets/sliver_comic_grid_skeleton.dart';
@@ -660,6 +662,57 @@ void main() {
       expect(find.text('过期题材'), findsNothing);
       expect(find.text('过期地区'), findsNothing);
       expect(_visibleComics(tester), ['HOT当前']);
+    });
+
+    testWidgets('发现页可一键切换为与收藏夹一致的详细列表视图并跨源持久化偏好', (tester) async {
+      final rig = SearchTestRig();
+      await _pumpPage(tester, rig, tab: 1);
+      rig.manga.listings.single.response.complete((
+        list: [
+          m.Comic(
+            name: '详细列表测试漫画',
+            pathWord: 'detail-list-comic',
+            cover: '',
+            authors: [m.Author(name: '测试作者', pathWord: 'author-1')],
+            themes: [m.Theme(name: '冒险', pathWord: 'adventure')],
+            lastChapterName: '第42话',
+            popular: 12800,
+          ),
+        ],
+        total: 1,
+      ));
+      await pumpSearchFrames(tester);
+
+      expect(GeneralSettings().discoverListView, isFalse);
+      expect(find.byType(ComicCard), findsOneWidget);
+      expect(find.byType(ComicDetailedListCard), findsNothing);
+
+      final toggleBtn = find.byKey(const ValueKey('discover-view-mode-btn'));
+      expect(toggleBtn, findsOneWidget);
+      await tester.tap(toggleBtn);
+      await pumpSearchFrames(tester);
+
+      expect(GeneralSettings().discoverListView, isTrue);
+      expect(find.byType(ComicCard), findsNothing);
+      expect(find.byType(ComicDetailedListCard), findsOneWidget);
+      expect(find.text('详细列表测试漫画'), findsOneWidget);
+      expect(find.text('测试作者'), findsOneWidget);
+      expect(find.textContaining('第42话'), findsOneWidget);
+
+      // 切换到 COPY 源仍保持详细列表视图。
+      await _selectSource(tester, _l10n(tester).homeSourceCopy);
+      expect(find.byType(SliverComicDetailedListSkeleton), findsOneWidget);
+      rig.manga.listings.last.succeed(['COPY详细列表漫画']);
+      await pumpSearchFrames(tester);
+      expect(find.byType(ComicDetailedListCard), findsOneWidget);
+      expect(find.text('COPY详细列表漫画'), findsOneWidget);
+
+      // 再次点击切回封面网格。
+      await tester.tap(find.byKey(const ValueKey('discover-view-mode-btn')));
+      await pumpSearchFrames(tester);
+      expect(GeneralSettings().discoverListView, isFalse);
+      expect(find.byType(ComicCard), findsOneWidget);
+      expect(find.byType(ComicDetailedListCard), findsNothing);
     });
   });
 
