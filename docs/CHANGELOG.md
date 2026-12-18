@@ -1,1 +1,4 @@
-- 🐛 fix: 修复搜索「发现」页（热辣 / 拷贝源）视图模式切换按钮被错误拉伸成整行长条的布局问题——移除 `DiscoverViewModeButton` 内 `Container` 隐式 `Align` 的水平撑满行为，改为 `ConstrainedBox` + `Padding` + 收缩 `Center`，使其在三源下统一保持 `36×34` 紧凑圆角按钮并与数据源切换按钮同行对齐。
+- ⚡ perf: 根治全应用点击延迟 1–2 秒与交互顿挫问题——将 `AppStorage.cache` 业务缓存（含屏蔽题材反向索引、首页/发现/详情缓存等）从 Android 单一 XML 的 `SharedPreferences` 彻底拆分至 `<tempDir>/kira_kv_cache/` 独立按 key 原子文件，大对象走后台 Isolate 编解码并对漫画详情缓存实施 120 条 LRU 上限，老版本升级后支持透明读穿与启动后台按体积从大到小自动迁出排空（彻底消除 `SharedPreferences` 单线程全量序列化 `fsync` 阻塞）。
+- ⚡ perf: 偏好设置与书签写入改为乐观更新——`PrefsStore`、`UserManager`、`ThemeSettings`、`ReaderSettings`、`NetworkSettings`、`GeneralSettings` 与 `BookmarkStore` 的非事务性交互改为先更新内存并即时刷新 UI、后台异步落盘，同时消除网络/超分等复合设置的重复通知与无谓写盘（事务性凭据与回滚项保持严格先落盘再提交）。
+- ⚡ perf: 消除全局重建风暴与渲染掉帧——`CoverBrightnessFilter` 改为细粒度监听暗色封面亮度 `ValueListenable` 并缓存 `ColorFilter` 实例，`BookshelfPage` 根节点改为仅监听轻小说开关，`CoverImage` 统一按显示档位设置 `memCacheWidth` 降低多列网格大图解码开销；发现页移除 `build()` 中的异步阅读进度重复扫描并收敛 `UserManager` 监听；屏蔽题材后台全量补齐（Wave 2）节流通知与落盘频率。
+- ⚡ perf: 收紧漫画与轻小说详情页 Hero 转场时长（`650ms / 500ms` → `320ms / 260ms`），并在顶层触控按下时为活跃的后台超分队列短暂让出 GPU（`350ms`），显著提升全应用按键、切页与浏览跟手度。
