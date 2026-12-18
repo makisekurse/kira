@@ -689,6 +689,12 @@ void main() {
 
       final toggleBtn = find.byKey(const ValueKey('discover-view-mode-btn'));
       expect(toggleBtn, findsOneWidget);
+      final toggleRect = tester.getRect(toggleBtn);
+      final sourceRect = tester.getRect(_sourceToggle);
+      expect(toggleRect.width, closeTo(36, 1));
+      expect(toggleRect.height, closeTo(34, 1));
+      expect(toggleRect.right, lessThanOrEqualTo(sourceRect.left));
+      expect(toggleRect.center.dy, closeTo(sourceRect.center.dy, 1));
       await tester.tap(toggleBtn);
       await pumpSearchFrames(tester);
 

@@ -117,9 +117,8 @@ class ComicDetailedListCard extends StatelessWidget {
                         authors,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     ],
                     if (progress.isNotEmpty) ...[
@@ -157,9 +156,8 @@ class ComicDetailedListCard extends StatelessWidget {
                         l10n.bookshelfLatestChapter(latest),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     ] else if (extra.isNotEmpty && themesText.isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -167,9 +165,8 @@ class ComicDetailedListCard extends StatelessWidget {
                         themesText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     ] else if (brief.isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -177,9 +174,8 @@ class ComicDetailedListCard extends StatelessWidget {
                         brief,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     ],
                     const SizedBox(height: AppSpacing.xs),
@@ -200,9 +196,8 @@ class ComicDetailedListCard extends StatelessWidget {
                               const SizedBox(width: 2),
                               Text(
                                 ComicCard.formatPopular(comic.popular, l10n),
-                                style: AppTypography.meta(
-                                  tt,
-                                )?.copyWith(color: cs.onSurfaceVariant),
+                                style: AppTypography.meta(tt)
+                                    ?.copyWith(color: cs.onSurfaceVariant),
                               ),
                             ],
                           ),
@@ -218,9 +213,8 @@ class ComicDetailedListCard extends StatelessWidget {
                               const SizedBox(width: 3),
                               Text(
                                 updatedTime,
-                                style: AppTypography.meta(
-                                  tt,
-                                )?.copyWith(color: cs.onSurfaceVariant),
+                                style: AppTypography.meta(tt)
+                                    ?.copyWith(color: cs.onSurfaceVariant),
                               ),
                             ],
                           ),
@@ -367,16 +361,23 @@ class DiscoverViewModeButton extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onToggle,
-          child: Container(
+          child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 36, minHeight: 34),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-            alignment: Alignment.center,
-            child: Icon(
-              isListView ? Icons.view_agenda_rounded : Icons.grid_view_rounded,
-              size: AppIconSize.md,
-              color: isListView
-                  ? cs.onPrimaryContainer
-                  : cs.onSecondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Icon(
+                  isListView
+                      ? Icons.view_agenda_rounded
+                      : Icons.grid_view_rounded,
+                  size: AppIconSize.md,
+                  color: isListView
+                      ? cs.onPrimaryContainer
+                      : cs.onSecondaryContainer,
+                ),
+              ),
             ),
           ),
         ),
