@@ -123,20 +123,19 @@ class NetworkSettings extends PrefsStore {
     _selectionRevision++;
     _selectionMode = mode;
     await setInt(_keySelectionMode, mode.index);
-    notifyListeners();
   }
 
   Future<void> setFixedNodeHost(String? host) async {
     _selectionRevision++;
     final next = host?.trim();
     _fixedNodeHost = next == null || next.isEmpty ? null : next;
+    notifyListeners();
     final p = await prefs;
     if (_fixedNodeHost == null) {
       await p.remove(_keyFixedNodeHost);
     } else {
       await p.setString(_keyFixedNodeHost, _fixedNodeHost!);
     }
-    notifyListeners();
   }
 
   Future<void> setAutoTestEnabled(bool enabled) async {
@@ -209,7 +208,6 @@ class NetworkSettings extends PrefsStore {
     _selectionRevision++;
     _proxyMode = mode;
     await setInt(_keyProxyMode, mode.index);
-    notifyListeners();
   }
 
   Future<void> setManualProxy({
@@ -235,6 +233,7 @@ class NetworkSettings extends PrefsStore {
     if (enable) {
       _proxyMode = NetworkProxyMode.manual;
     }
+    if (shouldNotify) notifyListeners();
 
     final p = await prefs;
     await p.setString(_keyProxyHost, nextHost);
@@ -243,8 +242,6 @@ class NetworkSettings extends PrefsStore {
     if (enable) {
       await p.setInt(_keyProxyMode, NetworkProxyMode.manual.index);
     }
-
-    if (shouldNotify) notifyListeners();
   }
 
   // ── Normalizers ────────────────────────────────────────────────────

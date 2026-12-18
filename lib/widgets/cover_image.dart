@@ -14,6 +14,7 @@ class CoverImage extends StatelessWidget {
     required this.url,
     this.width,
     this.height,
+    this.memCacheWidth,
     this.fit = BoxFit.cover,
     this.placeholder = const CoverPlaceholder(),
     this.errorWidget = const CoverPlaceholder.error(),
@@ -22,9 +23,23 @@ class CoverImage extends StatelessWidget {
   final String url;
   final double? width;
   final double? height;
+  final int? memCacheWidth;
   final BoxFit fit;
   final Widget placeholder;
   final Widget errorWidget;
+
+  int _resolveMemCacheWidth(BuildContext context) {
+    if (memCacheWidth != null) return memCacheWidth!;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    if (width != null && width!.isFinite && width! > 0) {
+      final px = (width! * dpr).round();
+      if (px <= 220) return 240;
+      if (px <= 560) return 480;
+      return 960;
+    }
+    final screenPx = (MediaQuery.sizeOf(context).width * dpr).round();
+    return screenPx.clamp(480, 1080);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +49,7 @@ class CoverImage extends StatelessWidget {
         imageUrl: url,
         width: width,
         height: height,
+        memCacheWidth: _resolveMemCacheWidth(context),
         fit: fit,
         fadeInDuration: adaptiveDuration(context, coverFadeDuration),
         fadeInCurve: Curves.easeOut,

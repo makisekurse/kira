@@ -200,9 +200,9 @@ class GeneralSettings extends PrefsStore {
     _applyThemes(const []);
     _applyKeywords(const []);
     _comicFilterRevision++;
+    notifyListeners();
     final p = await prefs;
     await p.setStringList(keyComicBlockedThemes, const []);
     await p.setStringList(keyComicBlockedKeywords, const []);
-    notifyListeners();
   }
 }

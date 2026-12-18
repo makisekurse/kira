@@ -339,6 +339,7 @@ class ComicThemeIndex extends ChangeNotifier {
     String themePathWord,
     Iterable<String> comicPathWords, {
     bool persistNow = false,
+    bool notify = true,
   }) {
     final theme = GeneralSettings.normalizeThemePathWord(themePathWord);
     if (theme.isEmpty) return 0;
@@ -357,7 +358,7 @@ class ComicThemeIndex extends ChangeNotifier {
       _dirtyBuckets.add(theme);
       if (added > 0) {
         _revision++;
-        notifyListeners();
+        if (notify) notifyListeners();
       }
       if (persistNow) {
         _scheduleSave(core: false);
@@ -366,11 +367,12 @@ class ComicThemeIndex extends ChangeNotifier {
     return added;
   }
 
-  /// 更新反向索引桶的同步元数据并通知 UI 刷新状态文案。
+  /// 更新反向索引桶的同步元数据并按需通知 UI 刷新状态文案。
   void updateBlockedBucketState(
     String themePathWord,
     void Function(BlockedThemeBucket bucket) mutate, {
     bool persist = false,
+    bool notify = true,
   }) {
     final theme = GeneralSettings.normalizeThemePathWord(themePathWord);
     if (theme.isEmpty) return;
@@ -383,7 +385,7 @@ class ComicThemeIndex extends ChangeNotifier {
       _dirtyBuckets.add(theme);
       _scheduleSave(core: false);
     }
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   /// 清理已取消屏蔽题材的反向索引内存与磁盘缓存，避免遗留无用缓存。
@@ -553,22 +555,25 @@ class ComicThemeIndex extends ChangeNotifier {
               ));
             }
             try {
-              await AppStorage.cache
-                  .put(blockedThemeCacheKey(theme), <String, dynamic>{
-                    'comics': bucket.comicPathWords.toList(growable: false),
-                    'hotTotal': bucket.hotTotal,
-                    'hotSyncedOffset': bucket.hotSyncedOffset,
-                    'hotCompleted': bucket.hotCompleted,
-                    'copyTotal': bucket.copyTotal,
-                    'copySyncedOffset': bucket.copySyncedOffset,
-                    'copyCompleted': bucket.copyCompleted,
-                    if (bucket.lastFullSyncedAt != null)
-                      'lastFullSyncedAt':
-                          bucket.lastFullSyncedAt!.millisecondsSinceEpoch,
-                    if (bucket.lastRecentSyncedAt != null)
-                      'lastRecentSyncedAt':
-                          bucket.lastRecentSyncedAt!.millisecondsSinceEpoch,
-                  }, ttl: blockedThemeCacheTtl);
+              await AppStorage.cache.put(
+                blockedThemeCacheKey(theme),
+                <String, dynamic>{
+                  'comics': bucket.comicPathWords.toList(growable: false),
+                  'hotTotal': bucket.hotTotal,
+                  'hotSyncedOffset': bucket.hotSyncedOffset,
+                  'hotCompleted': bucket.hotCompleted,
+                  'copyTotal': bucket.copyTotal,
+                  'copySyncedOffset': bucket.copySyncedOffset,
+                  'copyCompleted': bucket.copyCompleted,
+                  if (bucket.lastFullSyncedAt != null)
+                    'lastFullSyncedAt':
+                        bucket.lastFullSyncedAt!.millisecondsSinceEpoch,
+                  if (bucket.lastRecentSyncedAt != null)
+                    'lastRecentSyncedAt':
+                        bucket.lastRecentSyncedAt!.millisecondsSinceEpoch,
+                },
+                ttl: blockedThemeCacheTtl,
+              );
             } catch (e, stack) {
               _dirtyBuckets.add(theme);
               bucketFailed = true;

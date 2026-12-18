@@ -16,6 +16,7 @@ import '../routing/app_router.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 import '../utils/app_logger.dart';
+import '../utils/app_storage.dart';
 import '../utils/app_update.dart';
 import '../utils/dir_stats.dart';
 import '../utils/favorite_image_store.dart';
@@ -115,6 +116,7 @@ class _ProfilePageState extends State<ProfilePage>
           '${tempDir.path}${sep}readerImageCache',
           '${tempDir.path}$sep${NovelIllustrationCache.cacheKey}',
           '${tempDir.path}$sep${DefaultCacheManager.key}',
+          '${tempDir.path}$sep${AppPersistentCache.cacheDirectoryName}',
           '${tempDir.path}$sep${ReaderSrDiskCache.dirName}',
           '${tempDir.path}${sep}kira_ncnn_cache',
           '${tempDir.path}${sep}kira_exports',
@@ -148,9 +150,8 @@ class _ProfilePageState extends State<ProfilePage>
     var comicName = record.comicName;
     if (comicName.isEmpty) {
       try {
-        final data = await ComicDetailRepository(
-          latest.pathWord,
-        ).loadFromCache();
+        final data = await ComicDetailRepository(latest.pathWord)
+            .loadFromCache();
         comicName = data?.comic.name ?? '';
       } catch (e, stack) {
         unawaited(

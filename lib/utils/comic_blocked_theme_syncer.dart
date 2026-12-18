@@ -361,22 +361,33 @@ class ComicBlockedThemeSyncer {
             page.list.isEmpty ||
             nextOffset >= page.total ||
             nextOffset >= ComicThemeIndex.maxPerSourceBlockedComics;
+        final isBackgroundWave = maxPages == null;
+        final shouldPersist =
+            reachedEnd ||
+            (isBackgroundWave ? pagesFetched % 15 == 0 : pagesFetched % 5 == 0);
+        final shouldNotify =
+            reachedEnd || !isBackgroundWave || pagesFetched % 4 == 0;
         index.mergeBlockedThemeComics(
           theme,
           page.list.map((c) => c.pathWord),
-          persistNow: reachedEnd || pagesFetched % 5 == 0,
+          notify: false,
         );
-        index.updateBlockedBucketState(theme, (b) {
-          if (source == 'hot') {
-            b.hotTotal = page.total;
-            b.hotSyncedOffset = nextOffset;
-            if (reachedEnd) b.hotCompleted = true;
-          } else {
-            b.copyTotal = page.total;
-            b.copySyncedOffset = nextOffset;
-            if (reachedEnd) b.copyCompleted = true;
-          }
-        });
+        index.updateBlockedBucketState(
+          theme,
+          (b) {
+            if (source == 'hot') {
+              b.hotTotal = page.total;
+              b.hotSyncedOffset = nextOffset;
+              if (reachedEnd) b.hotCompleted = true;
+            } else {
+              b.copyTotal = page.total;
+              b.copySyncedOffset = nextOffset;
+              if (reachedEnd) b.copyCompleted = true;
+            }
+          },
+          persist: shouldPersist,
+          notify: shouldNotify,
+        );
         offset = nextOffset;
         if (reachedEnd) return null;
       } catch (e, stack) {

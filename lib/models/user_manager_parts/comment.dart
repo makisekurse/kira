@@ -9,66 +9,66 @@ extension UserManagerCommentPart on UserManager {
     _commentBlockedUsers = _commentBlockedUsers
         .where((e) => e != rawKey)
         .toList(growable: true);
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       UserManager._keyCommentBlockedUsers,
       _commentBlockedUsers,
     );
-    _notifyListeners();
   }
 
   Future<void> clearCommentBlockedUsers() async {
     _commentBlockedUsers = const [];
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(UserManager._keyCommentBlockedUsers);
-    _notifyListeners();
   }
 
   Future<void> setCommentBlockwords(List<String> list) async {
     _commentBlockwords = List.from(list);
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       UserManager._keyCommentBlockwords,
       _commentBlockwords,
     );
-    _notifyListeners();
   }
 
   Future<void> addCommentBlockword(String word) async {
     final trimmed = word.trim();
     if (trimmed.isEmpty || _commentBlockwords.contains(trimmed)) return;
     _commentBlockwords = [..._commentBlockwords, trimmed];
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       UserManager._keyCommentBlockwords,
       _commentBlockwords,
     );
-    _notifyListeners();
   }
 
   Future<void> removeCommentBlockword(String word) async {
     _commentBlockwords = _commentBlockwords
         .where((e) => e != word)
         .toList(growable: true);
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       UserManager._keyCommentBlockwords,
       _commentBlockwords,
     );
-    _notifyListeners();
   }
 
   Future<void> clearCommentBlockwords() async {
     _commentBlockwords = const [];
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(UserManager._keyCommentBlockwords);
-    _notifyListeners();
   }
 
   Future<void> setCommentBlockGroupSpam(bool value) async {
     _commentBlockGroupSpam = value;
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(UserManager._keyCommentBlockGroupSpam, value);
-    _notifyListeners();
   }
 }

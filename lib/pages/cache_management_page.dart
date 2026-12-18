@@ -151,29 +151,37 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
       // 先落盘再统计，避免刚产生的记录缺席或在删除后被延迟写回。
       await ReadingHistory.flush();
       final prefs = await AppStorage.sharedPreferences();
+      final fileCacheEntries = await AppStorage.cache.listEntries();
+      final fileCacheKeys = <String>{for (final e in fileCacheEntries) e.key};
       final entries =
-          prefs
-              .getKeys()
-              .where(
-                (key) =>
-                    !_isAiConfigKey(key) && !_isProtectedCredentialKey(key),
-              )
-              .map((key) {
-                final value = prefs.get(key);
-                return _CacheEntry(
-                  key: key,
-                  value: value,
-                  category: _categoryOf(key),
-                  sensitive: _isSensitiveKey(key),
-                  sizeBytes: _estimateEntrySize(key, value),
-                );
-              })
-              .toList()
-            ..sort((a, b) {
-              final category = a.category.order.compareTo(b.category.order);
-              if (category != 0) return category;
-              return a.key.compareTo(b.key);
-            });
+          <_CacheEntry>[
+            for (final key in prefs.getKeys())
+              if (!_isAiConfigKey(key) &&
+                  !_isProtectedCredentialKey(key) &&
+                  !fileCacheKeys.contains(key))
+                () {
+                  final value = prefs.get(key);
+                  return _CacheEntry(
+                    key: key,
+                    value: value,
+                    category: _categoryOf(key),
+                    sensitive: _isSensitiveKey(key),
+                    sizeBytes: _estimateEntrySize(key, value),
+                  );
+                }(),
+            for (final fileEntry in fileCacheEntries)
+              _CacheEntry(
+                key: fileEntry.key,
+                value: fileEntry.raw,
+                category: _CacheCategory.persistentCache,
+                sensitive: false,
+                sizeBytes: fileEntry.sizeBytes,
+              ),
+          ]..sort((a, b) {
+            final category = a.category.order.compareTo(b.category.order);
+            if (category != 0) return category;
+            return a.key.compareTo(b.key);
+          });
 
       final sections = <_CacheSection>[];
       final cacheGroups = <String, List<_CacheEntry>>{};
@@ -721,9 +729,8 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
-                      color: AppStatusColors.warning(
-                        cs,
-                      ).withValues(alpha: 0.12),
+                      color: AppStatusColors.warning(cs)
+                          .withValues(alpha: 0.12),
                       borderRadius: AppRadius.mdR,
                     ),
                     child: Row(

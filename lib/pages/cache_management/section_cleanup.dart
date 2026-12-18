@@ -38,7 +38,11 @@ extension _CacheSectionCleanup on _CacheManagementPageState {
         case 'backup_password_v1':
           await credentials.writeBackupPassword(null);
         default:
-          await remove(key);
+          if (key.startsWith(AppPersistentCache.prefix)) {
+            await AppStorage.cache.remove(key);
+          } else {
+            await remove(key);
+          }
       }
     }
   }

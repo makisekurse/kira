@@ -717,10 +717,10 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     if (_sharpness == sharpness && _sharpnessRestore == restore) return;
     _sharpness = sharpness;
     _sharpnessRestore = restore;
+    notifyListeners();
     final storage = await prefs;
     await storage.setDouble(_keySharpness, sharpness);
     await storage.setDouble(_keySharpnessRestore, restore);
-    notifyListeners();
   }
 
   Future<void> setSharpness(double value) {
@@ -739,10 +739,10 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     if (_restoreMode == value && _restoreLastMode == nextLast) return;
     _restoreMode = value;
     _restoreLastMode = nextLast;
+    notifyListeners();
     final storage = await prefs;
     await storage.setString(_keyRestoreMode, value.storageValue);
     await storage.setString(_keyRestoreLastMode, nextLast.storageValue);
-    notifyListeners();
   }
 
   Future<void> setRestoreLevel(ReaderRestoreLevel value) => _setStringIfChanged(
@@ -814,8 +814,9 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     if (_srPrefetchNext == value && _srPrefetchCount == targetCount) return;
     _srPrefetchNext = value;
     _srPrefetchCount = targetCount;
-    await setBool(_keySrPrefetchNext, value);
-    await setInt(_keySrPrefetchCount, targetCount);
+    notifyListeners();
+    await setBool(_keySrPrefetchNext, value, notify: false);
+    await setInt(_keySrPrefetchCount, targetCount, notify: false);
   }
 
   Future<void> setSrPrefetchCount(int value) async {
@@ -824,8 +825,9 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     if (_srPrefetchCount == clamped && _srPrefetchNext == enabled) return;
     _srPrefetchCount = clamped;
     _srPrefetchNext = enabled;
-    await setInt(_keySrPrefetchCount, clamped);
-    await setBool(_keySrPrefetchNext, enabled);
+    notifyListeners();
+    await setInt(_keySrPrefetchCount, clamped, notify: false);
+    await setBool(_keySrPrefetchNext, enabled, notify: false);
   }
 
   Future<void> setSrCacheLimitMb(int value) {
@@ -1020,11 +1022,11 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     _mode = nextMode;
     _scrollDirection = nextDir;
     _pageLayout = nextLayout;
+    notifyListeners();
     final p = await prefs;
     await p.setInt(_keyMode, nextMode);
     await p.setInt(_keyScrollDirection, nextDir);
     await p.setString(_keyPageLayout, nextLayout.storageValue);
-    notifyListeners();
   }
 
   Future<void> setContinuousReading(bool value) {

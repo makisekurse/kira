@@ -76,11 +76,11 @@ class _BookshelfRootState extends State<BookshelfPage> {
   @override
   Widget build(BuildContext context) {
     final user = UserManager();
-    return ListenableBuilder(
-      listenable: user.theme,
-      builder: (context, _) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: user.theme.showNovelListenable,
+      builder: (context, showNovel, _) {
         // 通用页「轻小说」开关关闭时隐藏 tab 组件，只展示漫画书架。
-        if (!user.showNovel) {
+        if (!showNovel) {
           return const Scaffold(body: _ComicBookshelfPage(active: true));
         }
         return _BookshelfDualTabs(initialTab: widget.initialTab);
@@ -528,7 +528,9 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_filterKey, filter.name);
     await prefs.setBool(_showUpdateOnlyKey, filter == _BookshelfFilter.updated);
-    await prefs.remove(_legacyShowUpdateOnlyKey);
+    if (prefs.containsKey(_legacyShowUpdateOnlyKey)) {
+      await prefs.remove(_legacyShowUpdateOnlyKey);
+    }
   }
 
   void _setViewMode(BookshelfViewMode mode) {
@@ -832,9 +834,8 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
               else if (_currentItemsEmpty && _loadError != null)
                 SliverFillRemaining(
                   child: ErrorRetryView(
-                    message: AppLocalizations.of(
-                      context,
-                    )!.refreshFailedDetail(_loadError!),
+                    message: AppLocalizations.of(context)!
+                        .refreshFailedDetail(_loadError!),
                     onRetry: () => unawaited(_load(force: true)),
                   ),
                 )
@@ -865,9 +866,8 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
                     onPressed: _loadMore,
                     label: _loadMoreError != null
                         ? AppLocalizations.of(context)!.retryButton
-                        : AppLocalizations.of(
-                            context,
-                          )!.loadMoreProgress(_offset, _total),
+                        : AppLocalizations.of(context)!
+                              .loadMoreProgress(_offset, _total),
                     detail: _loadMoreError,
                     horizontalPadding: hp,
                   ),

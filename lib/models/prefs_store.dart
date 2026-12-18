@@ -49,43 +49,49 @@ abstract class PrefsStore extends ChangeNotifier {
   Future<List<String>?> getStringList(String key) async =>
       (await prefs).getStringList(key);
 
-  /// Write a `String` value and optionally notify.
+  /// Write a `String` value and optionally notify immediately (optimistic UI).
   Future<void> setString(String key, String value, {bool notify = true}) async {
-    await (await prefs).setString(key, value);
     if (notify) notifyListeners();
+    final p = _cachedPrefs ?? await prefs;
+    await p.setString(key, value);
   }
 
-  /// Write an `int` value and optionally notify.
+  /// Write an `int` value and optionally notify immediately (optimistic UI).
   Future<void> setInt(String key, int value, {bool notify = true}) async {
-    await (await prefs).setInt(key, value);
     if (notify) notifyListeners();
+    final p = _cachedPrefs ?? await prefs;
+    await p.setInt(key, value);
   }
 
-  /// Write a `double` value and optionally notify.
+  /// Write a `double` value and optionally notify immediately (optimistic UI).
   Future<void> setDouble(String key, double value, {bool notify = true}) async {
-    await (await prefs).setDouble(key, value);
     if (notify) notifyListeners();
+    final p = _cachedPrefs ?? await prefs;
+    await p.setDouble(key, value);
   }
 
-  /// Write a `bool` value and optionally notify.
+  /// Write a `bool` value and optionally notify immediately (optimistic UI).
   Future<void> setBool(String key, bool value, {bool notify = true}) async {
-    await (await prefs).setBool(key, value);
     if (notify) notifyListeners();
+    final p = _cachedPrefs ?? await prefs;
+    await p.setBool(key, value);
   }
 
-  /// Write a `List<String>` value and optionally notify.
+  /// Write a `List<String>` value and optionally notify immediately (optimistic UI).
   Future<void> setStringList(
     String key,
     List<String> value, {
     bool notify = true,
   }) async {
-    await (await prefs).setStringList(key, value);
     if (notify) notifyListeners();
+    final p = _cachedPrefs ?? await prefs;
+    await p.setStringList(key, value);
   }
 
-  /// Remove a key and optionally notify.
+  /// Remove a key and optionally notify immediately (optimistic UI).
   Future<void> remove(String key, {bool notify = true}) async {
-    await (await prefs).remove(key);
     if (notify) notifyListeners();
+    final p = _cachedPrefs ?? await prefs;
+    await p.remove(key);
   }
 }

@@ -8,12 +8,12 @@
 | 层 | 后端 | 隔离方式 | 清理方式 |
 | ---- | ---------- | ---------- | ---------- |
 | 内存缓存 | 进程内 `Map` | 各自类持有 | 进程重启即失；部分带 TTL/FIFO 淘汰 |
-| 持久化业务缓存 | **SharedPreferences**（JSON 字符串） | `cache_` 键前缀 | `AppStorage.cache.clear*` / 缓存管理页 |
+| 持久化业务缓存 | **独立 JSON 文件**（`<tempDir>/kira_kv_cache/<sha256>.json`，无文件系统环境自动回退 `SharedPreferences`） | `cache_` 逻辑键前缀 + 独立目录 | `AppStorage.cache.clear*` / 缓存管理页 |
 | 用户偏好 | **SharedPreferences** | 无统一前缀，按域命名 | 不应被缓存清理误删；备份按显式白名单筛选 |
 | 敏感凭据 | **应用私有 SharedPreferences（明文）**，经 `SecureCredentialStore` | 正式键沿用 `secure_mirror_` 前缀，兼容旧裸键 | 不随普通缓存清理或普通设置备份导出；全量凭据删除用 `SecureCredentialStore.deleteAll()` |
 | 文件级 | `path_provider` 目录 | 目录路径 | 缓存管理页分类清理 |
 
-**关键事实**：业务缓存、用户设置与凭据共用 SharedPreferences；`cache_` 和 `secure_mirror_` 只用于逻辑分类，后者不代表加密或独立安全后端。缓存清理需保护凭据，备份需按 `BackupSchema` 白名单筛选，不能把「不是 `cache_`」等同于「可导出」。
+**关键事实**：用户设置与凭据共用 SharedPreferences，`AppStorage.cache` 业务缓存已拆离到 `<tempDir>/kira_kv_cache/` 独立按 key 文件存储（避免大体积缓存膨胀单一 XML 导致全应用偏好写入阻塞）；`secure_mirror_` 只用于逻辑分类，不代表加密或独立安全后端。缓存清理需保护凭据，备份需按 `BackupSchema` 白名单筛选，不能把「不是 `cache_`」等同于「可导出」。
 
 > `AppStorage.sharedPreferences()` 直接委托 `SharedPreferences.getInstance()`，**不要在外面再缓存这个 Future**：测试用 `setMockInitialValues` 替换平台实现时会清掉插件自己的 completer，被缓存下来的旧 Future 会解析到过期 store，甚至永远不完成（曾导致测试里书架请求数为 0 且挂到 10 分钟超时）。
 
@@ -44,7 +44,12 @@
 
 ### 2.1 核心入口：`AppStorage.cache`（`lib/utils/app_storage.dart`）
 
-后端是 **SharedPreferences**，数据以 JSON 字符串存在 `cache_<key>` 键里。TTL 通过包一层 `{__cache_data__, __cache_expires_at__}` 实现，读取时自动检查并删除过期项。
+正式后端为应用缓存目录下的**独立按 key JSON 文件**（`<tempDir>/kira_kv_cache/<sha256(cache_<key>)>.json`），每个文件内保存 `{__cache_key__, __cache_data__, __cache_expires_at__}`，写入走同目录 `.tmp` + 原子 `rename` 与按 key 串行锁，大负载自动切到后台 `Isolate.run` 编解码，彻底脱离 `SharedPreferences` 单一 XML 全量序列化锁竞争。Web 端或未注册 `path_provider` 的单测环境自动回退到 `SharedPreferences`。
+
+升级兼容与容量控制：
+- **透明读穿迁移**：`get()` 未命中文件时自动检查旧 `SharedPreferences` 中的 `cache_<key>`，命中未过期条目后后台迁移到独立文件并删除旧 prefs 键。
+- **启动后台清理与排空**：`clearExpired()` 在启动 5 秒后后台扫描独立缓存目录（Isolate 清理过期项、孤立 `.tmp` 文件，并对无 TTL 的 `cache_comic_detail_*` 实施最近 120 条 LRU 上限裁剪），同时按体积从大到小分批迁移/排空旧 `SharedPreferences` 中残留的 `cache_*` 键。
+- **统一列举与删除**：`listEntries()` 聚合独立文件条目供缓存管理页展示；`put()` / `remove()` / `removeByPrefix()` / `clear()` 均同步清理可能残留的旧 prefs 键。
 
 ```dart
 // 写
@@ -90,14 +95,14 @@ Future<T> load() async {
 | CopyTopicRepository（专题漫画） | `copy_topic_comics_v1_<pathWord>_<limit>_<offset>` | 3d | 是 | `cache_copy_topic_comics_v1_*` |
 | ComicBookshelfRepository | `bookshelf_comic` | 30min | 是 | `cache_bookshelf_comic` |
 | NovelBookshelfRepository | `bookshelf_novel_v2_<scope>_<ordering>` | 30min | 是 | `cache_bookshelf_novel_v2_*` |
-| ComicDetailRepository | `comic_detail_$pathWord` | **无** | 否 | `cache_comic_detail_<pathWord>` |
+| ComicDetailRepository | `comic_detail_$pathWord` | **无**（后台 LRU 上限 120 条） | 否 | `cache_comic_detail_<pathWord>` |
 | SearchInitRepository | `search_init_v2` | 1h | 否 | `cache_search_init_v2` |
 
 ### cacheKey 命名约定（新增 repository 必须遵守）
 - 业务类 cacheKey **不带 `cache_` 前缀**（`AppPersistentCache.fullKey` 自动加）。
 - 版本化用 `_v1` / `_v2` 后缀；结构变更时 bump 版本，旧 key 自动失效。
 - 按实体区分用 `_$identifier` 后缀（如 `comic_detail_$pathWord`）。
-- **明确设 TTL**，否则永久缓存只能靠 `invalidateCache()` 或手动清理（如 `ComicDetailRepository` 当前无 TTL，新增不要沿用此模式）。
+- **明确设 TTL**，否则永久缓存只能靠 `invalidateCache()`、LRU 上限或手动清理（如 `ComicDetailRepository` 当前无 TTL，新增不要沿用此模式）。
 
 ### 2.4 直接写 SharedPreferences 的业务数据（不走 `AppPersistentCache`）
 
@@ -136,7 +141,7 @@ Future<T> load() async {
 
 ### 后端与基类
 - 统一后端：**SharedPreferences**（版本以 `pubspec.lock` 为准）。
-- `PrefsStore`（`lib/models/prefs_store.dart`）：所有领域子 store 的基类，`extends ChangeNotifier`，提供 lazy 缓存的 `SharedPreferences` 实例（`prefs` getter + `syncPrefs` 锁定实例）。
+- `PrefsStore`（`lib/models/prefs_store.dart`）：所有领域子 store 的基类，`extends ChangeNotifier`，提供 lazy 缓存的 `SharedPreferences` 实例（`prefs` getter + `syncPrefs` 锁定实例）。普通非事务偏好写入采用**乐观更新**：先更新内存并同步 `notifyListeners()` 立即响应 UI，再异步写入 `SharedPreferences`（返回的 `Future` 仍等待落盘完成，便于测试与调用方串行化）；需要写失败回滚的事务性偏好（如 `setUpdateCheckFrequency`、`setBrowseHistoryLocal`、`_writeReadingStatsPreference`、凭据写入）维持先落盘成功再提交内存与通知。
 - `UserManager`（`lib/models/user_manager.dart`）：facade，单例，**不继承 `PrefsStore`**，直接读写 prefs。`init()` 加载全部字段，并调用各子 store 的 `initFromPrefs(prefs)` 把同一实例传下去。
 
 ### 子 store（均 `extends PrefsStore`，独立 singleton）
@@ -160,7 +165,7 @@ Future<T> load() async {
 
 ### 新增用户偏好 setXxx 的标准做法
 1. 在对应子 store 定义 `static const _keyXxx = '<prefix>_xxx';`。
-2. 写 getter（`await prefs` → `getBool/getInt/...`）和 setter（`setBool/...` + `notifyListeners()`）。
+2. 写 getter（读取内存字段，在 `initFromPrefs` 中加载）和 setter（先更新内存，优先复用 `PrefsStore.setBool/setInt/...` 乐观通知 UI 并异步落盘；涉及失败回滚时显式等待落盘成功后再变更内存与通知）。
 3. 若通过 `UserManager` 暴露，在 facade 加转发方法。
 
 ### 远程通知启动检查

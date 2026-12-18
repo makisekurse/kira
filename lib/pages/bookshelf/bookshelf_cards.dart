@@ -53,6 +53,7 @@ class _BookshelfGridCard extends StatelessWidget {
                         url: comic.cover,
                         width: double.infinity,
                         height: double.infinity,
+                        memCacheWidth: 480,
                       ),
                     ),
                   ),
@@ -189,9 +190,8 @@ class _BookshelfListCard extends StatelessWidget {
                         authors,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     ],
                     const SizedBox(height: AppSpacing.xs),
@@ -239,9 +239,8 @@ class _BookshelfListCard extends StatelessWidget {
                               const SizedBox(width: 3),
                               Text(
                                 updatedTime,
-                                style: AppTypography.meta(
-                                  tt,
-                                )?.copyWith(color: cs.onSurfaceVariant),
+                                style: AppTypography.meta(tt)
+                                    ?.copyWith(color: cs.onSurfaceVariant),
                               ),
                             ],
                           ),

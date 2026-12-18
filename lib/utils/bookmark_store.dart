@@ -393,6 +393,7 @@ class BookmarkStore extends ChangeNotifier {
 
   Future<void> _persist() async {
     _rebuildIndices();
+    notifyListeners();
     final writing = _write();
     _writes.add(writing);
     try {
@@ -412,7 +413,6 @@ class BookmarkStore extends ChangeNotifier {
       groupsStorageKey,
       jsonEncode(_groups.map((g) => g.toJson()).toList()),
     );
-    notifyListeners();
   }
 
   Future<void> pauseForRestore() async {

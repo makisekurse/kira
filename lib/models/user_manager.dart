@@ -349,12 +349,12 @@ class UserManager extends ChangeNotifier {
     final key = '$userId|$userName';
     if (_commentBlockedUsers.any((e) => e == key)) return;
     _commentBlockedUsers = [..._commentBlockedUsers, key];
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       UserManager._keyCommentBlockedUsers,
       _commentBlockedUsers,
     );
-    _notifyListeners();
   }
 
   /// 评论内容是否命中任一屏蔽词（大小写不敏感）。
@@ -379,9 +379,9 @@ class UserManager extends ChangeNotifier {
 
   Future<void> setCommentBlockNoRemind(bool value) async {
     _commentBlockNoRemind = value;
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(UserManager._keyCommentBlockNoRemind, value);
-    _notifyListeners();
   }
 
   String get appLogoPath => ThemeSettings.appLogoPath;

@@ -58,6 +58,10 @@ class _DiscoverTabState extends State<_DiscoverTab>
   int _listEpoch = 0;
   int _autoFillUsedForEpoch = 0;
   bool _autoFilling = false;
+  late bool _lastHidePicaEntry = _user.pica.hideEntry;
+  late bool _lastDiscoverListView = _user.general.discoverListView;
+  bool _syncingReadingProgress = false;
+  bool _syncReadingProgressPending = false;
 
   String _effectiveDiscoverSource(String raw) =>
       (raw == 'pica' && _user.pica.hideEntry) ? 'hot' : raw;
@@ -157,9 +161,21 @@ class _DiscoverTabState extends State<_DiscoverTab>
   }
 
   void _onFilterChanged() {
-    if (!mounted || _isPicaSource) return;
+    if (!mounted) return;
+    final listView = _user.general.discoverListView;
+    if (_isPicaSource) {
+      if (_lastDiscoverListView != listView) {
+        _lastDiscoverListView = listView;
+        setState(() {});
+      }
+      return;
+    }
+    _lastDiscoverListView = listView;
     setState(_recomputeFiltered);
     _kickFilterIndexing();
+    if (listView && _hasVisibleResults) {
+      unawaited(_syncVisibleReadingProgress());
+    }
     if (_user.general.isComicFilterActive &&
         !_searching &&
         !_loadingMore &&
@@ -186,9 +202,12 @@ class _DiscoverTabState extends State<_DiscoverTab>
   void _onUserChanged() {
     if (!mounted) return;
     final source = _effectiveDiscoverSource(_user.discoverSource);
+    final hidePica = _user.pica.hideEntry;
     if (source != _source) {
+      _lastHidePicaEntry = hidePica;
       unawaited(_switchSource(source));
-    } else {
+    } else if (hidePica != _lastHidePicaEntry) {
+      _lastHidePicaEntry = hidePica;
       setState(() {});
     }
   }
@@ -466,6 +485,9 @@ class _DiscoverTabState extends State<_DiscoverTab>
             _recomputeFiltered();
           });
           _kickFilterIndexing();
+          if (_user.general.discoverListView && _hasVisibleResults) {
+            unawaited(_syncVisibleReadingProgress());
+          }
         } catch (e, stack) {
           if (!_isCurrentList(epoch, source)) return;
           unawaited(
@@ -532,6 +554,9 @@ class _DiscoverTabState extends State<_DiscoverTab>
         _recomputeFiltered();
       });
       _kickFilterIndexing();
+      if (_user.general.discoverListView && _hasVisibleResults) {
+        unawaited(_syncVisibleReadingProgress());
+      }
       await _autoFillRemaining(
         epoch: epoch,
         source: source,
@@ -600,6 +625,9 @@ class _DiscoverTabState extends State<_DiscoverTab>
         _recomputeFiltered();
       });
       _kickFilterIndexing();
+      if (_user.general.discoverListView && _hasVisibleResults) {
+        unawaited(_syncVisibleReadingProgress());
+      }
       if (_visibleComics.length <= visibleBefore) {
         _autoFillUsedForEpoch = 0;
         await _autoFillRemaining(
@@ -849,23 +877,40 @@ class _DiscoverTabState extends State<_DiscoverTab>
 
   Future<void> _syncVisibleReadingProgress() async {
     if (!_user.general.discoverListView || _visibleComics.isEmpty) return;
-    final snapshot = List<Comic>.of(_visibleComics);
-    final updates = <String, String>{};
-    for (final comic in snapshot) {
-      final pw = comic.pathWord;
-      if (pw.isEmpty || _localProgressByPathWord.containsKey(pw)) continue;
-      final rec = await ReadingHistory.get(pw);
-      final name = rec?.chapterName.trim() ?? '';
-      updates[pw] = name;
+    if (_syncingReadingProgress) {
+      _syncReadingProgressPending = true;
+      return;
     }
-    if (!mounted || updates.isEmpty) return;
-    var hasNonEmpty = false;
-    for (final entry in updates.entries) {
-      _localProgressByPathWord[entry.key] = entry.value;
-      if (entry.value.isNotEmpty) hasNonEmpty = true;
-    }
-    if (hasNonEmpty) {
-      setState(() {});
+    _syncingReadingProgress = true;
+    try {
+      do {
+        _syncReadingProgressPending = false;
+        if (!mounted ||
+            !_user.general.discoverListView ||
+            _visibleComics.isEmpty) {
+          return;
+        }
+        final snapshot = List<Comic>.of(_visibleComics);
+        final updates = <String, String>{};
+        for (final comic in snapshot) {
+          final pw = comic.pathWord;
+          if (pw.isEmpty || _localProgressByPathWord.containsKey(pw)) continue;
+          final rec = await ReadingHistory.get(pw);
+          final name = rec?.chapterName.trim() ?? '';
+          updates[pw] = name;
+        }
+        if (!mounted || updates.isEmpty) continue;
+        var hasNonEmpty = false;
+        for (final entry in updates.entries) {
+          _localProgressByPathWord[entry.key] = entry.value;
+          if (entry.value.isNotEmpty) hasNonEmpty = true;
+        }
+        if (hasNonEmpty) {
+          setState(() {});
+        }
+      } while (_syncReadingProgressPending && mounted);
+    } finally {
+      _syncingReadingProgress = false;
     }
   }
 
@@ -885,9 +930,6 @@ class _DiscoverTabState extends State<_DiscoverTab>
           onSelected: (next) => unawaited(_selectSource(next)),
         ),
       );
-    }
-    if (isListView && _hasVisibleResults) {
-      unawaited(_syncVisibleReadingProgress());
     }
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;

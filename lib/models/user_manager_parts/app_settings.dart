@@ -46,25 +46,25 @@ extension UserManagerAppSettingsPart on UserManager {
     String? value, {
     bool notify = true,
   }) async {
+    if (notify) _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     if (value == null || value.isEmpty) {
       await prefs.remove(key);
     } else {
       await prefs.setString(key, value);
     }
-    if (notify) _notifyListeners();
   }
 
   Future<void> _savePrefBool(String key, bool value) async {
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(key, value);
-    _notifyListeners();
   }
 
   Future<void> _savePrefInt(String key, int value, {bool notify = true}) async {
+    if (notify) _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(key, value);
-    if (notify) _notifyListeners();
   }
 
   Future<void> setSkippedUpdateVersion(String? version) async {
@@ -88,12 +88,12 @@ extension UserManagerAppSettingsPart on UserManager {
       return false;
     }
     _customUpdateMirrorPrefixes = [..._customUpdateMirrorPrefixes, prefix];
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       UserManager._keyUpdateMirrorCustomPrefixes,
       _customUpdateMirrorPrefixes,
     );
-    _notifyListeners();
     return true;
   }
 
@@ -105,19 +105,22 @@ extension UserManagerAppSettingsPart on UserManager {
     _customUpdateMirrorPrefixes = _customUpdateMirrorPrefixes
         .where((e) => e != normalized)
         .toList(growable: true);
+    final resetActive = _updateMirrorPrefix == normalized;
+    if (resetActive) {
+      _updateMirrorPrefix = UserManager.defaultUpdateMirrorPrefix;
+    }
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       UserManager._keyUpdateMirrorCustomPrefixes,
       _customUpdateMirrorPrefixes,
     );
-    if (_updateMirrorPrefix == normalized) {
-      _updateMirrorPrefix = UserManager.defaultUpdateMirrorPrefix;
+    if (resetActive) {
       await prefs.setString(
         UserManager._keyUpdateMirrorPrefix,
         _updateMirrorPrefix,
       );
     }
-    _notifyListeners();
   }
 
   Future<void> setUpdateChannel(String value) async {
@@ -140,15 +143,10 @@ extension UserManagerAppSettingsPart on UserManager {
 
   Future<void> setApiRoute(int route) => network.setApiRoute(route);
 
-  Future<void> setNetworkSelectionMode(NetworkSelectionMode mode) async {
-    await network.setSelectionMode(mode);
-    _notifyListeners();
-  }
+  Future<void> setNetworkSelectionMode(NetworkSelectionMode mode) =>
+      network.setSelectionMode(mode);
 
-  Future<void> setFixedNodeHost(String? host) async {
-    await network.setFixedNodeHost(host);
-    _notifyListeners();
-  }
+  Future<void> setFixedNodeHost(String? host) => network.setFixedNodeHost(host);
 
   Future<void> setNetworkProxyMode(NetworkProxyMode mode) =>
       network.setProxyMode(mode);
@@ -230,9 +228,9 @@ extension UserManagerAppSettingsPart on UserManager {
     final host = value.trim();
     if (host.isEmpty || copyLoginHostChoices.contains(host)) return false;
     _customCopyLoginHosts = [..._customCopyLoginHosts, host];
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await _persistCustomCopyLoginHosts(prefs);
-    _notifyListeners();
     return true;
   }
 
@@ -242,16 +240,19 @@ extension UserManagerAppSettingsPart on UserManager {
     _customCopyLoginHosts = _customCopyLoginHosts
         .where((e) => e != host)
         .toList(growable: true);
+    final resetActive = _copyLoginHost == host;
+    if (resetActive) {
+      _copyLoginHost = defaultCopyLoginHost;
+    }
+    _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await _persistCustomCopyLoginHosts(prefs);
-    if (_copyLoginHost == host) {
-      _copyLoginHost = defaultCopyLoginHost;
+    if (resetActive) {
       await prefs.setString(
         UserManager._keyCopyLoginHost,
         defaultCopyLoginHost,
       );
     }
-    _notifyListeners();
   }
 
   /// 修改自定义登录域名（不做合法性校验，由用户自己负责）。
@@ -269,13 +270,16 @@ extension UserManagerAppSettingsPart on UserManager {
       for (final h in _customCopyLoginHosts)
         if (h == oldHost) host else h,
     ];
-    final prefs = await SharedPreferences.getInstance();
-    await _persistCustomCopyLoginHosts(prefs);
-    if (_copyLoginHost == oldHost) {
+    final updateActive = _copyLoginHost == oldHost;
+    if (updateActive) {
       _copyLoginHost = host;
-      await prefs.setString(UserManager._keyCopyLoginHost, host);
     }
     _notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await _persistCustomCopyLoginHosts(prefs);
+    if (updateActive) {
+      await prefs.setString(UserManager._keyCopyLoginHost, host);
+    }
     return true;
   }
 

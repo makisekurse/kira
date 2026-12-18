@@ -650,7 +650,18 @@ class _KiraAppState extends ConsumerState<KiraApp>
         disableAnimations:
             mediaQuery.disableAnimations || _user.theme.reduceMotion,
       ),
-      child: child ?? const SizedBox.shrink(),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) {
+          if (SrQueueManager.instance.hasActiveBackgroundWork) {
+            SrQueueManager.instance.setUiInteractionActive(
+              true,
+              maxHold: const Duration(milliseconds: 350),
+            );
+          }
+        },
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 

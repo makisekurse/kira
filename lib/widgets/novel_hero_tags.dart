@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 class NovelHeroTags {
   const NovelHeroTags._();
 
-  static const transitionDuration = Duration(milliseconds: 650);
-  static const reverseTransitionDuration = Duration(milliseconds: 500);
+  static const transitionDuration = Duration(milliseconds: 320);
+  static const reverseTransitionDuration = Duration(milliseconds: 260);
 
   static String base({
     required String scope,

@@ -95,4 +95,51 @@ void main() {
 
     expect(find.byType(ColorFiltered), findsOneWidget);
   });
+
+  testWidgets('does not rebuild when unrelated UserManager settings change', (
+    tester,
+  ) async {
+    final user = UserManager();
+    await user.init();
+
+    var innerBuilds = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(brightness: Brightness.light),
+        darkTheme: ThemeData(brightness: Brightness.dark),
+        themeMode: ThemeMode.dark,
+        home: Scaffold(
+          body: CoverBrightnessFilter(
+            child: Builder(
+              builder: (_) {
+                innerBuilds++;
+                return const SizedBox(width: 10, height: 10);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final initialFilter = tester.widget<ColorFiltered>(
+      find.byType(ColorFiltered),
+    );
+    expect(innerBuilds, 1);
+
+    // 变更与封面亮度无关的设置不应重建 CoverBrightnessFilter 或分配新滤镜。
+    var notifiedSynchronously = false;
+    void listener() => notifiedSynchronously = true;
+    user.addListener(listener);
+    final pendingSave = user.setDiscoverSource('copy');
+    expect(notifiedSynchronously, isTrue);
+    user.removeListener(listener);
+    await pendingSave;
+    await tester.pump();
+
+    final afterFilter = tester.widget<ColorFiltered>(
+      find.byType(ColorFiltered),
+    );
+    expect(identical(initialFilter.colorFilter, afterFilter.colorFilter), true);
+    expect(innerBuilds, 1);
+  });
 }

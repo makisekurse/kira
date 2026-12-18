@@ -14,31 +14,50 @@ class CoverBrightnessFilter extends StatelessWidget {
     this.brightness,
   });
 
+  static double? _cachedBrightness;
+  static ColorFilter? _cachedFilter;
+
   @override
   Widget build(BuildContext context) {
-    final user = UserManager();
+    if (!enabled) return child;
+    final explicitBrightness = brightness;
+    if (explicitBrightness != null) {
+      return _buildFiltered(context, explicitBrightness, child);
+    }
 
-    return AnimatedBuilder(
-      animation: user,
+    return ValueListenableBuilder<double>(
+      valueListenable: UserManager().theme.darkModeCoverBrightnessListenable,
       child: child,
-      builder: (context, child) {
-        return _buildFiltered(context, user, child!);
+      builder: (context, value, child) {
+        return _buildFiltered(context, value, child!);
       },
     );
   }
 
-  Widget _buildFiltered(BuildContext context, UserManager user, Widget child) {
-    final effectiveBrightness = brightness ?? user.darkModeCoverBrightness;
-    if (!enabled ||
-        Theme.of(context).brightness != Brightness.dark ||
+  Widget _buildFiltered(
+    BuildContext context,
+    double effectiveBrightness,
+    Widget child,
+  ) {
+    if (Theme.of(context).brightness != Brightness.dark ||
         effectiveBrightness >= 0.999) {
       return child;
     }
 
     return ColorFiltered(
-      colorFilter: ColorFilter.matrix(_brightnessMatrix(effectiveBrightness)),
+      colorFilter: _colorFilterFor(effectiveBrightness),
       child: child,
     );
+  }
+
+  static ColorFilter _colorFilterFor(double value) {
+    if (_cachedBrightness == value && _cachedFilter != null) {
+      return _cachedFilter!;
+    }
+    final filter = ColorFilter.matrix(_brightnessMatrix(value));
+    _cachedBrightness = value;
+    _cachedFilter = filter;
+    return filter;
   }
 
   static List<double> _brightnessMatrix(double value) {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -72,6 +73,8 @@ class ThemeSettings extends PrefsStore {
   DynamicSchemeVariant _themeVariant = defaultThemeVariant;
   int _customThemeColorValue = defaultCustomThemeColor.toARGB32();
   double _darkModeCoverBrightness = defaultDarkModeCoverBrightness;
+  final ValueNotifier<double> _darkModeCoverBrightnessNotifier =
+      ValueNotifier<double>(defaultDarkModeCoverBrightness);
   double _defaultFontSize = defaultAppFontSize;
   double _cardShadowElevation = defaultCardShadowElevation;
   BottomNavLabelMode _bottomNavLabelMode = BottomNavLabelMode.selectedOnly;
@@ -80,6 +83,7 @@ class ThemeSettings extends PrefsStore {
   bool _floatingNavEnabled = true;
   bool _backExitConfirm = true;
   bool _showNovel = true;
+  final ValueNotifier<bool> _showNovelNotifier = ValueNotifier<bool>(true);
   bool _browseHistoryLocal = false;
   Future<void>? _browseHistoryModeQueue;
   String _lastNavKey = defaultNavKey;
@@ -97,6 +101,10 @@ class ThemeSettings extends PrefsStore {
   DynamicSchemeVariant get themeVariant => _themeVariant;
   Color get customThemeColor => Color(_customThemeColorValue);
   double get darkModeCoverBrightness => _darkModeCoverBrightness;
+
+  /// 仅在暗色封面亮度变化时通知，供 [CoverBrightnessFilter] 精细订阅，避免无关设置变更触发全应用封面重建。
+  ValueListenable<double> get darkModeCoverBrightnessListenable =>
+      _darkModeCoverBrightnessNotifier;
   double get defaultFontSize => _defaultFontSize;
   double get cardShadowElevation => _cardShadowElevation;
   BottomNavLabelMode get bottomNavLabelMode => _bottomNavLabelMode;
@@ -122,6 +130,9 @@ class ThemeSettings extends PrefsStore {
 
   /// 是否展示轻小说入口（底部导航、书架等 tab 与各处入口）。
   bool get showNovel => _showNovel;
+
+  /// 仅在轻小说入口开关变化时通知，供书架根节点等细粒度订阅。
+  ValueListenable<bool> get showNovelListenable => _showNovelNotifier;
 
   /// 浏览记录上次显示本机进度，默认显示在线历史。
   bool get browseHistoryLocal => _browseHistoryLocal;
@@ -176,6 +187,7 @@ class ThemeSettings extends PrefsStore {
       prefs.getDouble(_keyDarkModeCoverBrightness) ??
           defaultDarkModeCoverBrightness,
     );
+    _darkModeCoverBrightnessNotifier.value = _darkModeCoverBrightness;
     _defaultFontSize = _normalizeDefaultFontSize(
       prefs.getDouble(_keyDefaultFontSize) ?? defaultAppFontSize,
     );
@@ -202,6 +214,7 @@ class ThemeSettings extends PrefsStore {
     }
     _backExitConfirm = prefs.getBool(_keyBackExitConfirm) ?? true;
     _showNovel = prefs.getBool(_keyShowNovel) ?? true;
+    _showNovelNotifier.value = _showNovel;
     _browseHistoryLocal = prefs.getBool(_keyBrowseHistoryLocal) ?? false;
     final savedLastNavKey = prefs.getString(_keyLastNavKey);
     _lastNavKey = _normalizeNavKey(savedLastNavKey);
@@ -251,12 +264,11 @@ class ThemeSettings extends PrefsStore {
 
     _customThemeColorValue = nextColorValue;
     _themeColor = customThemeOptionId;
+    if (shouldNotify) notifyListeners();
 
     final p = await prefs;
     await p.setInt(_keyCustomThemeColor, nextColorValue);
     await p.setString(_keyThemeColor, customThemeOptionId);
-
-    if (shouldNotify) notifyListeners();
   }
 
   Future<void> setDarkModeCoverBrightness(
@@ -267,6 +279,7 @@ class ThemeSettings extends PrefsStore {
     if (_darkModeCoverBrightness == nextValue) return;
 
     _darkModeCoverBrightness = nextValue;
+    _darkModeCoverBrightnessNotifier.value = nextValue;
     if (persist) {
       await setDouble(_keyDarkModeCoverBrightness, nextValue);
     } else {
@@ -305,11 +318,11 @@ class ThemeSettings extends PrefsStore {
         : mode;
     if (_bottomNavLabelMode == next) return;
     _bottomNavLabelMode = next;
+    notifyListeners();
     final p = await prefs;
     await p.setString(_keyBottomNavLabelMode, next.name);
     // Keep legacy bool in sync for older builds / external readers.
     await p.setBool(_keyBottomNavShowLabels, next != BottomNavLabelMode.hidden);
-    notifyListeners();
   }
 
   Future<void> setNavOrder(List<String> order) async {
@@ -326,13 +339,19 @@ class ThemeSettings extends PrefsStore {
   Future<void> setFloatingNavEnabled(bool enabled) async {
     if (_floatingNavEnabled == enabled) return;
     _floatingNavEnabled = enabled;
-    await setBool(_keyFloatingNavEnabled, enabled, notify: false);
     // 悬浮与「始终显示文字」互斥，见 floatingNavEnabled 的说明。
-    if (enabled && _bottomNavLabelMode == BottomNavLabelMode.always) {
-      await setBottomNavLabelMode(BottomNavLabelMode.selectedOnly);
-      return;
+    final downgradeLabelMode =
+        enabled && _bottomNavLabelMode == BottomNavLabelMode.always;
+    if (downgradeLabelMode) {
+      _bottomNavLabelMode = BottomNavLabelMode.selectedOnly;
     }
     notifyListeners();
+    final p = await prefs;
+    await p.setBool(_keyFloatingNavEnabled, enabled);
+    if (downgradeLabelMode) {
+      await p.setString(_keyBottomNavLabelMode, _bottomNavLabelMode.name);
+      await p.setBool(_keyBottomNavShowLabels, true);
+    }
   }
 
   Future<void> setBackExitConfirm(bool enabled) async {
@@ -344,6 +363,7 @@ class ThemeSettings extends PrefsStore {
   Future<void> setShowNovel(bool value) async {
     if (_showNovel == value) return;
     _showNovel = value;
+    _showNovelNotifier.value = value;
     await setBool(_keyShowNovel, value);
   }
 
