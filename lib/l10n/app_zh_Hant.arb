@@ -3256,5 +3256,67 @@
   "picaFilterBlockedTagsTitle": "嗶咔屏蔽標籤",
   "picaFilterBlockedTagsHint": "輸入標籤（也可在嗶咔詳情頁長按任意標籤快速屏蔽）",
   "bookshelfSwitchShelfTooltip": "切換收藏夾",
-  "picaSectionLoadFailed": "板塊載入失敗"
+  "picaSectionLoadFailed": "板塊載入失敗",
+  "readerCustomSpreadTitle": "自訂雙頁拼圖",
+  "readerCustomSpreadTooltip": "自訂雙頁拼圖與配對",
+  "readerCustomSpreadReset": "恢復預設",
+  "readerCustomSpreadResetDone": "已恢復本章預設拼頁",
+  "readerCustomSpreadShiftPrev": "前移一頁",
+  "readerCustomSpreadShiftNext": "後移一頁",
+  "readerCustomSpreadSwap": "左右互換",
+  "readerCustomSpreadLeftLabel": "左圖",
+  "readerCustomSpreadRightLabel": "右圖",
+  "readerCustomSpreadLeftBadge": "左 · 第 {page} 頁",
+  "@readerCustomSpreadLeftBadge": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "readerCustomSpreadRightBadge": "右 · 第 {page} 頁",
+  "@readerCustomSpreadRightBadge": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "readerCustomSpreadPageIndicator": "第 {page}/{total} 頁",
+  "@readerCustomSpreadPageIndicator": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "readerCustomSpreadPickPageTitle": "選擇{side}頁碼",
+  "@readerCustomSpreadPickPageTitle": {
+    "placeholders": {
+      "side": {
+        "type": "String"
+      }
+    }
+  },
+  "readerCustomSpreadApplyReading": "套用到雙頁閱讀",
+  "readerCustomSpreadAppliedReading": "已將第 {first}、{second} 頁設為雙頁配對",
+  "@readerCustomSpreadAppliedReading": {
+    "placeholders": {
+      "first": {
+        "type": "int"
+      },
+      "second": {
+        "type": "int"
+      }
+    }
+  },
+  "readerCustomSpreadViewStitched": "大圖檢視 / 儲存",
+  "readerCustomSpreadFavoriteStitched": "拼圖並收藏",
+  "readerCustomSpreadNonAdjacentHint": "非相鄰頁不支援翻頁配對，可直接大圖檢視或拼圖收藏",
+  "readerCustomSpreadSamePageHint": "請選擇兩張不同的頁面進行拼圖",
+  "readerFavoriteSpreadCustom": "自訂選頁拼圖…",
+  "readerFavoriteSpreadCustomSubtitle": "自由選擇任意兩頁並排預覽、互換左右並拼圖"
 }

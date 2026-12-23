@@ -8847,6 +8847,132 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'板块加载失败'**
   String get picaSectionLoadFailed;
+
+  /// No description provided for @readerCustomSpreadTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义双页拼图'**
+  String get readerCustomSpreadTitle;
+
+  /// No description provided for @readerCustomSpreadTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义双页拼图与配对'**
+  String get readerCustomSpreadTooltip;
+
+  /// No description provided for @readerCustomSpreadReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认'**
+  String get readerCustomSpreadReset;
+
+  /// No description provided for @readerCustomSpreadResetDone.
+  ///
+  /// In zh, this message translates to:
+  /// **'已恢复本章默认拼页'**
+  String get readerCustomSpreadResetDone;
+
+  /// No description provided for @readerCustomSpreadShiftPrev.
+  ///
+  /// In zh, this message translates to:
+  /// **'前移一页'**
+  String get readerCustomSpreadShiftPrev;
+
+  /// No description provided for @readerCustomSpreadShiftNext.
+  ///
+  /// In zh, this message translates to:
+  /// **'后移一页'**
+  String get readerCustomSpreadShiftNext;
+
+  /// No description provided for @readerCustomSpreadSwap.
+  ///
+  /// In zh, this message translates to:
+  /// **'左右互换'**
+  String get readerCustomSpreadSwap;
+
+  /// No description provided for @readerCustomSpreadLeftLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'左图'**
+  String get readerCustomSpreadLeftLabel;
+
+  /// No description provided for @readerCustomSpreadRightLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'右图'**
+  String get readerCustomSpreadRightLabel;
+
+  /// No description provided for @readerCustomSpreadLeftBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'左 · 第 {page} 页'**
+  String readerCustomSpreadLeftBadge(int page);
+
+  /// No description provided for @readerCustomSpreadRightBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'右 · 第 {page} 页'**
+  String readerCustomSpreadRightBadge(int page);
+
+  /// No description provided for @readerCustomSpreadPageIndicator.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {page}/{total} 页'**
+  String readerCustomSpreadPageIndicator(int page, int total);
+
+  /// No description provided for @readerCustomSpreadPickPageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择{side}页码'**
+  String readerCustomSpreadPickPageTitle(String side);
+
+  /// No description provided for @readerCustomSpreadApplyReading.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用到双页阅读'**
+  String get readerCustomSpreadApplyReading;
+
+  /// No description provided for @readerCustomSpreadAppliedReading.
+  ///
+  /// In zh, this message translates to:
+  /// **'已将第 {first}、{second} 页设为双页配对'**
+  String readerCustomSpreadAppliedReading(int first, int second);
+
+  /// No description provided for @readerCustomSpreadViewStitched.
+  ///
+  /// In zh, this message translates to:
+  /// **'大图查看 / 保存'**
+  String get readerCustomSpreadViewStitched;
+
+  /// No description provided for @readerCustomSpreadFavoriteStitched.
+  ///
+  /// In zh, this message translates to:
+  /// **'拼图并收藏'**
+  String get readerCustomSpreadFavoriteStitched;
+
+  /// No description provided for @readerCustomSpreadNonAdjacentHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'非相邻页不支持翻页配对，可直接大图查看或拼图收藏'**
+  String get readerCustomSpreadNonAdjacentHint;
+
+  /// No description provided for @readerCustomSpreadSamePageHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择两张不同的页面进行拼图'**
+  String get readerCustomSpreadSamePageHint;
+
+  /// No description provided for @readerFavoriteSpreadCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义选页拼图…'**
+  String get readerFavoriteSpreadCustom;
+
+  /// No description provided for @readerFavoriteSpreadCustomSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自由选择任意两页并排预览、互换左右并拼图'**
+  String get readerFavoriteSpreadCustomSubtitle;
 }
 
 class _AppLocalizationsDelegate

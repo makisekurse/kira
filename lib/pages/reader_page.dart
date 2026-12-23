@@ -62,6 +62,7 @@ import 'pica/pica_comments_sheet.dart';
 import 'pica/pica_ui_helpers.dart';
 import 'reader/chain_scroll_layout.dart';
 import 'reader/reader_contents_sheet.dart';
+import 'reader/reader_custom_spread_sheet.dart';
 import 'reader/reader_image_enhancer.dart';
 import 'reader/reader_image_viewer.dart';
 import 'reader/reader_inline_comments.dart';
@@ -324,7 +325,7 @@ class _ReaderPageState extends State<ReaderPage>
   // 当前章 + 前一话 + 后一话（最多 3 章）。
   static const int _maxChainChaptersBehind = 1;
   static const int _maxChainChaptersAhead = 1;
-  static const int _maxImageNaturalSizes = 120;
+  static const int _maxImageNaturalSizes = 400;
 
   final List<ChapterDetail> _chain = [];
   int _chainIndex = 0;
@@ -340,6 +341,7 @@ class _ReaderPageState extends State<ReaderPage>
   bool _suppressingPageShiftNotification = false;
   int _loadChapterSerial = 0;
   bool _switchingChapter = false;
+  String? _loadingChapterTargetUuid;
 
   /// 仅在正文滚动期间持有，用于原位停止自动滚动，并推迟链首裁剪。
   ScrollPosition? _scrollingPosition;
@@ -354,7 +356,7 @@ class _ReaderPageState extends State<ReaderPage>
   // 图片原始尺寸缓存：key 为图片 URL / 本地路径。
   // 用于在竖向滚动模式下为占位符和错误 Widget 提供与真实图片一致的预估高度，
   // 以及在双页模式下识别横图并自动独占单页。
-  // Map 保持插入序，超限时淘汰最早写入的项。
+  // Map 保持插入序，超限时优先淘汰非当前阅读链的旧项。
   final Map<String, Size> _imageNaturalSizes = {};
   final Set<String> _resolvingImageSizes = {};
   double? _cachedTypicalAspectRatio;
@@ -383,8 +385,9 @@ class _ReaderPageState extends State<ReaderPage>
   Timer? _pageSettleTimer;
   VoidCallback? _deferredPageSettleWork;
 
-  // 双页拼页与翻页条目状态：按章节 UUID 记录一键错位纠偏断点，不跨章配对。
+  // 双页拼页与翻页条目状态：按章节 UUID 记录自定义强制配对与错位纠偏断点，不跨章配对。
   final Map<String, List<int>> _pairingRestarts = {};
+  final Map<String, List<ReaderCustomSpreadPair>> _customSpreadPairs = {};
   List<ReaderSpreadPageEntry> _spreadPages = const [];
   List<ReaderSpread> _spreads = const [];
   List<ReaderPageItem> _pageItems = const [];
@@ -393,7 +396,9 @@ class _ReaderPageState extends State<ReaderPage>
   /// 翻页模式当前是否停留在某话的独立章末过渡页（null 表示停在正常图片页）。
   String? _activeChapterEndUuid;
   bool _lastSpreadActive = false;
+  bool _lastFirstPageSingle = true;
   bool _spreadRelayoutScheduled = false;
+  bool _spreadVisibilityRefreshScheduled = false;
 
   // 画质增强（L3 AI ncnn 2× + L2 离线 Vulkan 1×/2× + L1 GPU 防光晕锐化）与全局超分调度器联动。
   SrQueueManager? _localTestSrQueue;
@@ -569,6 +574,7 @@ class _ReaderPageState extends State<ReaderPage>
     _activeChapterListPage = widget.chapterListPage;
     _lastIsPageMode = _isPageMode;
     _lastScrollDirection = _user.readerScrollDirection;
+    _lastFirstPageSingle = _user.reader.firstPageSingle;
     _bookmarks.addListener(_onBookmarksChanged);
     unawaited(_bookmarks.ensureLoaded());
     _favoriteImages.addListener(_onFavoriteImagesChanged);
@@ -981,6 +987,7 @@ class _ReaderPageState extends State<ReaderPage>
         isPageMode: _isPageMode,
         viewportSize: MediaQuery.sizeOf(context),
       );
+      _lastFirstPageSingle = _user.reader.firstPageSingle;
     }
     if (_user.reader.chapterEndAction == ReaderChapterEndAction.nextChapter) {
       _activeChapterEndUuid = null;
@@ -990,6 +997,7 @@ class _ReaderPageState extends State<ReaderPage>
       final oldController = _pageController;
       final initialItem = _currentPageItemIndex;
       _programmaticTargetPageItem = null;
+      _programmaticPageAnimating = false;
       _programmaticTurnSerial++;
       _pageController = PageController(initialPage: initialItem);
       // 必须递增版本键让 PageView 重新挂载：复用旧 key 仅替换 controller 时，
@@ -1080,8 +1088,11 @@ class _ReaderPageState extends State<ReaderPage>
       isPageMode: _isPageMode,
       viewportSize: viewportSize,
     );
-    if (spreadActive != _lastSpreadActive) {
+    final firstPageSingle = _user.reader.firstPageSingle;
+    if (spreadActive != _lastSpreadActive ||
+        firstPageSingle != _lastFirstPageSingle) {
       _lastSpreadActive = spreadActive;
+      _lastFirstPageSingle = firstPageSingle;
       if (_chain.isNotEmpty) {
         final anchorEndUuid = _activeChapterEndUuid;
         final anchorGlobal = _currentGlobalPageIndex;
@@ -1095,22 +1106,30 @@ class _ReaderPageState extends State<ReaderPage>
         } else {
           targetItem = pageItemIndexForGlobalPage(_pageItems, anchorGlobal);
         }
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_isPageMode || !_pageController.hasClients) return;
-          if (_pageController.page?.round() != targetItem) {
-            _pageController.jumpToPage(targetItem);
-          }
-        });
+        if (_isPageMode) {
+          // 同步切换新 PageController 并递增版本键重挂 PageView，
+          // 彻底杜绝单双页条数变化瞬间沿用旧页下标引发错页/误退目录。
+          final oldController = _pageController;
+          _programmaticTargetPageItem = null;
+          _programmaticPageAnimating = false;
+          _programmaticTurnSerial++;
+          _pageImageZoomed = false;
+          _pageController = PageController(initialPage: targetItem);
+          _scrollWidgetVersion++;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            oldController.dispose();
+          });
+        }
       }
     }
 
     final effectiveShowToolbar = _showToolbar && !_qualityPanelOpen;
-    final quickPairingTarget = effectiveShowToolbar
-        ? _currentQuickPairingTarget
-        : null;
+    final canOpenCustomSpread =
+        _detail != null &&
+        _detail!.contents.length >= 2 &&
+        (!_isPageMode || _activeChapterEndUuid == null);
     final quickPairingActive =
-        quickPairingTarget != null &&
-        (_pairingRestarts[_currentUuid]?.contains(quickPairingTarget) ?? false);
+        canOpenCustomSpread && _hasCustomPairingForCurrentChapter;
 
     final content = AnnotatedRegion<SystemUiOverlayStyle>(
       value: effectiveShowToolbar
@@ -1205,8 +1224,8 @@ class _ReaderPageState extends State<ReaderPage>
               isRefreshing: _refreshingChapter,
               onRefresh: _detail == null ? null : _refreshChapter,
               quickPairingActive: quickPairingActive,
-              onToggleQuickPairing: quickPairingTarget != null
-                  ? _toggleQuickPairing
+              onToggleQuickPairing: canOpenCustomSpread
+                  ? _openCustomSpreadSheet
                   : null,
               onOpenImageViewer:
                   _detail != null &&

@@ -103,6 +103,22 @@ class NetworkError {
     return false;
   }
 
+  /// 提取网络异常对应的 HTTP 状态码或业务错误码（如 404 / 410）。
+  static int? statusCodeOf(Object? error) {
+    if (error is DioException) {
+      final response = error.response;
+      final dataCode = _codeFromData(response?.data);
+      if (dataCode is int) return dataCode;
+      if (dataCode is String) {
+        final parsed = int.tryParse(dataCode);
+        if (parsed != null) return parsed;
+      }
+      return response?.statusCode;
+    }
+    if (error is Response) return error.statusCode;
+    return null;
+  }
+
   static String message(Object error, {AppLocalizations? l10n}) {
     if (isRateLimited(error)) return rateLimitMessage(l10n);
     if (error is DioException) {

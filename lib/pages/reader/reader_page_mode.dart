@@ -22,6 +22,7 @@ extension _ReaderPageMode on _ReaderPageState {
       spreadEnabled: active,
       naturalSizes: _imageNaturalSizes,
       pairingRestarts: _pairingRestarts,
+      customPairs: _customSpreadPairs,
       firstPageSingle: _user.reader.firstPageSingle,
     );
     _pageItems = buildReaderPageItems(
@@ -65,43 +66,106 @@ extension _ReaderPageMode on _ReaderPageState {
     return pageItemIndexForGlobalPage(_pageItems, _currentGlobalPageIndex);
   }
 
-  /// 返回当前展示页组的「快速拼页纠偏」目标（0-based 章内页索引），不可调整时返回 null。
-  int? get _currentQuickPairingTarget {
-    if (!_isPageMode ||
-        !_lastSpreadActive ||
-        _spreads.isEmpty ||
-        _activeChapterEndUuid != null) {
-      return null;
-    }
-    final spreadIdx = _currentSpreadIndex;
-    if (spreadIdx < 0 || spreadIdx >= _spreads.length) return null;
-    return readerQuickPairingTarget(
-      pages: _spreadPages,
-      spread: _spreads[spreadIdx],
-      pairingRestarts: _pairingRestarts,
-      naturalSizes: _imageNaturalSizes,
-    );
-  }
+  /// 当前章节是否已配置自定义双页配对或错位断点。
+  bool get _hasCustomPairingForCurrentChapter =>
+      (_customSpreadPairs[_currentUuid]?.isNotEmpty ?? false) ||
+      (_pairingRestarts[_currentUuid]?.isNotEmpty ?? false);
 
-  /// 顶栏一键拼页纠偏：切换当前页组的配页断点并保持当前原始页不动。
-  void _toggleQuickPairing() {
-    final target = _currentQuickPairingTarget;
-    if (target == null || _detail == null) return;
-    final chapterUuid = _detail!.uuid;
-    final currentList = _pairingRestarts[chapterUuid] ?? const <int>[];
-    final result = toggleChapterPairingRestart(currentList, target);
-    if (result.updated.isEmpty) {
-      _pairingRestarts.remove(chapterUuid);
-    } else {
-      _pairingRestarts[chapterUuid] = result.updated;
+  /// 应用用户自定义的相邻双页配对，并直接跳转锚定至该拼好的页组。
+  ///
+  /// 若当前不在双页阅读模式，会自动切换至「始终双页」以便立刻查看并排拼页效果。
+  void _applyCustomReadingPair(
+    int firstLocalIndex,
+    int secondLocalIndex, {
+    required bool reversed,
+  }) {
+    final detail = _detail;
+    if (detail == null) return;
+    if (firstLocalIndex < 0 ||
+        secondLocalIndex >= detail.contents.length ||
+        secondLocalIndex != firstLocalIndex + 1) {
+      return;
     }
-    _relayoutSpreadsPreservingAnchor();
+    final chapterUuid = detail.uuid;
+    final existing =
+        _customSpreadPairs[chapterUuid] ?? const <ReaderCustomSpreadPair>[];
+    _customSpreadPairs[chapterUuid] = upsertChapterCustomSpreadPair(
+      existing,
+      ReaderCustomSpreadPair(
+        firstLocalIndex: firstLocalIndex,
+        secondLocalIndex: secondLocalIndex,
+        reversed: reversed,
+      ),
+    );
+    // 清理目标两页上可能冲突的旧断点，确保自定义配对生效。
+    final restarts = _pairingRestarts[chapterUuid];
+    if (restarts != null && restarts.isNotEmpty) {
+      final cleaned = restarts
+          .where((p) => p != firstLocalIndex && p != secondLocalIndex)
+          .toList();
+      if (cleaned.isEmpty) {
+        _pairingRestarts.remove(chapterUuid);
+      } else {
+        _pairingRestarts[chapterUuid] = cleaned;
+      }
+    }
+
+    _activeChapterEndUuid = null;
+    _currentPage = firstLocalIndex + 1;
+
+    // 若当前不在双页翻页模式，自动切换到双页翻页模式让用户立即看到拼好的双页。
+    final needsModeSwitch = !_isPageMode || !_lastSpreadActive;
+    if (needsModeSwitch) {
+      if (!_isPageMode) {
+        unawaited(_user.setReaderMode(1));
+        if (_user.readerScrollDirection == 2) {
+          unawaited(_user.setReaderScrollDirection(1));
+        }
+      }
+      if (!shouldUseSpreadLayout(
+        layout: _user.reader.pageLayout,
+        isPageMode: true,
+        viewportSize: MediaQuery.sizeOf(context),
+      )) {
+        unawaited(_user.reader.setPageLayout(ReaderPageLayout.forceDouble));
+      }
+      _onSettingsChanged();
+    } else {
+      final anchorGlobal = _chainChapterStart(_chainIndex) + firstLocalIndex;
+      _relayoutSpreadsPreservingAnchor(
+        spreadActive: true,
+        anchorGlobalOverride: anchorGlobal,
+      );
+    }
+
+    _saveReadingHistory();
+    if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
     showToast(
       context,
-      result.added
-          ? l10n.readerQuickPairingAdjusted
-          : l10n.readerQuickPairingRestored,
+      l10n.readerCustomSpreadAppliedReading(
+        firstLocalIndex + 1,
+        secondLocalIndex + 1,
+      ),
+    );
+  }
+
+  /// 清除当前章节的所有自定义双页配对与错位断点，恢复默认自动拼页。
+  void _resetChapterCustomPairing() {
+    final detail = _detail;
+    if (detail == null) return;
+    final removedCustom = _customSpreadPairs.remove(detail.uuid) != null;
+    final removedRestarts = _pairingRestarts.remove(detail.uuid) != null;
+    if (!removedCustom && !removedRestarts) return;
+    if (_isPageMode && _lastSpreadActive) {
+      _relayoutSpreadsPreservingAnchor();
+    } else {
+      _setState(() {});
+    }
+    if (!mounted) return;
+    showToast(
+      context,
+      AppLocalizations.of(context)!.readerCustomSpreadResetDone,
     );
   }
 
@@ -109,6 +173,7 @@ extension _ReaderPageMode on _ReaderPageState {
   void _scheduleSpreadRelayout() {
     if (_spreadRelayoutScheduled) return;
     _spreadRelayoutScheduled = true;
+    WidgetsBinding.instance.scheduleFrame();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _spreadRelayoutScheduled = false;
       if (!mounted || !_isPageMode || !_lastSpreadActive) return;
@@ -116,10 +181,30 @@ extension _ReaderPageMode on _ReaderPageState {
     });
   }
 
-  /// 重建双页分组并把 PageController 同步回包含当前锚点的条目。
-  void _relayoutSpreadsPreservingAnchor({bool? spreadActive}) {
-    final anchorEndUuid = _activeChapterEndUuid;
-    final anchorGlobal = _currentGlobalPageIndex;
+  /// 竖图首次拿到自然尺寸后延迟一帧轻量刷新，使 `pairingReady` 从加载态立刻切为可见。
+  void _scheduleSpreadVisibilityRefresh() {
+    if (_spreadVisibilityRefreshScheduled) return;
+    _spreadVisibilityRefreshScheduled = true;
+    WidgetsBinding.instance.scheduleFrame();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _spreadVisibilityRefreshScheduled = false;
+      if (!mounted || !_isPageMode || !_lastSpreadActive) return;
+      _setState(() {});
+    });
+  }
+
+  /// 重建双页分组并把 PageView 精准同步回包含当前锚点的条目。
+  ///
+  /// 直接以 `targetItem` 重建 [PageController] 并递增版本键重挂 [PageView]，
+  /// 彻底避免在旧页下标上先渲染一帧错页（甚至越界夹紧到章末页/触发 onPageChanged 污染当前页码）。
+  void _relayoutSpreadsPreservingAnchor({
+    bool? spreadActive,
+    int? anchorGlobalOverride,
+  }) {
+    final anchorEndUuid = anchorGlobalOverride != null
+        ? null
+        : _activeChapterEndUuid;
+    final anchorGlobal = anchorGlobalOverride ?? _currentGlobalPageIndex;
     _rebuildSpreads(spreadActive: spreadActive);
     final int targetItem;
     if (anchorEndUuid != null) {
@@ -130,14 +215,29 @@ extension _ReaderPageMode on _ReaderPageState {
     } else {
       targetItem = pageItemIndexForGlobalPage(_pageItems, anchorGlobal);
     }
-    _setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_isPageMode || !_pageController.hasClients) return;
-      final current = _pageController.page?.round();
-      if (current != targetItem) {
-        _pageController.jumpToPage(targetItem);
+    if (targetItem >= 0 && targetItem < _pageItems.length) {
+      final landed = _pageItems[targetItem];
+      if (landed is ReaderSpreadPageItem) {
+        final (ci, li) = _resolveChainImage(
+          landed.spread.anchorGlobalIndex(anchorGlobal),
+        );
+        _syncActiveChapterFromGlobal(ci);
+        _activeChapterEndUuid = null;
+        _currentPage = li + 1;
       }
-    });
+    }
+    if (_isPageMode) {
+      final oldController = _pageController;
+      _programmaticTargetPageItem = null;
+      _programmaticPageAnimating = false;
+      _programmaticTurnSerial++;
+      _pageController = PageController(initialPage: targetItem);
+      _bumpScrollWidgetVersion();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        oldController.dispose();
+      });
+    }
+    _setState(() {});
   }
 
   int _resolvedCurrentPageItem() {
@@ -314,8 +414,8 @@ extension _ReaderPageMode on _ReaderPageState {
   }
 
   /// 翻页模式：直接跳到已拼接在 [_chain] 中指定章节的第一页（零重装、零闪屏）。
-  /// 仅当 [PageController] 已挂载且目标页落在已布局滚动范围内时返回 true；
-  /// 否则返回 false，由调用方无缝切换为整章直入，彻底杜绝「点击下一话无反应」。
+  /// 仅当 [PageController] 已挂载、目标页落在已布局滚动范围内，且跳页后实际落页校验通过时
+  /// 返回 true；否则返回 false，由调用方无缝切换为整章直入，彻底杜绝「点击下一话无反应」。
   bool _jumpToChainedChapterStart(int chapterIdx) {
     if (chapterIdx < 0 || chapterIdx >= _chain.length) return false;
     if (!_isPageMode || !_pageController.hasClients) return false;
@@ -334,6 +434,21 @@ extension _ReaderPageMode on _ReaderPageState {
         targetPixels > position.maxScrollExtent + 0.5) {
       return false;
     }
+    // 先执行跳转并核验落页，确认真实移动后再同步状态，避免跳页被夹紧时造成状态与画面脱节。
+    final beforeSeq = _onPageChangedSeq;
+    _suppressingPageShiftNotification = true;
+    try {
+      _programmaticTargetPageItem = null;
+      _programmaticPageAnimating = false;
+      _programmaticTurnSerial++;
+      _pageController.jumpToPage(targetItem);
+    } finally {
+      _suppressingPageShiftNotification = false;
+    }
+    final landedItem = _pageController.page?.round();
+    if (landedItem != targetItem) {
+      return false;
+    }
     final chapterChanged = _syncActiveChapterFromGlobal(chapterIdx);
     _activeChapterEndUuid = null;
     _currentPage = 1;
@@ -341,14 +456,15 @@ extension _ReaderPageMode on _ReaderPageState {
       _showToolbar = false;
       _systemUi.setToolbarVisible(false);
     }
-    final beforeSeq = _onPageChangedSeq;
-    _jumpPageControllerTo(targetItem, forceInstant: true);
     if (_onPageChangedSeq == beforeSeq) {
       _setState(() {});
       _saveReadingHistory();
     }
     if (chapterChanged) {
       unawaited(_preloadComments());
+    }
+    if (mounted && _canRebuildScrollList) {
+      _flushPendingChainPrune();
     }
     return true;
   }
@@ -361,18 +477,26 @@ extension _ReaderPageMode on _ReaderPageState {
     bool suppressBoundaryToast = false,
   }) {
     if (!_continuousReading || _chain.isEmpty) return;
-    final nextUuid = _chain.last.next;
-    if (nextUuid == null) return;
+    final lastChapter = _chain.last;
+    final nextUuid = lastChapter.next;
+    if (nextUuid == null) {
+      // 链尾章节缺少 next 指针时主动反查目录，不再静默吞掉翻页操作。
+      unawaited(_resolveAndGoNextChapter(lastChapter));
+      return;
+    }
 
     if (_loadingNextChainChapter && _nextChainAppendFuture == null) {
-      // 刚完成追加等待下一帧解锁：若新章已在条目中则直接翻入。
+      // 刚完成追加或存在遗留过渡锁：立刻释放后继续翻入，避免永久卡在链尾。
+      _loadingNextChainChapter = false;
       final cur = _currentPageItemIndex;
       if (cur + 1 < _pageItems.length) {
         _nextPage(
           forceInstant: forceInstant,
           suppressBoundaryToast: suppressBoundaryToast,
         );
+        return;
       }
+      _goChapter(nextUuid, fromChapter: lastChapter, isNext: true);
       return;
     }
 
@@ -394,23 +518,63 @@ extension _ReaderPageMode on _ReaderPageState {
     unawaited(
       _appendNextChapterToChain(userInitiated: true)
           .then((appended) {
-            if (!mounted || !appended) return;
+            if (!mounted) return;
+            if (!appended) {
+              // 若因并发链变动导致未走 append 分支但目标章已在链中，直接进入该章。
+              final alreadyChainedIdx = _chain.indexWhere(
+                (c) => c.uuid == nextUuid && c.contents.isNotEmpty,
+              );
+              if (alreadyChainedIdx >= 0 &&
+                  _chain[alreadyChainedIdx].uuid != _currentUuid) {
+                if (!_jumpToChainedChapterStart(alreadyChainedIdx)) {
+                  _promoteLoadedChapter(_chain[alreadyChainedIdx]);
+                }
+              }
+              return;
+            }
             final targetChapterIdx = _chain.indexWhere(
               (c) => c.uuid == nextUuid,
             );
             if (targetChapterIdx < 0) return;
             // 等追加后的那一帧布局完，让 PageView 的 itemCount 与 maxScrollExtent
-            // 包含新章后再翻页，且在回调内按最新链结构重算目标索引，避免索引漂移。
+            // 包含新章后再翻页，且在回调内按最新链结构重算目标索引；若未能原位落页立即降级整章直入。
             WidgetsBinding.instance.scheduleFrame();
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (!mounted || !_isPageMode) return;
               final idx = _chain.indexWhere((c) => c.uuid == nextUuid);
               if (idx < 0) return;
+              if (forceInstant ||
+                  _user.readerInstantPageTurn ||
+                  _volumeKeyRapidTurning) {
+                if (!_jumpToChainedChapterStart(idx)) {
+                  _promoteLoadedChapter(_chain[idx]);
+                }
+                return;
+              }
+              if (!_pageController.hasClients) {
+                _promoteLoadedChapter(_chain[idx]);
+                return;
+              }
+              final position = _pageController.position;
+              final viewport = position.hasViewportDimension
+                  ? position.viewportDimension
+                  : 0.0;
               final newStart = _chainChapterStart(idx);
               final targetItem = pageItemIndexForGlobalPage(
                 _pageItems,
                 newStart,
               );
+              final targetPixels =
+                  targetItem * viewport * _pageController.viewportFraction;
+              if (!position.hasContentDimensions ||
+                  viewport <= 0 ||
+                  targetItem < 0 ||
+                  targetItem >= _pageItems.length ||
+                  targetPixels < position.minScrollExtent - 0.5 ||
+                  targetPixels > position.maxScrollExtent + 0.5) {
+                _promoteLoadedChapter(_chain[idx]);
+                return;
+              }
               final chapterChanged = _syncActiveChapterFromGlobal(idx);
               _activeChapterEndUuid = null;
               _currentPage = 1;
@@ -563,13 +727,16 @@ extension _ReaderPageMode on _ReaderPageState {
     required bool isRtl,
   }) {
     final visualGlobals = spread.visualGlobalIndices(rtl: isRtl);
-    final pairingReady = spread.globalIndices.every((g) {
-      final (ci, li) = _resolveChainImage(g);
-      final source = _chain[ci].contents[li];
-      final size = _imageNaturalSizes[source];
-      return (size != null && !isWideMangaImage(size)) ||
-          _failedImageSources.contains(source);
-    });
+    // 用户显式指定的自定义双页直接渲染，不因某张图宽高略大于高而卡在加载态。
+    final pairingReady =
+        spread.isCustomPaired ||
+        spread.globalIndices.every((g) {
+          final (ci, li) = _resolveChainImage(g);
+          final source = _chain[ci].contents[li];
+          final size = _imageNaturalSizes[source];
+          return (size != null && !isWideMangaImage(size)) ||
+              _failedImageSources.contains(source);
+        });
 
     final row = Directionality(
       textDirection: TextDirection.ltr,
@@ -602,7 +769,8 @@ extension _ReaderPageMode on _ReaderPageState {
       fit: StackFit.expand,
       children: [
         Opacity(opacity: pairingReady ? 1.0 : 0.0, child: row),
-        if (!pairingReady) const Center(child: ExpressiveLoadingIndicator()),
+        if (!pairingReady && isActiveSpread)
+          const Center(child: ExpressiveLoadingIndicator()),
       ],
     );
 

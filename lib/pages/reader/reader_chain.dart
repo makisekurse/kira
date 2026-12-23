@@ -74,6 +74,7 @@ extension _ReaderChain on _ReaderPageState {
       _commentCache.remove(chapter.uuid);
       _commentTotalCache.remove(chapter.uuid);
       _pairingRestarts.remove(chapter.uuid);
+      _customSpreadPairs.remove(chapter.uuid);
       final retryPrefix = '${chapter.uuid}:';
       _imageReloadVersions.removeWhere((k, _) => k.startsWith(retryPrefix));
       _imageRetryCounts.removeWhere((k, _) => k.startsWith(retryPrefix));
@@ -278,9 +279,10 @@ extension _ReaderChain on _ReaderPageState {
   }
 
   /// 显式切换章节统一入口（底栏上一话/下一话、章末过渡页/内嵌评论「下一话」、评论弹层「下一话」、阅读内目录选章）：
-  /// - 立即解除在途翻页/预取锁并收起工具栏，绝不静默吞掉用户点击；
-  /// - 若目标话已在内存中就绪：翻页模式优先原位 0ms 跳入，未就绪或滚动模式则 0ms 直接提升为当前独立章；
-  /// - 若目标话尚未入链（或 `uuid` 缺失需从目录反查）：走与详情页目录点击完全一致的整章加载通道（立即展示加载遮罩，失败提示明确原因）。
+  /// - 同目标请求已在途时复用原请求并提示正在加载，绝不因连点自增 serial 互相取消并触发 210 限流；
+  /// - 后台预取已在拉同一章时直接复用该在途 Future，完成后零网络切入；
+  /// - 若目标话已在内存中就绪：翻页模式优先原位 0ms 跳入并核验落页，否则 0ms 直接提升为当前独立章；
+  /// - 若目标话尚未入链（或 `uuid` 缺失/自环需从目录反查）：走与详情页目录点击完全一致的整章加载通道。
   void _goChapter(
     String? uuid, {
     ChapterDetail? fromChapter,
@@ -289,15 +291,20 @@ extension _ReaderChain on _ReaderPageState {
     if (!mounted) return;
     _advancingToNextChainChapter = false;
     _programmaticTargetPageItem = null;
+    _programmaticPageAnimating = false;
     _programmaticTurnSerial++;
     if (_showToolbar) {
       _setState(() => _showToolbar = false);
       _systemUi.setToolbarVisible(false);
     }
 
-    final trimmed = uuid?.trim() ?? '';
+    var trimmed = uuid?.trim() ?? '';
+    final anchor = fromChapter ?? _detail;
+    if (isNext && anchor != null && trimmed == anchor.uuid) {
+      // 防御接口/缓存自环脏数据：next 指向自身时视为缺失，改走目录反查。
+      trimmed = '';
+    }
     if (trimmed.isEmpty) {
-      final anchor = fromChapter ?? _detail;
       if (!isNext || anchor == null) return;
       unawaited(_resolveAndGoNextChapter(anchor));
       return;
@@ -306,7 +313,7 @@ extension _ReaderChain on _ReaderPageState {
     final existingIdx = _chain.indexWhere(
       (c) => c.uuid == trimmed && c.contents.isNotEmpty,
     );
-    if (existingIdx >= 0) {
+    if (existingIdx >= 0 && _chain[existingIdx].uuid != _currentUuid) {
       if (_continuousReading &&
           _isPageMode &&
           _jumpToChainedChapterStart(existingIdx)) {
@@ -316,14 +323,114 @@ extension _ReaderChain on _ReaderPageState {
       return;
     }
 
-    unawaited(_loadChapter(targetUuid: trimmed));
+    // 同一目标章节已经在整章加载中：绝不重复打接口取消前一次请求。
+    if (_switchingChapter && _loadingChapterTargetUuid == trimmed) {
+      showToast(
+        context,
+        AppLocalizations.of(context)!.readerLoadingNextChapter,
+      );
+      return;
+    }
+
+    // 同一目标章节已在后台预取中：复用该在途 Future，避免并发双发撞 210 限流。
+    final inFlightAppend = _nextChainAppendFuture;
+    if (inFlightAppend != null && _nextChainAppendTargetUuid == trimmed) {
+      _nextChainAppendNotifyOnError = true;
+      unawaited(
+        _joinInFlightNextChapterForTap(
+          trimmed,
+          inFlightAppend: inFlightAppend,
+          fromChapter: anchor,
+          isNext: isNext,
+        ),
+      );
+      return;
+    }
+
+    unawaited(
+      _loadChapter(
+        targetUuid: trimmed,
+        isNextSwitch: isNext,
+        fromChapterForNextFallback: isNext ? anchor : null,
+      ),
+    );
+  }
+
+  /// 复用已在途的下一话预取 Future，成功入链即 0ms 切入；若因链变动未入链则回落整章加载。
+  Future<void> _joinInFlightNextChapterForTap(
+    String targetUuid, {
+    required Future<bool> inFlightAppend,
+    required ChapterDetail? fromChapter,
+    required bool isNext,
+  }) async {
+    if (_switchingChapter && _loadingChapterTargetUuid == targetUuid) return;
+    final serial = ++_loadChapterSerial;
+    _loadingChapterTargetUuid = targetUuid;
+    _setState(() => _switchingChapter = true);
+    var appended = false;
+    try {
+      appended = await inFlightAppend;
+    } finally {
+      if (serial == _loadChapterSerial) {
+        _loadingChapterTargetUuid = null;
+        if (mounted && _switchingChapter) {
+          _setState(() => _switchingChapter = false);
+        }
+      }
+    }
+    if (!mounted || serial != _loadChapterSerial) return;
+    if (appended) {
+      final idx = _chain.indexWhere(
+        (c) => c.uuid == targetUuid && c.contents.isNotEmpty,
+      );
+      if (idx >= 0) {
+        if (_continuousReading &&
+            _isPageMode &&
+            _jumpToChainedChapterStart(idx)) {
+          return;
+        }
+        _promoteLoadedChapter(_chain[idx]);
+        return;
+      }
+      // 极少数情况下链已被并发改写导致目标未保留在链内，回退整章直入。
+      await _loadChapter(
+        targetUuid: targetUuid,
+        isNextSwitch: isNext,
+        fromChapterForNextFallback: isNext ? fromChapter : null,
+      );
+    }
   }
 
   Future<void> _resolveAndGoNextChapter(ChapterDetail anchor) async {
-    if (_switchingChapter) return;
+    final resolveKey = 'resolve:${anchor.uuid}';
+    if (_switchingChapter && _loadingChapterTargetUuid == resolveKey) {
+      showToast(
+        context,
+        AppLocalizations.of(context)!.readerLoadingNextChapter,
+      );
+      return;
+    }
+    final serial = ++_loadChapterSerial;
+    _loadingChapterTargetUuid = resolveKey;
     _setState(() => _switchingChapter = true);
-    final resolved = await _resolveNextChapterUuidForTap(anchor);
-    if (!mounted) return;
+    String? resolved;
+    try {
+      resolved = await _resolveNextChapterUuidForTap(anchor);
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'reader.resolve_next_chapter',
+        ),
+      );
+    } finally {
+      if (serial == _loadChapterSerial &&
+          _loadingChapterTargetUuid == resolveKey) {
+        _loadingChapterTargetUuid = null;
+      }
+    }
+    if (!mounted || serial != _loadChapterSerial) return;
     if (resolved == null || resolved.isEmpty) {
       _setState(() => _switchingChapter = false);
       showToast(
@@ -332,7 +439,24 @@ extension _ReaderChain on _ReaderPageState {
       );
       return;
     }
-    await _loadChapter(targetUuid: resolved);
+    final existingIdx = _chain.indexWhere(
+      (c) => c.uuid == resolved && c.contents.isNotEmpty,
+    );
+    if (existingIdx >= 0 && _chain[existingIdx].uuid != _currentUuid) {
+      _setState(() => _switchingChapter = false);
+      if (_continuousReading &&
+          _isPageMode &&
+          _jumpToChainedChapterStart(existingIdx)) {
+        return;
+      }
+      _promoteLoadedChapter(_chain[existingIdx]);
+      return;
+    }
+    await _loadChapter(
+      targetUuid: resolved,
+      isNextSwitch: true,
+      fromChapterForNextFallback: anchor,
+    );
   }
 
   /// 从上游限流报错（如 `Expected available in 8 seconds.`）推导后台预取退避时长。
@@ -369,7 +493,15 @@ extension _ReaderChain on _ReaderPageState {
       if (userInitiated) _nextChainAppendNotifyOnError = true;
       return inFlight;
     }
-    if (_loadingNextChainChapter) return false;
+    if (_loadingNextChainChapter) {
+      // 无在途 Future 但锁仍为 true（说明是上次追加的帧末解锁尚未执行）：
+      // 用户主动操作时立即释放残留锁，防止偶发卡死。
+      if (userInitiated && _nextChainAppendFuture == null) {
+        _loadingNextChainChapter = false;
+      } else {
+        return false;
+      }
+    }
 
     if (!userInitiated &&
         _nextChainPrefetchCooldownUuid == nextUuid &&
@@ -566,20 +698,8 @@ extension _ReaderChain on _ReaderPageState {
   }
 
   /// 拼接成功后，延迟到「替换阅读列表的那一帧」结束再解除加载锁。
-  ///
-  /// 链首插入/链尾追加都会重建阅读列表；从改完链数据到新列表真正上屏之间，
-  /// [_itemPositionsListener] 里仍是旧列表的位置快照（链首插入时用户停在
-  /// 顶部，旧快照里触发区必然可见）。若在 setState 里立即解锁，同一批
-  /// 指针事件产生的下一个滚动通知会用旧快照再次触发拼接：第二次链首插入
-  /// 拿旧 item 0 当锚点、按再插入一级的新结构换算，正好落在「上一话|当前话
-  /// 分隔条 + 上一话首页」，表现为「回翻直接跳到上一话第一页」。且仅当被
-  /// 拼上的上一话自己还有上一话时才会二次触发——数据相关，因此部分章节
-  /// 稳定复现、部分从不出现。
-  ///
-  /// 滚动通知只在事件阶段派发，撑不过一帧；新列表的位置快照在替换帧的
-  /// post-frame 阶段刷新（其回调注册晚于本回调）。因此锁到本帧结束即可
-  /// 关闭窗口：下一批事件到来时锁已解除、位置快照已是新结构。
   void _scheduleChainLoadingReset({required bool isPrev}) {
+    WidgetsBinding.instance.scheduleFrame();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (isPrev) {

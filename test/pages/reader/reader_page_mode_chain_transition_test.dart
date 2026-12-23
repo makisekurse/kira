@@ -29,10 +29,13 @@ class _FakeApi extends Fake implements ApiClient {
 }
 
 class _ControllableMangaApi extends Fake implements MangaApi {
-  _ControllableMangaApi(this.chapters);
+  _ControllableMangaApi(this.chapters, {this.remoteChapterList = const []});
 
   final Map<String, ChapterDetail> chapters;
+  final List<Chapter> remoteChapterList;
   final Set<String> failingUuids = {};
+  final Set<String> notFoundUuids = {};
+  final Map<String, Completer<ChapterDetail>> pendingCompleters = {};
   final List<String> requestedUuids = [];
 
   DioException _throttledError(String chapterUuid) {
@@ -57,6 +60,35 @@ class _ControllableMangaApi extends Fake implements MangaApi {
     );
   }
 
+  DioException _notFoundError(String chapterUuid) {
+    final opts = RequestOptions(
+      path: '/api/v3/comic/test/chapter/$chapterUuid',
+    );
+    return DioException(
+      requestOptions: opts,
+      response: Response<dynamic>(
+        requestOptions: opts,
+        statusCode: 404,
+        data: const {'code': 404, 'message': 'Not found'},
+      ),
+      message: 'Not found',
+      type: DioExceptionType.badResponse,
+    );
+  }
+
+  @override
+  Future<({List<Chapter> list, int total})> getChapterList(
+    String pathWord, {
+    String group = 'default',
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    final slice = offset >= remoteChapterList.length
+        ? const <Chapter>[]
+        : remoteChapterList.skip(offset).take(limit).toList();
+    return (list: slice, total: remoteChapterList.length);
+  }
+
   @override
   Future<ChapterDetail> getChapterDetail(
     String pathWord,
@@ -64,6 +96,13 @@ class _ControllableMangaApi extends Fake implements MangaApi {
     bool forceRefresh = false,
   }) async {
     requestedUuids.add(chapterUuid);
+    final completer = pendingCompleters[chapterUuid];
+    if (completer != null) {
+      return completer.future;
+    }
+    if (notFoundUuids.contains(chapterUuid)) {
+      throw _notFoundError(chapterUuid);
+    }
     if (failingUuids.contains(chapterUuid)) {
       throw _throttledError(chapterUuid);
     }
@@ -139,6 +178,7 @@ void main() {
   setUp(() async {
     await ReadingHistory.flush();
     SharedPreferences.setMockInitialValues({});
+    AppStorage.cache.setForcePrefsOnlyForTest(true);
     setupSecureCredentialStoreForTest();
     BookmarkStore().debugReset();
     originalApi = ApiClient();
@@ -159,6 +199,7 @@ void main() {
           const MethodChannel('plugins.flutter.io/path_provider'),
           null,
         );
+    AppStorage.cache.setForcePrefsOnlyForTest(false);
     await ReadingHistory.flush();
     BookmarkStore().debugReset();
     ApiClient.setTestInstance(originalApi);
@@ -581,6 +622,165 @@ void main() {
       expect(find.byKey(const ValueKey('reader-image-ch2-0')), findsOneWidget);
 
       await AppStorage.cache.remove('comic_detail_$pathWord');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'repeated taps on next-chapter button reuse in-flight request without self-cancelling or duplicating API calls',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+
+      final ch2Completer = Completer<ChapterDetail>();
+      final ch2Detail = ChapterDetail(
+        uuid: 'ch2',
+        index: 1,
+        name: '第 2 话',
+        contents: files,
+        prev: 'ch1',
+        isDownloaded: true,
+      );
+      final api = _ControllableMangaApi({
+        'ch1': ChapterDetail(
+          uuid: 'ch1',
+          index: 0,
+          name: '第 1 话',
+          contents: files,
+          next: 'ch2',
+          isDownloaded: true,
+        ),
+        'ch2': ch2Detail,
+      })..pendingCompleters['ch2'] = ch2Completer;
+      ApiClient.setTestInstance(_FakeApi(api));
+
+      final user = UserManager();
+      await user.setReaderMode(1);
+      await user.setReaderScrollDirection(0);
+      await user.reader.setPageLayout(ReaderPageLayout.single);
+      await user.reader.setInstantPageTurn(false);
+      await user.reader.setChapterEndAction(ReaderChapterEndAction.endPage);
+
+      await tester.pumpWidget(
+        wrapWithApp(
+          const ReaderPage(
+            pathWord: 'rapid-next-tap-dedup-test',
+            comicName: '连点下一话防自取消测试',
+            group: 'default',
+            chapterUuid: 'ch1',
+            chapterName: '第 1 话',
+            initialPage: 2,
+          ),
+          wrapInScaffold: false,
+        ),
+      );
+      await _pumpUntilPageViewReady(tester);
+
+      // 滑到章末页：后台预取已发起 1 次 ch2 请求且仍在途。
+      await tester.drag(find.byType(PageView), const Offset(-320, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reader-page-end-ch1')), findsOneWidget);
+      expect(api.requestedUuids.where((u) => u == 'ch2').length, 1);
+
+      // 连续点击 3 次「下一话」按钮：必须复用在途预取 Future，绝不重复发请求或取消自己。
+      await tester.tap(find.text('下一话'));
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.tap(find.text('下一话'));
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.tap(find.text('下一话'));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(api.requestedUuids.where((u) => u == 'ch2').length, 1);
+
+      // 唯一在途请求返回后，平滑进入 ch2 第 1 页。
+      ch2Completer.complete(ch2Detail);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reader-image-ch2-0')), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'stale next UUID returning 404 automatically resolves replacement UUID from remote catalog and loads next chapter',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+
+      final api = _ControllableMangaApi(
+        {
+          'ch1': ChapterDetail(
+            uuid: 'ch1',
+            index: 0,
+            name: '第 1 话',
+            contents: files,
+            next: 'ch2-stale',
+            isDownloaded: true,
+          ),
+          'ch2-fresh': ChapterDetail(
+            uuid: 'ch2-fresh',
+            index: 1,
+            name: '第 2 话（新版）',
+            contents: files,
+            prev: 'ch1',
+            isDownloaded: true,
+          ),
+        },
+        remoteChapterList: [
+          Chapter(uuid: 'ch1', index: 0, name: '第 1 话'),
+          Chapter(uuid: 'ch2-fresh', index: 1, name: '第 2 话（新版）'),
+        ],
+      )..notFoundUuids.add('ch2-stale');
+      ApiClient.setTestInstance(_FakeApi(api));
+
+      final user = UserManager();
+      await user.setReaderMode(1);
+      await user.setReaderScrollDirection(0);
+      await user.reader.setPageLayout(ReaderPageLayout.single);
+      await user.reader.setInstantPageTurn(false);
+      await user.reader.setChapterEndAction(ReaderChapterEndAction.endPage);
+
+      await tester.pumpWidget(
+        wrapWithApp(
+          const ReaderPage(
+            pathWord: 'stale-next-uuid-fallback-test',
+            comicName: '陈旧下一话兜底测试',
+            group: 'default',
+            chapterUuid: 'ch1',
+            chapterName: '第 1 话',
+            initialPage: 2,
+          ),
+          wrapInScaffold: false,
+        ),
+      );
+      await _pumpUntilPageViewReady(tester);
+
+      // 滑入章末页后点击「下一话」：ch2-stale 返回 404，自动反查目录拿 ch2-fresh 并加载成功。
+      await tester.drag(find.byType(PageView), const Offset(-320, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('下一话'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        if (find
+            .byKey(const ValueKey('reader-image-ch2-fresh-0'))
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('reader-image-ch2-fresh-0')),
+        findsOneWidget,
+      );
+
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     },

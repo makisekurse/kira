@@ -88,12 +88,16 @@ extension _ReaderChapterData on _ReaderPageState {
   Future<void> _loadChapter({
     bool forceRefresh = false,
     String? targetUuid,
+    bool isNextSwitch = false,
+    ChapterDetail? fromChapterForNextFallback,
   }) async {
     if (forceRefresh && _refreshingChapter) return;
-    final uuid = targetUuid ?? _currentUuid;
+    final uuid = (targetUuid ?? _currentUuid).trim();
+    if (uuid.isEmpty) return;
     final previousPage = _currentPage;
     final isChapterSwitch = !forceRefresh && _detail != null;
     final serial = ++_loadChapterSerial;
+    _loadingChapterTargetUuid = uuid;
     _setState(() {
       if (forceRefresh) {
         _refreshingChapter = true;
@@ -111,22 +115,54 @@ extension _ReaderChapterData on _ReaderPageState {
       // 进章前先并行解析已安装的 AI 模型（纯本地文件读取 <2ms），确保首帧即可识别超分状态不闪切；
       // 不在路由转场动画期间抢跑拉起原生 Vulkan 计算设备，避免与 Flutter Impeller 争抢驱动锁。
       final aiModelFuture = _refreshActiveAiSrModel();
-      final detail =
-          (forceRefresh
-              ? null
-              : await _downloads.getDownloadedChapterDetail(
-                  widget.pathWord,
-                  uuid,
-                )) ??
-          await _api.manga.getChapterDetail(
-            widget.pathWord,
-            uuid,
-            forceRefresh: forceRefresh,
-          );
-      await aiModelFuture;
-      if (detail.contents.isEmpty) {
-        throw StateError('Chapter has no readable pages');
+      ChapterDetail detail;
+      try {
+        detail =
+            (forceRefresh
+                ? null
+                : await _downloads.getDownloadedChapterDetail(
+                    widget.pathWord,
+                    uuid,
+                  )) ??
+            await _api.manga.getChapterDetail(
+              widget.pathWord,
+              uuid,
+              forceRefresh: forceRefresh,
+            );
+        if (detail.contents.isEmpty) {
+          throw StateError('Chapter has no readable pages');
+        }
+      } catch (primaryError) {
+        // 若缓存/接口给出的 next UUID 已失效（如服务端重传换了 UUID 导致 404/空页），
+        // 立刻回查目录拿到最新下一话 UUID 补试一次，与退回目录页点击效果完全一致。
+        if (!isNextSwitch ||
+            fromChapterForNextFallback == null ||
+            !_isPotentiallyStaleChapterUuidError(primaryError)) {
+          rethrow;
+        }
+        final fallbackUuid = await _resolveNextChapterUuidForTap(
+          fromChapterForNextFallback,
+          excludeUuid: uuid,
+        );
+        if (fallbackUuid == null ||
+            fallbackUuid.isEmpty ||
+            fallbackUuid == uuid ||
+            !mounted ||
+            serial != _loadChapterSerial) {
+          rethrow;
+        }
+        _loadingChapterTargetUuid = fallbackUuid;
+        detail =
+            (await _downloads.getDownloadedChapterDetail(
+              widget.pathWord,
+              fallbackUuid,
+            )) ??
+            await _api.manga.getChapterDetail(widget.pathWord, fallbackUuid);
+        if (detail.contents.isEmpty) {
+          throw StateError('Chapter has no readable pages');
+        }
       }
+      await aiModelFuture;
       if (!mounted || serial != _loadChapterSerial) return;
       // 首帧前同步扫描本地磁盘超分索引（纯目录列举 <3ms），避免首帧先挂原图再立刻闪切重挂。
       if (_activeSrProfile != null || _user.reader.srReuseAnyProfile) {
@@ -266,13 +302,31 @@ extension _ReaderChapterData on _ReaderPageState {
           isError: true,
         );
       }
+    } finally {
+      if (serial == _loadChapterSerial) {
+        _loadingChapterTargetUuid = null;
+        if (mounted &&
+            (_switchingChapter || (forceRefresh && _refreshingChapter))) {
+          _setState(() {
+            _switchingChapter = false;
+            if (forceRefresh) _refreshingChapter = false;
+          });
+        }
+      }
     }
+  }
+
+  bool _isPotentiallyStaleChapterUuidError(Object error) {
+    if (error is StateError) return true;
+    final status = NetworkError.statusCodeOf(error);
+    return status == 404 || status == 410;
   }
 
   /// 将已在内存中加载完毕的章节直接提升为当前独立阅读章（0ms 零网络请求，等价于从详情页目录直入该章第 1 页）。
   void _promoteLoadedChapter(ChapterDetail detail) {
     if (!mounted || detail.contents.isEmpty) return;
     ++_loadChapterSerial;
+    _loadingChapterTargetUuid = null;
     if (_currentUuid != detail.uuid) {
       _clearCommentCache();
     }
@@ -346,21 +400,26 @@ extension _ReaderChapterData on _ReaderPageState {
     await _loadChapter(forceRefresh: true);
   }
 
-  /// 在指定章节列表中定位 [chapterUuid] 的相邻上一话与下一话。
+  /// 在指定章节列表中定位 [chapterUuid] 的相邻上一话与下一话（过滤自环脏指针）。
   ({String? prev, String? next, int indexInList, int listLength})?
   _extractAdjacentFromList(List<Chapter> list, String chapterUuid) {
     final idx = list.indexWhere((c) => c.uuid == chapterUuid);
     if (idx < 0) return null;
     final current = list[idx];
-    final prev = current.prev ?? (idx > 0 ? list[idx - 1].uuid : null);
+    String? clean(String? value) {
+      final trimmed = value?.trim();
+      if (trimmed == null || trimmed.isEmpty || trimmed == chapterUuid) {
+        return null;
+      }
+      return trimmed;
+    }
+
+    final prev =
+        clean(current.prev) ?? (idx > 0 ? clean(list[idx - 1].uuid) : null);
     final next =
-        current.next ?? (idx + 1 < list.length ? list[idx + 1].uuid : null);
-    return (
-      prev: prev?.trim().isNotEmpty == true ? prev!.trim() : null,
-      next: next?.trim().isNotEmpty == true ? next!.trim() : null,
-      indexInList: idx,
-      listLength: list.length,
-    );
+        clean(current.next) ??
+        (idx + 1 < list.length ? clean(list[idx + 1].uuid) : null);
+    return (prev: prev, next: next, indexInList: idx, listLength: list.length);
   }
 
   /// 从本地会话目录缓存、详情页磁盘缓存与本地离线章节清单查找 [chapterUuid] 的真实相邻话。
@@ -458,60 +517,111 @@ extension _ReaderChapterData on _ReaderPageState {
     return (prev: resolvedPrev, next: resolvedNext);
   }
 
-  /// 从远端章节目录分页接口按详情页同款逻辑查询 [target] 的相邻章节（含跨 100 话分页边界）。
+  /// 从远端章节目录分页接口按详情页同款逻辑查询 [target] 的相邻章节（含跨 100 话分页与多分组扫描）。
   Future<({String? prev, String? next})> _lookupAdjacentInRemoteCatalog(
     ChapterDetail target,
   ) async {
-    final group = (_activeGroup != null && _activeGroup!.trim().isNotEmpty)
+    final primaryGroup =
+        (_activeGroup != null && _activeGroup!.trim().isNotEmpty)
         ? _activeGroup!.trim()
         : (_cachedSelectedGroup?.trim().isNotEmpty == true
               ? _cachedSelectedGroup!.trim()
               : ReadingHistory.defaultGroup);
-    const pageSize = ReaderContentsSheet.pageSize;
-    final estimatedPage = target.index >= pageSize
-        ? target.index ~/ pageSize
-        : (_activeChapterListPage ?? 0);
-    final candidatePages = <int>{
-      if (estimatedPage >= 0) estimatedPage,
-      if (_activeChapterListPage != null && _activeChapterListPage! >= 0)
-        _activeChapterListPage!,
-      0,
-    };
 
-    for (final page in candidatePages) {
-      final res = await _api.manga.getChapterList(
+    final candidateGroups = <String>{primaryGroup};
+    final knownGroups = _tocSessionCache.comic?.groups?.keys;
+    if (knownGroups != null) {
+      candidateGroups.addAll(knownGroups);
+    }
+    try {
+      final cached = await ComicDetailRepository(
         widget.pathWord,
-        group: group,
-        offset: page * pageSize,
-      );
-      if (res.list.isEmpty) continue;
-      _tocSessionCache.pages['$group:$page'] = (
-        list: res.list,
-        total: res.total,
-        fromDiskCache: false,
-      );
-      final hit = _extractAdjacentFromList(res.list, target.uuid);
-      if (hit == null) continue;
-      var resolvedNext = hit.next;
-      if (resolvedNext == null &&
-          hit.indexInList == res.list.length - 1 &&
-          (page + 1) * pageSize < res.total) {
-        final nextPage = page + 1;
-        final nextRes = await _api.manga.getChapterList(
+      ).loadFromCache();
+      final cachedGroups = cached?.comic.groups?.keys;
+      if (cachedGroups != null) {
+        candidateGroups.addAll(cachedGroups);
+      }
+      final cachedSelected = cached?.selectedGroup.trim() ?? '';
+      if (cachedSelected.isNotEmpty) {
+        candidateGroups.add(cachedSelected);
+      }
+    } catch (_) {}
+
+    const pageSize = ReaderContentsSheet.pageSize;
+    const maxExtraPagesToScan = 10;
+
+    for (final group in candidateGroups) {
+      final estimatedPage = target.index >= pageSize
+          ? target.index ~/ pageSize
+          : (_activeChapterListPage ?? 0);
+      final candidatePages = <int>{
+        if (estimatedPage >= 0) estimatedPage,
+        if (_activeChapterListPage != null && _activeChapterListPage! >= 0)
+          _activeChapterListPage!,
+        0,
+      };
+      final visitedPages = <int>{};
+      var totalCount = 0;
+
+      Future<({String? prev, String? next})?> probePage(int page) async {
+        if (!visitedPages.add(page)) return null;
+        final res = await _api.manga.getChapterList(
           widget.pathWord,
           group: group,
-          offset: nextPage * pageSize,
+          offset: page * pageSize,
         );
-        if (nextRes.list.isNotEmpty) {
-          _tocSessionCache.pages['$group:$nextPage'] = (
-            list: nextRes.list,
-            total: nextRes.total,
-            fromDiskCache: false,
+        if (res.total > totalCount) totalCount = res.total;
+        if (res.list.isEmpty) return null;
+        _tocSessionCache.pages['$group:$page'] = (
+          list: res.list,
+          total: res.total,
+          fromDiskCache: false,
+        );
+        final hit = _extractAdjacentFromList(res.list, target.uuid);
+        if (hit == null) return null;
+        _activeGroup = group;
+        _activeChapterListPage = page;
+        var resolvedNext = hit.next;
+        if (resolvedNext == null &&
+            hit.indexInList == res.list.length - 1 &&
+            (page + 1) * pageSize < res.total) {
+          final nextPage = page + 1;
+          final nextRes = await _api.manga.getChapterList(
+            widget.pathWord,
+            group: group,
+            offset: nextPage * pageSize,
           );
-          resolvedNext = nextRes.list.first.uuid;
+          if (nextRes.list.isNotEmpty) {
+            _tocSessionCache.pages['$group:$nextPage'] = (
+              list: nextRes.list,
+              total: nextRes.total,
+              fromDiskCache: false,
+            );
+            resolvedNext = nextRes.list.first.uuid;
+          }
+        }
+        return (prev: hit.prev, next: resolvedNext);
+      }
+
+      for (final page in candidatePages) {
+        final matched = await probePage(page);
+        if (matched != null) return matched;
+      }
+
+      if (totalCount > pageSize) {
+        final totalPages = (totalCount / pageSize).ceil();
+        var scannedExtra = 0;
+        for (
+          var page = 0;
+          page < totalPages && scannedExtra < maxExtraPagesToScan;
+          page++
+        ) {
+          if (visitedPages.contains(page)) continue;
+          scannedExtra++;
+          final matched = await probePage(page);
+          if (matched != null) return matched;
         }
       }
-      return (prev: hit.prev, next: resolvedNext);
     }
     return (prev: null, next: null);
   }
@@ -521,16 +631,25 @@ extension _ReaderChapterData on _ReaderPageState {
     String chapterUuid, {
     String? prev,
     String? next,
+    bool replaceExistingNext = false,
   }) {
     if (!mounted) return;
-    final cleanPrev = prev?.trim().isNotEmpty == true ? prev!.trim() : null;
-    final cleanNext = next?.trim().isNotEmpty == true ? next!.trim() : null;
+    final cleanPrev =
+        prev?.trim().isNotEmpty == true && prev!.trim() != chapterUuid
+        ? prev.trim()
+        : null;
+    final cleanNext =
+        next?.trim().isNotEmpty == true && next!.trim() != chapterUuid
+        ? next.trim()
+        : null;
     if (cleanPrev == null && cleanNext == null) return;
 
     var changed = false;
     ChapterDetail patch(ChapterDetail ch) {
       final mergedPrev = ch.prev ?? cleanPrev;
-      final mergedNext = ch.next ?? cleanNext;
+      final mergedNext = replaceExistingNext && cleanNext != null
+          ? cleanNext
+          : (ch.next ?? cleanNext);
       if (mergedPrev == ch.prev && mergedNext == ch.next) return ch;
       changed = true;
       return ch.copyWith(prev: mergedPrev, next: mergedNext);
@@ -552,6 +671,22 @@ extension _ReaderChapterData on _ReaderPageState {
         ..addAll(nextChain);
       _rebuildChainStructure();
     });
+
+    // 若补齐的是当前链尾章节的 next，且用户已经处在章末或最后两页，立即触发下一话预取。
+    if (_continuousReading &&
+        !_switchingChapter &&
+        _chain.isNotEmpty &&
+        _chain.last.uuid == chapterUuid &&
+        _chain.last.next != null &&
+        !_loadingNextChainChapter) {
+      final onChainTail = _chainIndex == _chain.length - 1;
+      final nearEnd =
+          _activeChapterEndUuid == chapterUuid ||
+          _currentPage >= _chain.last.contents.length - 1;
+      if (onChainTail && nearEnd) {
+        unawaited(_appendNextChapterToChain());
+      }
+    }
   }
 
   /// 静默补全章节的 `prev`/`next` 导航指针：
@@ -607,18 +742,32 @@ extension _ReaderChapterData on _ReaderPageState {
   }
 
   /// 用户主动点击「下一话」时的目录级即时解析兜底（与退回详情页目录点下一话同源）。
-  Future<String?> _resolveNextChapterUuidForTap(ChapterDetail chapter) async {
-    if (chapter.next != null && chapter.next!.trim().isNotEmpty) {
+  ///
+  /// 传入 [excludeUuid] 时跳过已失效的旧 UUID，强制从远端校准最新目录指向。
+  Future<String?> _resolveNextChapterUuidForTap(
+    ChapterDetail chapter, {
+    String? excludeUuid,
+  }) async {
+    bool isAcceptable(String? candidate) {
+      final trimmed = candidate?.trim();
+      if (trimmed == null || trimmed.isEmpty) return false;
+      if (trimmed == chapter.uuid) return false;
+      if (excludeUuid != null && trimmed == excludeUuid) return false;
+      return true;
+    }
+
+    if (isAcceptable(chapter.next)) {
       return chapter.next!.trim();
     }
     final local = await _lookupAdjacentInLocalCatalog(chapter.uuid);
-    if (local.next != null) {
+    if (isAcceptable(local.next)) {
       _applyHydratedNavigation(
         chapter.uuid,
         prev: local.prev,
         next: local.next,
+        replaceExistingNext: excludeUuid != null,
       );
-      return local.next;
+      return local.next!.trim();
     }
     try {
       final fresh = await _api.manga.getChapterDetail(
@@ -626,24 +775,26 @@ extension _ReaderChapterData on _ReaderPageState {
         chapter.uuid,
         forceRefresh: true,
       );
-      if (fresh.next != null) {
+      if (isAcceptable(fresh.next)) {
         _applyHydratedNavigation(
           chapter.uuid,
           prev: fresh.prev,
           next: fresh.next,
+          replaceExistingNext: excludeUuid != null,
         );
-        return fresh.next;
+        return fresh.next!.trim();
       }
     } catch (_) {}
     try {
       final remote = await _lookupAdjacentInRemoteCatalog(chapter);
-      if (remote.next != null) {
+      if (isAcceptable(remote.next)) {
         _applyHydratedNavigation(
           chapter.uuid,
           prev: remote.prev,
           next: remote.next,
+          replaceExistingNext: excludeUuid != null,
         );
-        return remote.next;
+        return remote.next!.trim();
       }
     } catch (_) {}
     return null;

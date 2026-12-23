@@ -213,7 +213,7 @@ void main() {
   }
 
   testWidgets(
-    'double-page spread renders spine-aligned pair and quick-pairing toggles cleanly',
+    'custom spread sheet supports preview, left/right swap, apply to reading, non-adjacent stitch validation, and reset',
     (tester) async {
       await pumpReaderPage(tester, contents: portraitFiles);
       await flushAsyncDecode(tester);
@@ -224,7 +224,7 @@ void main() {
         findsNothing,
       );
 
-      // Show toolbar by tapping screen center, then tap quick-pairing button on cover.
+      // Show toolbar by tapping screen center, then open custom spread sheet.
       await tester.tapAt(const Offset(450, 300));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(milliseconds: 300));
@@ -232,21 +232,88 @@ void main() {
       final quickBtn = find.byKey(const ValueKey('reader-quick-pairing-btn'));
       expect(quickBtn, findsOneWidget);
       await tester.tap(quickBtn);
+      await tester.pumpAndSettle();
+
+      // Default selection pairs page 1 and page 2 (LTR: left=1, right=2).
+      expect(find.text('左 · 第 1 页'), findsOneWidget);
+      expect(find.text('右 · 第 2 页'), findsOneWidget);
+
+      // Step right page to page 3 -> non-adjacent (1 & 3): apply-to-reading disabled,
+      // while view-stitched & favorite-stitched remain enabled for arbitrary stitching.
+      await tester.tap(find.byKey(const ValueKey('custom-spread-right-inc')));
+      await tester.pump();
+      expect(find.text('右 · 第 3 页'), findsOneWidget);
+      final applyBtnDisabled = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('custom-spread-apply-reading-btn')),
+      );
+      expect(applyBtnDisabled.onPressed, isNull);
+      final viewBtnEnabled = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('custom-spread-view-stitched-btn')),
+      );
+      expect(viewBtnEnabled.onPressed, isNotNull);
+
+      // Step right back to page 2, swap left/right, and apply to reading.
+      await tester.tap(find.byKey(const ValueKey('custom-spread-right-dec')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('custom-spread-swap-btn')));
+      await tester.pump();
+      expect(find.text('左 · 第 2 页'), findsOneWidget);
+      expect(find.text('右 · 第 1 页'), findsOneWidget);
+
+      final applyBtn = find.byKey(
+        const ValueKey('custom-spread-apply-reading-btn'),
+      );
+      await tester.ensureVisible(applyBtn);
+      await tester.tap(applyBtn);
       await flushAsyncDecode(tester);
 
-      // Cover 0 is now paired with page 1 as a 2-page spread!
+      // Cover 0 is now custom-paired with page 1 in swapped order and immediately anchored!
       expect(
-        find.byKey(const ValueKey('reader-spread-ch1:0|ch1:1')),
+        find.byKey(const ValueKey('reader-spread-ch1:0|ch1:1:rev')),
         findsOneWidget,
       );
 
-      // Tap quick-pairing again to undo back to single cover.
+      // Re-open custom spread sheet and reset chapter pairing back to default.
       await tester.tap(quickBtn);
+      await tester.pumpAndSettle();
+      final resetBtn = find.byKey(const ValueKey('custom-spread-reset-btn'));
+      expect(resetBtn, findsOneWidget);
+      await tester.tap(resetBtn);
       await flushAsyncDecode(tester);
       expect(
-        find.byKey(const ValueKey('reader-spread-ch1:0|ch1:1')),
+        find.byKey(const ValueKey('reader-spread-ch1:0|ch1:1:rev')),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'rotating from portrait single-page to landscape double-page preserves current page without clamping to end page',
+    (tester) async {
+      await pumpReaderPage(
+        tester,
+        contents: portraitFiles,
+        viewport: const Size(400, 800),
+      );
+      await flushAsyncDecode(tester);
+
+      // Move to page 4 (index 3) in portrait single-page mode.
+      await tester.tapAt(const Offset(360, 400));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(360, 400));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(360, 400));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reader-image-ch1-3')), findsOneWidget);
+
+      // Rotate to landscape: spreadActive flips false -> true cleanly anchored at page 4 ([3]).
+      tester.view.physicalSize = const Size(900, 600);
+      await tester.pumpAndSettle();
+      await flushAsyncDecode(tester);
+
+      // Must stay anchored on page 4 rather than clamping to chapter-end / exiting to catalog.
+      expect(find.byKey(const ValueKey('reader-image-ch1-3')), findsOneWidget);
+      expect(find.byKey(const ValueKey('reader-page-end-ch1')), findsNothing);
     },
   );
 

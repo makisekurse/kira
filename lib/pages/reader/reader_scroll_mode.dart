@@ -498,14 +498,15 @@ extension _ReaderScrollMode on _ReaderPageState {
                       isTail: true,
                     );
                   case ChainScrollItemKind.loadMore:
-                    // 「加载下一话」位置与章间分隔条渲染完全一致，追加下一话
-                    // 完成替换时无视觉变化，避免条内按钮或评论区跳位。
+                    // 「加载下一话」位置在后台预取尚未完成或失败时提供可点击的「下一话」兜底按钮，
+                    // 避免用户滑到底部后因限流/网络波动无处可点。
                     return _buildScrollChapterEndWidget(
                       context,
                       chapter: _chain.last,
                       viewportSize: viewportSize,
                       hasNext: true,
                       isTail: false,
+                      isLoadMore: true,
                     );
                 }
               },
@@ -526,6 +527,7 @@ extension _ReaderScrollMode on _ReaderPageState {
     required Size viewportSize,
     required bool hasNext,
     required bool isTail,
+    bool isLoadMore = false,
   }) {
     final action = _effectiveChapterEndAction;
     if (action == ReaderChapterEndAction.inlineComments) {
@@ -571,6 +573,9 @@ extension _ReaderScrollMode on _ReaderPageState {
       return _MinimalChapterBreak(
         chapterName: chapter.name,
         isHorizontalScroll: _isHorizontalScrollMode,
+        onNextChapter: isLoadMore && hasNext
+            ? () => _goChapter(chapter.next, fromChapter: chapter, isNext: true)
+            : null,
       );
     }
 
@@ -594,6 +599,10 @@ extension _ReaderScrollMode on _ReaderPageState {
       tailExtent: _scrollModeTailExtent(context),
       onCatalog: _showContentsSheet,
       onComments: () => _showChapterComments(chapter: chapter),
+      hasNext: isLoadMore && hasNext,
+      onNextChapter: isLoadMore && hasNext
+          ? () => _goChapter(chapter.next, fromChapter: chapter, isNext: true)
+          : null,
     );
   }
 

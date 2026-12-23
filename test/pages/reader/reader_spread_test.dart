@@ -285,4 +285,91 @@ void main() {
       );
     });
   });
+
+  group('custom spread pairs', () {
+    test(
+      'forces adjacent pairing over firstPageSingle and wide detection without letting preceding page steal it',
+      () {
+        final pages = flattenChainPages([_chapter('c1', 6)]);
+        final sizes = {
+          for (final p in pages) p.source: const Size(800, 1200),
+          'img://c1/2': const Size(1500, 1000), // slightly wide page
+        };
+
+        final spreads = buildReaderSpreads(
+          pages: pages,
+          spreadEnabled: true,
+          naturalSizes: sizes,
+          customPairs: const {
+            'c1': [
+              ReaderCustomSpreadPair(firstLocalIndex: 2, secondLocalIndex: 3),
+            ],
+          },
+        );
+
+        expect(spreads.map((s) => s.globalIndices).toList(), [
+          [0],
+          [1],
+          [2, 3],
+          [4, 5],
+        ]);
+        expect(spreads[2].isCustomPaired, isTrue);
+        expect(spreads[2].reversed, isFalse);
+      },
+    );
+
+    test('reversed custom pair flips visual order in both LTR and RTL', () {
+      final pages = flattenChainPages([_chapter('c1', 3)]);
+      final sizes = {for (final p in pages) p.source: const Size(800, 1200)};
+
+      final spreads = buildReaderSpreads(
+        pages: pages,
+        spreadEnabled: true,
+        naturalSizes: sizes,
+        customPairs: const {
+          'c1': [
+            ReaderCustomSpreadPair(
+              firstLocalIndex: 0,
+              secondLocalIndex: 1,
+              reversed: true,
+            ),
+          ],
+        },
+      );
+
+      expect(spreads.map((s) => s.globalIndices).toList(), [
+        [0, 1],
+        [2],
+      ]);
+      expect(spreads.first.visualGlobalIndices(rtl: false), [1, 0]);
+      expect(spreads.first.visualGlobalIndices(rtl: true), [0, 1]);
+      expect(spreads.first.stableKey(pages), 'c1:0|c1:1:rev');
+    });
+
+    test(
+      'upsertChapterCustomSpreadPair replaces overlapping pairs cleanly',
+      () {
+        final initial = [
+          const ReaderCustomSpreadPair(firstLocalIndex: 1, secondLocalIndex: 2),
+          const ReaderCustomSpreadPair(firstLocalIndex: 5, secondLocalIndex: 6),
+        ];
+        final updated = upsertChapterCustomSpreadPair(
+          initial,
+          const ReaderCustomSpreadPair(
+            firstLocalIndex: 2,
+            secondLocalIndex: 3,
+            reversed: true,
+          ),
+        );
+        expect(updated, const [
+          ReaderCustomSpreadPair(
+            firstLocalIndex: 2,
+            secondLocalIndex: 3,
+            reversed: true,
+          ),
+          ReaderCustomSpreadPair(firstLocalIndex: 5, secondLocalIndex: 6),
+        ]);
+      },
+    );
+  });
 }

@@ -4891,6 +4891,79 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get picaSectionLoadFailed => '板块加载失败';
+
+  @override
+  String get readerCustomSpreadTitle => '自定义双页拼图';
+
+  @override
+  String get readerCustomSpreadTooltip => '自定义双页拼图与配对';
+
+  @override
+  String get readerCustomSpreadReset => '恢复默认';
+
+  @override
+  String get readerCustomSpreadResetDone => '已恢复本章默认拼页';
+
+  @override
+  String get readerCustomSpreadShiftPrev => '前移一页';
+
+  @override
+  String get readerCustomSpreadShiftNext => '后移一页';
+
+  @override
+  String get readerCustomSpreadSwap => '左右互换';
+
+  @override
+  String get readerCustomSpreadLeftLabel => '左图';
+
+  @override
+  String get readerCustomSpreadRightLabel => '右图';
+
+  @override
+  String readerCustomSpreadLeftBadge(int page) {
+    return '左 · 第 $page 页';
+  }
+
+  @override
+  String readerCustomSpreadRightBadge(int page) {
+    return '右 · 第 $page 页';
+  }
+
+  @override
+  String readerCustomSpreadPageIndicator(int page, int total) {
+    return '第 $page/$total 页';
+  }
+
+  @override
+  String readerCustomSpreadPickPageTitle(String side) {
+    return '选择$side页码';
+  }
+
+  @override
+  String get readerCustomSpreadApplyReading => '应用到双页阅读';
+
+  @override
+  String readerCustomSpreadAppliedReading(int first, int second) {
+    return '已将第 $first、$second 页设为双页配对';
+  }
+
+  @override
+  String get readerCustomSpreadViewStitched => '大图查看 / 保存';
+
+  @override
+  String get readerCustomSpreadFavoriteStitched => '拼图并收藏';
+
+  @override
+  String get readerCustomSpreadNonAdjacentHint => '非相邻页不支持翻页配对，可直接大图查看或拼图收藏';
+
+  @override
+  String get readerCustomSpreadSamePageHint => '请选择两张不同的页面进行拼图';
+
+  @override
+  String get readerFavoriteSpreadCustom => '自定义选页拼图…';
+
+  @override
+  String get readerFavoriteSpreadCustomSubtitle => '自由选择任意两页并排预览、互换左右并拼图';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9780,4 +9853,77 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get picaSectionLoadFailed => '板塊載入失敗';
+
+  @override
+  String get readerCustomSpreadTitle => '自訂雙頁拼圖';
+
+  @override
+  String get readerCustomSpreadTooltip => '自訂雙頁拼圖與配對';
+
+  @override
+  String get readerCustomSpreadReset => '恢復預設';
+
+  @override
+  String get readerCustomSpreadResetDone => '已恢復本章預設拼頁';
+
+  @override
+  String get readerCustomSpreadShiftPrev => '前移一頁';
+
+  @override
+  String get readerCustomSpreadShiftNext => '後移一頁';
+
+  @override
+  String get readerCustomSpreadSwap => '左右互換';
+
+  @override
+  String get readerCustomSpreadLeftLabel => '左圖';
+
+  @override
+  String get readerCustomSpreadRightLabel => '右圖';
+
+  @override
+  String readerCustomSpreadLeftBadge(int page) {
+    return '左 · 第 $page 頁';
+  }
+
+  @override
+  String readerCustomSpreadRightBadge(int page) {
+    return '右 · 第 $page 頁';
+  }
+
+  @override
+  String readerCustomSpreadPageIndicator(int page, int total) {
+    return '第 $page/$total 頁';
+  }
+
+  @override
+  String readerCustomSpreadPickPageTitle(String side) {
+    return '選擇$side頁碼';
+  }
+
+  @override
+  String get readerCustomSpreadApplyReading => '套用到雙頁閱讀';
+
+  @override
+  String readerCustomSpreadAppliedReading(int first, int second) {
+    return '已將第 $first、$second 頁設為雙頁配對';
+  }
+
+  @override
+  String get readerCustomSpreadViewStitched => '大圖檢視 / 儲存';
+
+  @override
+  String get readerCustomSpreadFavoriteStitched => '拼圖並收藏';
+
+  @override
+  String get readerCustomSpreadNonAdjacentHint => '非相鄰頁不支援翻頁配對，可直接大圖檢視或拼圖收藏';
+
+  @override
+  String get readerCustomSpreadSamePageHint => '請選擇兩張不同的頁面進行拼圖';
+
+  @override
+  String get readerFavoriteSpreadCustom => '自訂選頁拼圖…';
+
+  @override
+  String get readerFavoriteSpreadCustomSubtitle => '自由選擇任意兩頁並排預覽、互換左右並拼圖';
 }

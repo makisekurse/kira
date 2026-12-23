@@ -107,35 +107,54 @@ class _ChapterBridgeStrip extends StatelessWidget {
 class _MinimalChapterBreak extends StatelessWidget {
   final String chapterName;
   final bool isHorizontalScroll;
+  final VoidCallback? onNextChapter;
 
   const _MinimalChapterBreak({
     required this.chapterName,
     required this.isHorizontalScroll,
+    this.onNextChapter,
   });
 
   @override
   Widget build(BuildContext context) {
     if (isHorizontalScroll) {
       return Container(
-        width: 28,
+        width: onNextChapter != null ? 56 : 28,
         color: ReaderChrome.surface,
         alignment: Alignment.center,
-        child: Container(
-          width: 1,
-          height: 64,
-          color: ReaderChrome.actionBorder,
-        ),
+        child: onNextChapter != null
+            ? IconButton(
+                onPressed: onNextChapter,
+                tooltip: AppLocalizations.of(context)!.chapterCommentsNext,
+                icon: const Icon(
+                  Icons.skip_next,
+                  color: ReaderChrome.onSurfaceMuted,
+                ),
+              )
+            : Container(width: 1, height: 64, color: ReaderChrome.actionBorder),
       );
     }
     return Container(
-      height: 36,
+      height: onNextChapter != null ? 52 : 36,
       color: ReaderChrome.surface,
       padding: const EdgeInsets.symmetric(horizontal: 20),
       alignment: Alignment.center,
       child: Row(
         children: [
           Expanded(child: Divider(height: 1, color: ReaderChrome.actionBorder)),
-          if (chapterName.trim().isNotEmpty) ...[
+          if (onNextChapter != null) ...[
+            const SizedBox(width: 10),
+            TextButton.icon(
+              onPressed: onNextChapter,
+              style: TextButton.styleFrom(
+                foregroundColor: ReaderChrome.onSurface,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.skip_next, size: 16),
+              label: Text(AppLocalizations.of(context)!.chapterCommentsNext),
+            ),
+            const SizedBox(width: 10),
+          ] else if (chapterName.trim().isNotEmpty) ...[
             const SizedBox(width: 10),
             Flexible(
               flex: 0,
@@ -165,6 +184,8 @@ class _ChapterDivider extends StatelessWidget {
   final double tailExtent;
   final VoidCallback onCatalog;
   final VoidCallback onComments;
+  final bool hasNext;
+  final VoidCallback? onNextChapter;
 
   const _ChapterDivider({
     required this.commentCount,
@@ -172,6 +193,8 @@ class _ChapterDivider extends StatelessWidget {
     required this.tailExtent,
     required this.onCatalog,
     required this.onComments,
+    this.hasNext = false,
+    this.onNextChapter,
   });
 
   @override
@@ -182,6 +205,8 @@ class _ChapterDivider extends StatelessWidget {
       commentCount: commentCount,
       onCatalog: onCatalog,
       onComments: onComments,
+      hasNext: hasNext,
+      onNextChapter: onNextChapter,
     ),
   );
 }

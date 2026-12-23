@@ -81,6 +81,7 @@ class _ReaderTopBar extends StatelessWidget {
                     if (onToggleFavoriteImage != null)
                       IconButton(
                         key: const ValueKey('reader-favorite-image-btn'),
+                        visualDensity: VisualDensity.compact,
                         icon: isFavoritingImage
                             ? const SizedBox(
                                 width: 18,
@@ -112,6 +113,7 @@ class _ReaderTopBar extends StatelessWidget {
                     if (onOpenImageViewer != null)
                       IconButton(
                         key: const ValueKey('reader-open-image-viewer-btn'),
+                        visualDensity: VisualDensity.compact,
                         icon: const Icon(
                           Icons.photo_outlined,
                           color: ReaderChrome.onSurface,
@@ -124,6 +126,7 @@ class _ReaderTopBar extends StatelessWidget {
                     if (onToggleQuickPairing != null)
                       IconButton(
                         key: const ValueKey('reader-quick-pairing-btn'),
+                        visualDensity: VisualDensity.compact,
                         icon: Icon(
                           Icons.view_week_outlined,
                           color: quickPairingActive
@@ -132,11 +135,12 @@ class _ReaderTopBar extends StatelessWidget {
                         ),
                         tooltip: AppLocalizations.of(
                           context,
-                        )!.readerQuickPairingTooltip,
+                        )!.readerCustomSpreadTooltip,
                         onPressed: onToggleQuickPairing,
                       ),
                     if (onRefresh != null)
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         icon: isRefreshing
                             ? const SizedBox(
                                 width: 18,
@@ -155,6 +159,7 @@ class _ReaderTopBar extends StatelessWidget {
                       ),
                     if (onToggleBookmark != null)
                       IconButton(
+                        visualDensity: VisualDensity.compact,
                         icon: Icon(
                           isBookmarked ? Icons.bookmark : Icons.bookmark_border,
                           color: isBookmarked

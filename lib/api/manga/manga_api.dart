@@ -548,8 +548,35 @@ class MangaApi {
     return (list: list, total: jsonInt(data, 'total', fallback: list.length));
   }
 
+  final Map<String, Future<ChapterDetail>> _inFlightChapterDetails = {};
+
   // 9. Chapter detail
   Future<ChapterDetail> getChapterDetail(
+    String pathWord,
+    String chapterUuid, {
+    bool forceRefresh = false,
+  }) async {
+    final inFlightKey = '$pathWord|$chapterUuid|$forceRefresh';
+    final existing = _inFlightChapterDetails[inFlightKey];
+    if (existing != null) return existing;
+
+    final future = _fetchChapterDetail(
+      pathWord,
+      chapterUuid,
+      forceRefresh: forceRefresh,
+    );
+    _inFlightChapterDetails[inFlightKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightChapterDetails[inFlightKey], future)) {
+        final removed = _inFlightChapterDetails.remove(inFlightKey);
+        removed?.ignore();
+      }
+    }
+  }
+
+  Future<ChapterDetail> _fetchChapterDetail(
     String pathWord,
     String chapterUuid, {
     bool forceRefresh = false,

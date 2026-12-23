@@ -3287,5 +3287,67 @@
   "picaFilterBlockedTagsTitle": "哔咔屏蔽标签",
   "picaFilterBlockedTagsHint": "输入标签（也可在哔咔详情页长按任意标签快速屏蔽）",
   "bookshelfSwitchShelfTooltip": "切换收藏夹",
-  "picaSectionLoadFailed": "板块加载失败"
+  "picaSectionLoadFailed": "板块加载失败",
+  "readerCustomSpreadTitle": "自定义双页拼图",
+  "readerCustomSpreadTooltip": "自定义双页拼图与配对",
+  "readerCustomSpreadReset": "恢复默认",
+  "readerCustomSpreadResetDone": "已恢复本章默认拼页",
+  "readerCustomSpreadShiftPrev": "前移一页",
+  "readerCustomSpreadShiftNext": "后移一页",
+  "readerCustomSpreadSwap": "左右互换",
+  "readerCustomSpreadLeftLabel": "左图",
+  "readerCustomSpreadRightLabel": "右图",
+  "readerCustomSpreadLeftBadge": "左 · 第 {page} 页",
+  "@readerCustomSpreadLeftBadge": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "readerCustomSpreadRightBadge": "右 · 第 {page} 页",
+  "@readerCustomSpreadRightBadge": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      }
+    }
+  },
+  "readerCustomSpreadPageIndicator": "第 {page}/{total} 页",
+  "@readerCustomSpreadPageIndicator": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "readerCustomSpreadPickPageTitle": "选择{side}页码",
+  "@readerCustomSpreadPickPageTitle": {
+    "placeholders": {
+      "side": {
+        "type": "String"
+      }
+    }
+  },
+  "readerCustomSpreadApplyReading": "应用到双页阅读",
+  "readerCustomSpreadAppliedReading": "已将第 {first}、{second} 页设为双页配对",
+  "@readerCustomSpreadAppliedReading": {
+    "placeholders": {
+      "first": {
+        "type": "int"
+      },
+      "second": {
+        "type": "int"
+      }
+    }
+  },
+  "readerCustomSpreadViewStitched": "大图查看 / 保存",
+  "readerCustomSpreadFavoriteStitched": "拼图并收藏",
+  "readerCustomSpreadNonAdjacentHint": "非相邻页不支持翻页配对，可直接大图查看或拼图收藏",
+  "readerCustomSpreadSamePageHint": "请选择两张不同的页面进行拼图",
+  "readerFavoriteSpreadCustom": "自定义选页拼图…",
+  "readerFavoriteSpreadCustomSubtitle": "自由选择任意两页并排预览、互换左右并拼图"
 }

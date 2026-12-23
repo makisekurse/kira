@@ -230,18 +230,36 @@ extension _ReaderImagePipeline on _ReaderPageState {
   /// 记录单张图片的原始尺寸，供占位符/错误 Widget 估算高度及双页横图判定。
   void _recordImageNaturalSize(String source, Size size) {
     if (size.isEmpty) return;
+    final hadSize = _imageNaturalSizes.containsKey(source);
     final wasWide = isWideMangaImage(_imageNaturalSizes[source]);
     // 重新插入可刷新插入序，避免活跃图片被 LRU 误淘汰。
     _imageNaturalSizes.remove(source);
     _imageNaturalSizes[source] = size;
     _typicalAspectRatioDirty = true;
     _failedImageSources.remove(source);
-    while (_imageNaturalSizes.length > _ReaderPageState._maxImageNaturalSizes) {
-      _imageNaturalSizes.remove(_imageNaturalSizes.keys.first);
+    if (_imageNaturalSizes.length > _ReaderPageState._maxImageNaturalSizes) {
+      final activeSources = <String>{for (final ch in _chain) ...ch.contents};
+      while (_imageNaturalSizes.length >
+          _ReaderPageState._maxImageNaturalSizes) {
+        String? evictKey;
+        for (final key in _imageNaturalSizes.keys) {
+          if (!activeSources.contains(key)) {
+            evictKey = key;
+            break;
+          }
+        }
+        evictKey ??= _imageNaturalSizes.keys.first;
+        _imageNaturalSizes.remove(evictKey);
+      }
     }
     final isWide = isWideMangaImage(size);
-    if (_isPageMode && _lastSpreadActive && (wasWide != isWide)) {
-      _scheduleSpreadRelayout();
+    if (_isPageMode && _lastSpreadActive) {
+      if (wasWide != isWide) {
+        _scheduleSpreadRelayout();
+      } else if (!hadSize) {
+        // 竖图首次拿到自然尺寸后刷新一帧，让 `pairingReady` 立刻解除加载遮罩。
+        _scheduleSpreadVisibilityRefresh();
+      }
     }
   }
 
@@ -790,6 +808,13 @@ extension _ReaderImagePipeline on _ReaderPageState {
                 onTap: () => Navigator.of(sheetContext).pop(2),
               ),
               ListTile(
+                key: const ValueKey('reader-favorite-pick-custom-spread'),
+                leading: const Icon(Icons.tune),
+                title: Text(l10n.readerFavoriteSpreadCustom),
+                subtitle: Text(l10n.readerFavoriteSpreadCustomSubtitle),
+                onTap: () => Navigator.of(sheetContext).pop(3),
+              ),
+              ListTile(
                 key: const ValueKey('reader-favorite-pick-left'),
                 leading: Icon(
                   leftCollected ? Icons.favorite : Icons.west,
@@ -820,7 +845,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
         ),
       );
       if (!mounted || picked == null) return;
-      if (picked == 2) {
+      if (picked == 3) {
+        await _openCustomSpreadSheet();
+      } else if (picked == 2) {
         await _toggleFavoriteStitchedSpread(
           leftChapter: pair.leftChap,
           leftLocalIndex: pair.leftLi,
@@ -839,6 +866,144 @@ extension _ReaderImagePipeline on _ReaderPageState {
       _detail!.contents.length - 1,
     );
     await _toggleFavoriteSinglePage(_detail!, localIndex);
+  }
+
+  /// 将指定左右两页无缝拼合成单张宽图后在全屏图片查看器中打开，支持缩放、旋转、保存与收藏。
+  Future<void> _openStitchedSpreadViewer({
+    required ChapterDetail chapter,
+    required int leftLocalIndex,
+    required int rightLocalIndex,
+  }) async {
+    if (leftLocalIndex < 0 ||
+        leftLocalIndex >= chapter.contents.length ||
+        rightLocalIndex < 0 ||
+        rightLocalIndex >= chapter.contents.length ||
+        leftLocalIndex == rightLocalIndex) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      final leftResolved = await _resolvePageBytesForFavorite(
+        chapter,
+        leftLocalIndex,
+      );
+      if (!mounted) return;
+      final rightResolved = await _resolvePageBytesForFavorite(
+        chapter,
+        rightLocalIndex,
+      );
+      if (!mounted) return;
+      final stitchedBytes = await FavoriteImageStitcher.stitchSpreadImages(
+        leftBytes: leftResolved.bytes,
+        rightBytes: rightResolved.bytes,
+      );
+      if (!mounted) return;
+      final pageA = leftLocalIndex + 1;
+      final pageB = rightLocalIndex + 1;
+      final startPage = pageA <= pageB ? pageA : pageB;
+      final endPage = pageA <= pageB ? pageB : pageA;
+      final enhanced = leftResolved.isEnhanced || rightResolved.isEnhanced;
+      final label = leftResolved.enhancedLabel ?? rightResolved.enhancedLabel;
+      final favoriteContext = await _buildFavoriteContextForPage(
+        chapter,
+        startPage - 1,
+        spreadEndPageNumber: endPage,
+        isEnhanced: enhanced,
+        enhancedLabel: label,
+      );
+      if (!mounted) return;
+      _pauseAutoScrollForOverlay();
+      await Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => ReaderImageViewer(
+            imageBytes: stitchedBytes,
+            pageNumber: startPage,
+            pageCount: chapter.contents.length,
+            favoriteContext: favoriteContext,
+          ),
+        ),
+      );
+      if (!mounted) return;
+      _resumeAutoScrollAfterOverlay();
+      _systemUi.setToolbarVisible(_showToolbar, force: true);
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'reader.custom_spread.view_stitched',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          l10n.readerFavoriteImageFailed(
+            NetworkError.message(error, l10n: l10n),
+          ),
+          isError: true,
+        );
+      }
+    }
+  }
+
+  /// 打开「自定义双页拼图与配对」底部弹层，支持实时并排预览、前移/后移错位纠偏、左右互换与任选两页拼图。
+  Future<void> _openCustomSpreadSheet() async {
+    final detail = _detail;
+    if (detail == null || detail.contents.length < 2) return;
+    if (_isPageMode && _activeChapterEndUuid != null) return;
+
+    final pageCount = detail.contents.length;
+    final isRtl = _user.readerScrollDirection == 1;
+    final pair = _currentPairedSpread();
+    int initialLeft;
+    int initialRight;
+    if (pair != null &&
+        pair.leftChap.uuid == detail.uuid &&
+        pair.rightChap.uuid == detail.uuid) {
+      initialLeft = pair.leftLi;
+      initialRight = pair.rightLi;
+    } else {
+      final cur = (_currentPage - 1).clamp(0, pageCount - 1);
+      final firstLocal = cur + 1 < pageCount ? cur : cur - 1;
+      final secondLocal = firstLocal + 1;
+      initialLeft = isRtl ? secondLocal : firstLocal;
+      initialRight = isRtl ? firstLocal : secondLocal;
+    }
+
+    _pauseAutoScrollForOverlay();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => ReaderCustomSpreadSheet(
+        chapter: detail,
+        initialLeftLocalIndex: initialLeft,
+        initialRightLocalIndex: initialRight,
+        isRtl: isRtl,
+        hasCustomChapterPairing: _hasCustomPairingForCurrentChapter,
+        cacheManager: _readerImageCacheManager,
+        onApplyReadingPair: (firstLocal, secondLocal, reversed) {
+          _applyCustomReadingPair(firstLocal, secondLocal, reversed: reversed);
+        },
+        onViewStitched: (leftLocal, rightLocal) => _openStitchedSpreadViewer(
+          chapter: detail,
+          leftLocalIndex: leftLocal,
+          rightLocalIndex: rightLocal,
+        ),
+        onFavoriteStitched: (leftLocal, rightLocal) =>
+            _toggleFavoriteStitchedSpread(
+              leftChapter: detail,
+              leftLocalIndex: leftLocal,
+              rightChapter: detail,
+              rightLocalIndex: rightLocal,
+            ),
+        onResetChapterPairing: _hasCustomPairingForCurrentChapter
+            ? _resetChapterCustomPairing
+            : null,
+      ),
+    );
+    if (!mounted) return;
+    _resumeAutoScrollAfterOverlay();
   }
 
   Future<void> _openCurrentImageViewer() async {
