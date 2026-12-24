@@ -10,6 +10,8 @@ import '../../utils/favorite_image_store.dart';
 import '../../utils/screen_layout.dart';
 import '../../widgets/app_hero.dart';
 
+import 'favorite_album_sheets.dart';
+
 /// 图片收藏画廊的瀑布流与网格双模式展示组件（零外部依赖）。
 ///
 /// - 瀑布流模式：根据每张收藏图记录的真实宽高比采用最短列贪心分配，完整保留
@@ -27,6 +29,7 @@ class FavoriteImagesGalleryView extends StatelessWidget {
     required this.selectedIds,
     required this.onTapImage,
     required this.onLongPressImage,
+    this.insideSingleWork = false,
   });
 
   final List<FavoriteImage> images;
@@ -36,6 +39,7 @@ class FavoriteImagesGalleryView extends StatelessWidget {
   final Set<String> selectedIds;
   final ValueChanged<int> onTapImage;
   final ValueChanged<FavoriteImage> onLongPressImage;
+  final bool insideSingleWork;
 
   static int masonryColumnsForWidth(double width) {
     if (width >= 960) return 4;
@@ -80,6 +84,7 @@ class FavoriteImagesGalleryView extends StatelessWidget {
             selected: selectedIds.contains(image.id),
             selectionMode: selectionMode,
             compact: true,
+            insideSingleWork: insideSingleWork,
             onTap: () => onTapImage(index),
             onLongPress: () => onLongPressImage(image),
           );
@@ -101,6 +106,7 @@ class FavoriteImagesGalleryView extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(hp, AppSpacing.sm, hp, bottomPad),
       selectionMode: selectionMode,
       selectedIds: selectedIds,
+      insideSingleWork: insideSingleWork,
       onTapImage: onTapImage,
       onLongPressImage: onLongPressImage,
     );
@@ -132,6 +138,7 @@ class _VirtualizedMasonryView extends StatefulWidget {
     required this.padding,
     required this.selectionMode,
     required this.selectedIds,
+    required this.insideSingleWork,
     required this.onTapImage,
     required this.onLongPressImage,
   });
@@ -144,6 +151,7 @@ class _VirtualizedMasonryView extends StatefulWidget {
   final EdgeInsets padding;
   final bool selectionMode;
   final Set<String> selectedIds;
+  final bool insideSingleWork;
   final ValueChanged<int> onTapImage;
   final ValueChanged<FavoriteImage> onLongPressImage;
 
@@ -342,6 +350,7 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
             ),
             selectionMode: widget.selectionMode,
             compact: false,
+            insideSingleWork: widget.insideSingleWork,
             onTap: () => widget.onTapImage(entries[i].index),
             onLongPress: () =>
                 widget.onLongPressImage(widget.images[entries[i].index]),
@@ -364,6 +373,7 @@ class _FavoriteImageCard extends StatelessWidget {
     required this.selected,
     required this.selectionMode,
     required this.compact,
+    required this.insideSingleWork,
     required this.onTap,
     required this.onLongPress,
   });
@@ -375,8 +385,17 @@ class _FavoriteImageCard extends StatelessWidget {
   final bool selected;
   final bool selectionMode;
   final bool compact;
+  final bool insideSingleWork;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+
+  String _captionText(AppLocalizations l10n) {
+    if (!insideSingleWork) return image.displayWorkName;
+    final pageLabel = formatFavoritePageLabel(image, l10n);
+    final chapter = image.chapterOrVolumeName.trim();
+    if (chapter.isEmpty) return pageLabel;
+    return '$chapter · $pageLabel';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -434,8 +453,8 @@ class _FavoriteImageCard extends StatelessWidget {
                       color: cs.onSurfaceVariant,
                     ),
                   ),
-                // 底部克制暗渐变与作品名/标注
-                if (!compact)
+                // 底部克制暗渐变与作品名/章节页码标注
+                if (!compact || insideSingleWork)
                   Positioned(
                     left: 0,
                     right: 0,
@@ -450,9 +469,9 @@ class _FavoriteImageCard extends StatelessWidget {
                           ),
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(
+                          padding: EdgeInsets.fromLTRB(
                             AppSpacing.sm,
-                            AppSpacing.lg,
+                            compact ? AppSpacing.md : AppSpacing.lg,
                             AppSpacing.sm,
                             AppSpacing.xs + 2,
                           ),
@@ -460,12 +479,12 @@ class _FavoriteImageCard extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: Text(
-                                  image.displayWorkName,
+                                  _captionText(l10n),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 11,
+                                    fontSize: compact ? 10 : 11,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),

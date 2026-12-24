@@ -417,6 +417,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
     ChapterDetail chapter,
     int localIndex, {
     int? spreadEndPageNumber,
+    String spreadVisualOrder = '',
     bool isEnhanced = false,
     String? enhancedLabel,
   }) async {
@@ -437,6 +438,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
       chapterOrVolumeName: chapterName,
       pageNumber: localIndex + 1,
       spreadEndPageNumber: spreadEndPageNumber,
+      spreadVisualOrder: spreadVisualOrder,
       sourceIdentity: localIndex < chapter.contents.length
           ? chapter.contents[localIndex]
           : '',
@@ -607,11 +609,202 @@ extension _ReaderImagePipeline on _ReaderPageState {
     return _favoriteImages.isComicPageCollected(_currentUuid, _currentPage);
   }
 
-  Future<void> _toggleFavoriteSinglePage(
+  /// 收藏成功后的快捷反馈条：附带「归入画册」直达动作，一步归类无需跳离阅读页。
+  void _showFavoriteAddedFeedback(FavoriteImage record, String message) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) {
+      showToast(context, message);
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+          content: Text(message),
+          action: SnackBarAction(
+            label: l10n.favoriteImagesManageAlbums,
+            onPressed: () {
+              if (!mounted) return;
+              final latest = _favoriteImages.findById(record.id) ?? record;
+              unawaited(
+                showManageFavoriteAlbumsSheet(
+                  context,
+                  store: _favoriteImages,
+                  singleImage: latest,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+  }
+
+  /// 带撤销缓冲与防误触保护的取消收藏：
+  /// - 已写备注或已归属画册（或显式长按触发）时弹出轻菜单，防止误点红心连带丢失备注与画册；
+  /// - 普通未分类收藏直接取消，并在 4 秒内支持一键「撤销」原样恢复。
+  Future<void> _removeFavoriteWithGuard(
+    FavoriteImage existing, {
+    bool openQuickMenu = false,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final hasMetadata =
+        existing.note.isNotEmpty || existing.albumIds.isNotEmpty;
+    if (openQuickMenu || hasMetadata) {
+      final action = await showAppSheet<String>(
+        context,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.lg,
+          AppSpacing.sm,
+          AppSpacing.lg,
+          AppSpacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.readerFavoriteManageTitle,
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            ListTile(
+              key: const ValueKey('reader-fav-quick-albums'),
+              leading: const Icon(Icons.collections_bookmark_outlined),
+              title: Text(l10n.favoriteImagesManageAlbums),
+              onTap: () => Navigator.of(context).pop('albums'),
+            ),
+            ListTile(
+              key: const ValueKey('reader-fav-quick-note'),
+              leading: const Icon(Icons.edit_note_outlined),
+              title: Text(l10n.favoriteImagesEditNote),
+              subtitle: existing.note.isNotEmpty
+                  ? Text(
+                      existing.note,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    )
+                  : null,
+              onTap: () => Navigator.of(context).pop('note'),
+            ),
+            ListTile(
+              key: const ValueKey('reader-fav-quick-remove'),
+              leading: Icon(
+                Icons.heart_broken_outlined,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              title: Text(
+                l10n.readerFavoriteImageRemove,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              onTap: () => Navigator.of(context).pop('remove'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || action == null) return;
+      final latest = _favoriteImages.findById(existing.id) ?? existing;
+      if (action == 'albums') {
+        await showManageFavoriteAlbumsSheet(
+          context,
+          store: _favoriteImages,
+          singleImage: latest,
+        );
+        return;
+      }
+      if (action == 'note') {
+        await showEditFavoriteNoteSheet(
+          context,
+          store: _favoriteImages,
+          image: latest,
+        );
+        return;
+      }
+      if (action != 'remove') return;
+    }
+
+    Uint8List? undoBytes;
+    final file = _favoriteImages.resolveFile(existing);
+    if (file != null && await file.exists()) {
+      try {
+        undoBytes = await file.readAsBytes();
+      } catch (_) {}
+    }
+    await _favoriteImages.removeById(existing.id);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null || undoBytes == null) {
+      showToast(context, l10n.readerFavoriteImageRemoved);
+      return;
+    }
+    final bytesCopy = undoBytes;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(l10n.readerFavoriteImageRemoved),
+          action: SnackBarAction(
+            label: l10n.undoButton,
+            onPressed: () {
+              unawaited(
+                _favoriteImages.restoreImage(
+                  snapshot: existing,
+                  bytes: bytesCopy,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+  }
+
+  /// 长按阅读页红心：已收藏时直接打开画册/备注快捷管理；未收藏时一键收藏并立即打开画册归类。
+  Future<void> _longPressFavoriteCurrentPage() async {
+    if (_detail == null || _activeChapterEndUuid != null || _favoritingImage) {
+      return;
+    }
+    await _favoriteImages.ensureLoaded();
+    if (!mounted) return;
+    final pair = _currentPairedSpread();
+    if (pair != null) {
+      await _toggleFavoriteCurrentPage();
+      return;
+    }
+    final chapter = _detail!;
+    final localIndex = (_currentPage - 1).clamp(0, chapter.contents.length - 1);
+    final existing = _favoriteImages.findComicPage(
+      chapter.uuid,
+      localIndex + 1,
+    );
+    if (existing != null) {
+      await _removeFavoriteWithGuard(existing, openQuickMenu: true);
+      return;
+    }
+    final added = await _toggleFavoriteSinglePage(
+      chapter,
+      localIndex,
+      showFeedback: false,
+    );
+    if (!mounted || added == null) return;
+    await showManageFavoriteAlbumsSheet(
+      context,
+      store: _favoriteImages,
+      singleImage: added,
+    );
+  }
+
+  Future<FavoriteImage?> _toggleFavoriteSinglePage(
     ChapterDetail chapter,
-    int localIndex,
-  ) async {
-    if (_favoritingImage) return;
+    int localIndex, {
+    bool showFeedback = true,
+  }) async {
+    if (_favoritingImage) return null;
     _setState(() => _favoritingImage = true);
     final l10n = AppLocalizations.of(context)!;
     try {
@@ -621,30 +814,31 @@ extension _ReaderImagePipeline on _ReaderPageState {
         localIndex + 1,
       );
       if (existing != null) {
-        await _favoriteImages.removeById(existing.id);
-        if (mounted) showToast(context, l10n.readerFavoriteImageRemoved);
-        return;
+        _setState(() => _favoritingImage = false);
+        await _removeFavoriteWithGuard(existing);
+        return null;
       }
       final resolved = await _resolvePageBytesForFavorite(chapter, localIndex);
-      if (!mounted) return;
+      if (!mounted) return null;
       final favoriteCtx = await _buildFavoriteContextForPage(
         chapter,
         localIndex,
         isEnhanced: resolved.isEnhanced,
         enhancedLabel: resolved.enhancedLabel,
       );
-      await _favoriteImages.addImage(
+      final outcome = await _favoriteImages.upsertImage(
         bytes: resolved.bytes,
         context: favoriteCtx,
       );
-      if (mounted) {
-        showToast(
-          context,
-          resolved.isEnhanced
-              ? l10n.readerFavoriteImageAddedEnhanced
-              : l10n.readerFavoriteImageAdded,
-        );
+      if (mounted && showFeedback) {
+        final msg = outcome.upgradedToEnhanced
+            ? l10n.favoriteImagesUpgradedToHd
+            : (resolved.isEnhanced
+                  ? l10n.readerFavoriteImageAddedEnhanced
+                  : l10n.readerFavoriteImageAdded);
+        _showFavoriteAddedFeedback(outcome.image, msg);
       }
+      return outcome.image;
     } catch (error, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -662,6 +856,7 @@ extension _ReaderImagePipeline on _ReaderPageState {
           isError: true,
         );
       }
+      return null;
     } finally {
       if (mounted) _setState(() => _favoritingImage = false);
     }
@@ -681,14 +876,19 @@ extension _ReaderImagePipeline on _ReaderPageState {
       final primaryChapter = leftChapter;
       final pageA = leftLocalIndex + 1;
       final pageB = rightLocalIndex + 1;
+      final visualOrder = '$pageA-$pageB';
       final existing = _favoriteImages.findComicSpread(
         primaryChapter.uuid,
         pageA,
         pageB,
       );
-      if (existing != null) {
-        await _favoriteImages.removeById(existing.id);
-        if (mounted) showToast(context, l10n.readerFavoriteImageRemoved);
+      final sameOrder =
+          existing != null &&
+          (existing.spreadVisualOrder.isEmpty ||
+              existing.spreadVisualOrder == visualOrder);
+      if (existing != null && sameOrder) {
+        _setState(() => _favoritingImage = false);
+        await _removeFavoriteWithGuard(existing);
         return;
       }
       final leftResolved = await _resolvePageBytesForFavorite(
@@ -714,20 +914,21 @@ extension _ReaderImagePipeline on _ReaderPageState {
         primaryChapter,
         startPage - 1,
         spreadEndPageNumber: endPage,
+        spreadVisualOrder: visualOrder,
         isEnhanced: enhanced,
         enhancedLabel: label,
       );
-      await _favoriteImages.addImage(
+      final outcome = await _favoriteImages.upsertImage(
         bytes: stitchedBytes,
         context: favoriteCtx,
       );
       if (mounted) {
-        showToast(
-          context,
-          enhanced
-              ? l10n.readerFavoriteImageAddedSpreadEnhanced
-              : l10n.readerFavoriteImageAddedSpread,
-        );
+        final msg = outcome.replacedSpreadOrder
+            ? l10n.readerFavoriteSpreadOrderUpdated
+            : (enhanced
+                  ? l10n.readerFavoriteImageAddedSpreadEnhanced
+                  : l10n.readerFavoriteImageAddedSpread);
+        _showFavoriteAddedFeedback(outcome.image, msg);
       }
     } catch (error, stack) {
       unawaited(
@@ -748,6 +949,87 @@ extension _ReaderImagePipeline on _ReaderPageState {
       }
     } finally {
       if (mounted) _setState(() => _favoritingImage = false);
+    }
+  }
+
+  /// 按需将指定左右两页无缝拼合成单张宽图后保存到系统相册（仅在用户主动点保存时触发拼接）。
+  Future<void> _saveStitchedSpreadToGallery({
+    required ChapterDetail chapter,
+    required int leftLocalIndex,
+    required int rightLocalIndex,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      if (!await ReaderImageSaver.requestAccess()) {
+        if (mounted) {
+          showToast(
+            context,
+            l10n.readerSaveImagePermissionDenied,
+            isError: true,
+          );
+        }
+        return;
+      }
+      final leftResolved = await _resolvePageBytesForFavorite(
+        chapter,
+        leftLocalIndex,
+      );
+      if (!mounted) return;
+      final rightResolved = await _resolvePageBytesForFavorite(
+        chapter,
+        rightLocalIndex,
+      );
+      if (!mounted) return;
+      final stitchedBytes = await FavoriteImageStitcher.stitchSpreadImages(
+        leftBytes: leftResolved.bytes,
+        rightBytes: rightResolved.bytes,
+      );
+      if (!mounted) return;
+      final meta = await _comicMetaFromCache();
+      final comicName = widget.comicName?.trim().isNotEmpty == true
+          ? widget.comicName!.trim()
+          : (meta.comicName.isNotEmpty ? meta.comicName : widget.pathWord);
+      final pA = leftLocalIndex + 1;
+      final pB = rightLocalIndex + 1;
+      final lo = pA <= pB ? pA : pB;
+      final hi = pA <= pB ? pB : pA;
+      final chapterName = chapter.name.isNotEmpty
+          ? chapter.name
+          : widget.chapterName;
+      await ReaderImageSaver.save(
+        stitchedBytes,
+        album: ReaderImageSaver.albumForWork(comicName),
+        fileBaseName: '${comicName}_${chapterName}_P$lo-$hi',
+      );
+      if (mounted) {
+        final enhanced = leftResolved.isEnhanced || rightResolved.isEnhanced;
+        showToast(
+          context,
+          enhanced
+              ? l10n.readerViewerSavedEnhancedToast
+              : l10n.readerImageSaved,
+        );
+      }
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'reader.custom_spread.save_stitched',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          l10n.readerSaveImageFailedDetail(
+            NetworkError.message(
+              error is GalException ? error.platformException : error,
+              l10n: l10n,
+            ),
+          ),
+          isError: true,
+        );
+      }
     }
   }
 
@@ -868,8 +1150,8 @@ extension _ReaderImagePipeline on _ReaderPageState {
     await _toggleFavoriteSinglePage(_detail!, localIndex);
   }
 
-  /// 将指定左右两页无缝拼合成单张宽图后在全屏图片查看器中打开，支持缩放、旋转、保存与收藏。
-  Future<void> _openStitchedSpreadViewer({
+  /// 零等待全屏双页查看：直接并排渲染两张已缓存原图/超分图，无需后台预拼图等待。
+  Future<SpreadViewerResult?> _openSpreadViewer({
     required ChapterDetail chapter,
     required int leftLocalIndex,
     required int rightLocalIndex,
@@ -879,81 +1161,67 @@ extension _ReaderImagePipeline on _ReaderPageState {
         rightLocalIndex < 0 ||
         rightLocalIndex >= chapter.contents.length ||
         leftLocalIndex == rightLocalIndex) {
-      return;
+      return null;
     }
-    final l10n = AppLocalizations.of(context)!;
-    try {
-      final leftResolved = await _resolvePageBytesForFavorite(
-        chapter,
-        leftLocalIndex,
-      );
-      if (!mounted) return;
-      final rightResolved = await _resolvePageBytesForFavorite(
-        chapter,
-        rightLocalIndex,
-      );
-      if (!mounted) return;
-      final stitchedBytes = await FavoriteImageStitcher.stitchSpreadImages(
-        leftBytes: leftResolved.bytes,
-        rightBytes: rightResolved.bytes,
-      );
-      if (!mounted) return;
-      final pageA = leftLocalIndex + 1;
-      final pageB = rightLocalIndex + 1;
-      final startPage = pageA <= pageB ? pageA : pageB;
-      final endPage = pageA <= pageB ? pageB : pageA;
-      final enhanced = leftResolved.isEnhanced || rightResolved.isEnhanced;
-      final label = leftResolved.enhancedLabel ?? rightResolved.enhancedLabel;
-      final favoriteContext = await _buildFavoriteContextForPage(
-        chapter,
-        startPage - 1,
-        spreadEndPageNumber: endPage,
-        isEnhanced: enhanced,
-        enhancedLabel: label,
-      );
-      if (!mounted) return;
-      _pauseAutoScrollForOverlay();
-      await Navigator.of(context).push(
-        PageRouteBuilder<void>(
-          pageBuilder: (_, _, _) => ReaderImageViewer(
-            imageBytes: stitchedBytes,
-            pageNumber: startPage,
-            pageCount: chapter.contents.length,
-            favoriteContext: favoriteContext,
+    final result = await Navigator.of(context).push<SpreadViewerResult>(
+      PageRouteBuilder<SpreadViewerResult>(
+        pageBuilder: (_, _, _) => ReaderSpreadViewer(
+          chapter: chapter,
+          initialLeftLocalIndex: leftLocalIndex,
+          initialRightLocalIndex: rightLocalIndex,
+          cacheManager: _readerImageCacheManager,
+          resolveEnhancedFile: (localIdx) {
+            final hit = _peekDirectSrHit(chapter.uuid, localIdx);
+            if (hit == null) return null;
+            return hit.file;
+          },
+          resolveEnhancedLabel: (localIdx) {
+            final hit = _peekDirectSrHit(chapter.uuid, localIdx);
+            if (hit == null) return null;
+            return hit.reusedOtherProfile
+                ? SrProfile.labelForProfileId(hit.profileId)
+                : (_activeSrProfile?.shortLabel ??
+                      SrProfile.labelForProfileId(hit.profileId));
+          },
+          isSpreadFavorited: (l, r) {
+            final existing = _favoriteImages.findComicSpread(
+              chapter.uuid,
+              l + 1,
+              r + 1,
+            );
+            if (existing == null) return false;
+            return existing.spreadVisualOrder.isEmpty ||
+                existing.spreadVisualOrder == '${l + 1}-${r + 1}';
+          },
+          onFavoriteSpread: (l, r) => _toggleFavoriteStitchedSpread(
+            leftChapter: chapter,
+            leftLocalIndex: l,
+            rightChapter: chapter,
+            rightLocalIndex: r,
           ),
-        ),
-      );
-      if (!mounted) return;
-      _resumeAutoScrollAfterOverlay();
-      _systemUi.setToolbarVisible(_showToolbar, force: true);
-    } catch (error, stack) {
-      unawaited(
-        AppLogger.instance.recordWarning(
-          error,
-          stackTrace: stack,
-          source: 'reader.custom_spread.view_stitched',
-        ),
-      );
-      if (mounted) {
-        showToast(
-          context,
-          l10n.readerFavoriteImageFailed(
-            NetworkError.message(error, l10n: l10n),
+          onSaveSpread: (l, r) => _saveStitchedSpreadToGallery(
+            chapter: chapter,
+            leftLocalIndex: l,
+            rightLocalIndex: r,
           ),
-          isError: true,
-        );
-      }
-    }
+          onApplyReadingPair: _applyCustomReadingPair,
+        ),
+      ),
+    );
+    if (!mounted) return result;
+    _systemUi.setToolbarVisible(_showToolbar, force: true);
+    return result;
   }
 
-  /// 打开「自定义双页拼图与配对」底部弹层，支持实时并排预览、前移/后移错位纠偏、左右互换与任选两页拼图。
+  /// 打开「自定义双页拼图与配对」底部弹层：
+  /// - 非双页阅读态下默认按「从右到左（日漫）」顺序初始化（右=前页、左=后页）；
+  /// - 点击预览窗口或「大图查看」零延迟秒开全屏双页查看器。
   Future<void> _openCustomSpreadSheet() async {
     final detail = _detail;
     if (detail == null || detail.contents.length < 2) return;
     if (_isPageMode && _activeChapterEndUuid != null) return;
 
     final pageCount = detail.contents.length;
-    final isRtl = _user.readerScrollDirection == 1;
     final pair = _currentPairedSpread();
     int initialLeft;
     int initialRight;
@@ -966,8 +1234,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
       final cur = (_currentPage - 1).clamp(0, pageCount - 1);
       final firstLocal = cur + 1 < pageCount ? cur : cur - 1;
       final secondLocal = firstLocal + 1;
-      initialLeft = isRtl ? secondLocal : firstLocal;
-      initialRight = isRtl ? firstLocal : secondLocal;
+      // 默认从右到左（日漫跨页顺序）：右图放前页、左图放后页。
+      initialLeft = secondLocal;
+      initialRight = firstLocal;
     }
 
     _pauseAutoScrollForOverlay();
@@ -979,13 +1248,10 @@ extension _ReaderImagePipeline on _ReaderPageState {
         chapter: detail,
         initialLeftLocalIndex: initialLeft,
         initialRightLocalIndex: initialRight,
-        isRtl: isRtl,
         hasCustomChapterPairing: _hasCustomPairingForCurrentChapter,
         cacheManager: _readerImageCacheManager,
-        onApplyReadingPair: (firstLocal, secondLocal, reversed) {
-          _applyCustomReadingPair(firstLocal, secondLocal, reversed: reversed);
-        },
-        onViewStitched: (leftLocal, rightLocal) => _openStitchedSpreadViewer(
+        onApplyReadingPair: _applyCustomReadingPair,
+        onOpenSpreadViewer: (leftLocal, rightLocal) => _openSpreadViewer(
           chapter: detail,
           leftLocalIndex: leftLocal,
           rightLocalIndex: rightLocal,

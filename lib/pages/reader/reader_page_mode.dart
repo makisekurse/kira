@@ -73,27 +73,40 @@ extension _ReaderPageMode on _ReaderPageState {
 
   /// 应用用户自定义的相邻双页配对，并直接跳转锚定至该拼好的页组。
   ///
-  /// 若当前不在双页阅读模式，会自动切换至「始终双页」以便立刻查看并排拼页效果。
-  void _applyCustomReadingPair(
-    int firstLocalIndex,
-    int secondLocalIndex, {
-    required bool reversed,
-  }) {
+  /// 直接接收用户在预览窗中看到的最终左右页下标，在确定目标阅读方向后再推算
+  /// `reversed`，保证条漫/LTR 切换到双页模式后依然所见即所得。
+  void _applyCustomReadingPair(int leftLocalIndex, int rightLocalIndex) {
     final detail = _detail;
     if (detail == null) return;
-    if (firstLocalIndex < 0 ||
-        secondLocalIndex >= detail.contents.length ||
-        secondLocalIndex != firstLocalIndex + 1) {
+    final firstLocal = leftLocalIndex < rightLocalIndex
+        ? leftLocalIndex
+        : rightLocalIndex;
+    final secondLocal = leftLocalIndex < rightLocalIndex
+        ? rightLocalIndex
+        : leftLocalIndex;
+    if (firstLocal < 0 ||
+        secondLocal >= detail.contents.length ||
+        secondLocal != firstLocal + 1) {
       return;
     }
+
+    // 先确定切换完成后的真实阅读方向，再据此计算本组是否需要相对该方向互换。
+    final willSwitchScrollDirection =
+        !_isPageMode && _user.readerScrollDirection == 2;
+    final targetIsRtl = willSwitchScrollDirection
+        ? true
+        : _user.readerScrollDirection == 1;
+    final expectedLeft = targetIsRtl ? secondLocal : firstLocal;
+    final reversed = leftLocalIndex != expectedLeft;
+
     final chapterUuid = detail.uuid;
     final existing =
         _customSpreadPairs[chapterUuid] ?? const <ReaderCustomSpreadPair>[];
     _customSpreadPairs[chapterUuid] = upsertChapterCustomSpreadPair(
       existing,
       ReaderCustomSpreadPair(
-        firstLocalIndex: firstLocalIndex,
-        secondLocalIndex: secondLocalIndex,
+        firstLocalIndex: firstLocal,
+        secondLocalIndex: secondLocal,
         reversed: reversed,
       ),
     );
@@ -101,7 +114,7 @@ extension _ReaderPageMode on _ReaderPageState {
     final restarts = _pairingRestarts[chapterUuid];
     if (restarts != null && restarts.isNotEmpty) {
       final cleaned = restarts
-          .where((p) => p != firstLocalIndex && p != secondLocalIndex)
+          .where((p) => p != firstLocal && p != secondLocal)
           .toList();
       if (cleaned.isEmpty) {
         _pairingRestarts.remove(chapterUuid);
@@ -111,14 +124,14 @@ extension _ReaderPageMode on _ReaderPageState {
     }
 
     _activeChapterEndUuid = null;
-    _currentPage = firstLocalIndex + 1;
+    _currentPage = firstLocal + 1;
 
     // 若当前不在双页翻页模式，自动切换到双页翻页模式让用户立即看到拼好的双页。
     final needsModeSwitch = !_isPageMode || !_lastSpreadActive;
     if (needsModeSwitch) {
       if (!_isPageMode) {
         unawaited(_user.setReaderMode(1));
-        if (_user.readerScrollDirection == 2) {
+        if (willSwitchScrollDirection) {
           unawaited(_user.setReaderScrollDirection(1));
         }
       }
@@ -131,7 +144,7 @@ extension _ReaderPageMode on _ReaderPageState {
       }
       _onSettingsChanged();
     } else {
-      final anchorGlobal = _chainChapterStart(_chainIndex) + firstLocalIndex;
+      final anchorGlobal = _chainChapterStart(_chainIndex) + firstLocal;
       _relayoutSpreadsPreservingAnchor(
         spreadActive: true,
         anchorGlobalOverride: anchorGlobal,
@@ -143,10 +156,7 @@ extension _ReaderPageMode on _ReaderPageState {
     final l10n = AppLocalizations.of(context)!;
     showToast(
       context,
-      l10n.readerCustomSpreadAppliedReading(
-        firstLocalIndex + 1,
-        secondLocalIndex + 1,
-      ),
+      l10n.readerCustomSpreadAppliedReading(firstLocal + 1, secondLocal + 1),
     );
   }
 

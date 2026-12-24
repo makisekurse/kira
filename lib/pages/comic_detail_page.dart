@@ -11,6 +11,7 @@ import '../l10n/app_localizations.dart';
 import '../models/chapter.dart';
 import '../models/comic.dart' as comic_model;
 import '../models/comic.dart' hide Theme;
+import '../models/favorite_image.dart';
 import '../models/general_settings.dart';
 import '../models/pica_models.dart';
 import '../models/pica_settings.dart';
@@ -28,6 +29,7 @@ import '../utils/comic_content_filter.dart';
 import '../utils/comic_theme_index.dart';
 import '../utils/cover_brightness_filter.dart';
 import '../utils/download_manager.dart';
+import '../utils/favorite_image_store.dart';
 import '../utils/kira_links.dart';
 import '../utils/network_error.dart';
 import '../utils/novel_download_manager.dart';
@@ -166,6 +168,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   double _readingActionsHeight = 0;
 
   final _bookmarkStore = BookmarkStore();
+  final _favoriteImageStore = FavoriteImageStore();
   final _generalSettings = GeneralSettings();
   final _picaSettings = PicaSettings();
   final _srQueue = SrQueueManager.instance;
@@ -173,6 +176,9 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
 
   /// 这部漫画是否已出现在书签页（只有分组也算）。
   bool _bookmarkGrouped = false;
+
+  /// 这部漫画在「图片收藏」中的图片数量。
+  int _favoriteImageCount = 0;
 
   @override
   void initState() {
@@ -189,12 +195,14 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     _lastBrowseName = widget.lastBrowseName;
     _downloads.addListener(_handleDownloadChanged);
     _bookmarkStore.addListener(_handleBookmarkChanged);
+    _favoriteImageStore.addListener(_handleFavoriteImagesChanged);
     _generalSettings.addListener(_handleFilterSettingsChanged);
     _picaSettings.addListener(_handleFilterSettingsChanged);
     _srQueue.addListener(_handleSrQueueChanged);
     _srQueue.diskCache.addListener(_handleSrCacheChanged);
     unawaited(_loadSrCachedCounts());
     unawaited(_loadBookmarkGroup());
+    unawaited(_loadFavoriteImageCount());
     unawaited(_initializePage());
   }
 
@@ -204,6 +212,7 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     _srQueue.removeListener(_handleSrQueueChanged);
     _picaSettings.removeListener(_handleFilterSettingsChanged);
     _generalSettings.removeListener(_handleFilterSettingsChanged);
+    _favoriteImageStore.removeListener(_handleFavoriteImagesChanged);
     _bookmarkStore.removeListener(_handleBookmarkChanged);
     _downloads.removeListener(_handleDownloadChanged);
     super.dispose();
@@ -237,6 +246,21 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   void _handleBookmarkChanged() {
     if (!mounted) return;
     setState(() => _bookmarkGrouped = _bookmarkStore.hasGroup(widget.pathWord));
+  }
+
+  Future<void> _loadFavoriteImageCount() async {
+    await _favoriteImageStore.ensureLoaded();
+    _handleFavoriteImagesChanged();
+  }
+
+  void _handleFavoriteImagesChanged() {
+    if (!mounted) return;
+    final next = _favoriteImageStore.countForWork(
+      FavoriteImageSourceKind.comic,
+      widget.pathWord,
+    );
+    if (next == _favoriteImageCount) return;
+    setState(() => _favoriteImageCount = next);
   }
 
   /// 右上角书签按钮：把这部漫画加进书签页。只登记分组、不写具体书签，

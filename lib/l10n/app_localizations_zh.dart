@@ -4964,6 +4964,142 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get readerFavoriteSpreadCustomSubtitle => '自由选择任意两页并排预览、互换左右并拼图';
+
+  @override
+  String get undoButton => '撤销';
+
+  @override
+  String get readerFavoriteManageTitle => '管理已收藏画面';
+
+  @override
+  String get readerFavoriteSpreadOrderUpdated => '已按新顺序更新跨页拼图';
+
+  @override
+  String comicDetailFavoriteImagesEntry(int count) {
+    return '已收藏本作 $count 张图片';
+  }
+
+  @override
+  String get favoriteImagesUpgradedToHd => '已原地升级为超分高清版';
+
+  @override
+  String get favoriteImagesUpgradeSrTooltip => '升级为超分高清';
+
+  @override
+  String get favoriteImagesUpgradeSrUnavailable =>
+      '请先在阅读设置中开启并配置离线画质增强或 AI 超分模型';
+
+  @override
+  String get favoriteImagesUpgradeSrFailedGeneric => '超分推理未生成结果';
+
+  @override
+  String favoriteImagesUpgradeSrFailed(String reason) {
+    return '超分升级失败：$reason';
+  }
+
+  @override
+  String get favoriteImagesOpenWorkDetail => '打开作品详情';
+
+  @override
+  String get favoriteImagesWorkAddToAlbum => '将本作全部图片加入画册';
+
+  @override
+  String get favoriteImagesWorkExportAll => '导出本作全部图片到相册';
+
+  @override
+  String get favoriteImagesWorkDeleteAll => '清空本作收藏图片';
+
+  @override
+  String favoriteImagesWorkDeleteConfirm(String work, int count) {
+    return '确定删除《$work》的全部 $count 张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。';
+  }
+
+  @override
+  String get favoriteImagesWorkGridLarge => '大封面视图';
+
+  @override
+  String get favoriteImagesWorkGridCompact => '紧凑封面视图';
+
+  @override
+  String get favoriteImagesWorkSortRecent => '按最近收藏';
+
+  @override
+  String get favoriteImagesWorkSortMost => '按收藏张数';
+
+  @override
+  String get favoriteImagesSortChapterPage => '按章节 / 页码';
+
+  @override
+  String get favoriteImagesFilterHd => '超分 HD';
+
+  @override
+  String get favoriteImagesFilterNoted => '有备注';
+
+  @override
+  String get favoriteImagesRemoveFromAlbum => '移出画册';
+
+  @override
+  String favoriteImagesRemovedFromAlbumToast(int count) {
+    return '已将 $count 张图片移出当前画册';
+  }
+
+  @override
+  String get favoriteImagesExportArchiveTitle => '导出迁移包 (ZIP)';
+
+  @override
+  String get favoriteImagesImportArchiveTitle => '从迁移包恢复 (ZIP)';
+
+  @override
+  String favoriteImagesArchiveProgress(int current, int total) {
+    return '正在处理 $current / $total';
+  }
+
+  @override
+  String favoriteImagesExportArchiveDone(int count, String size) {
+    return '已打包 $count 张收藏图片（$size）';
+  }
+
+  @override
+  String favoriteImagesImportArchiveDone(
+    int imported,
+    int upgraded,
+    int skipped,
+  ) {
+    return '恢复完成：新增 $imported 张，升级超分 $upgraded 张，跳过重复 $skipped 张';
+  }
+
+  @override
+  String favoriteImagesArchiveFailed(String reason) {
+    return '迁移包处理失败：$reason';
+  }
+
+  @override
+  String get favoriteImagesAuditTitle => '存储体检与清理';
+
+  @override
+  String get favoriteImagesAuditHealthy => '体检完成：所有图片文件与清单均完好，无孤儿文件';
+
+  @override
+  String favoriteImagesAuditCleanedOrphans(int count, String size) {
+    return '已清理 $count 个孤儿文件，释放 $size';
+  }
+
+  @override
+  String favoriteImagesAuditReportWithBroken(
+    int orphans,
+    String size,
+    int broken,
+  ) {
+    return '已清理 $orphans 个孤儿文件（释放 $size），同时检测到 $broken 条文件已丢失的失效记录，是否一并清理？';
+  }
+
+  @override
+  String get favoriteImagesAuditRemoveBroken => '清理失效记录';
+
+  @override
+  String favoriteImagesAuditBrokenRemoved(int count) {
+    return '已清理 $count 条失效记录';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -9926,4 +10062,140 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get readerFavoriteSpreadCustomSubtitle => '自由選擇任意兩頁並排預覽、互換左右並拼圖';
+
+  @override
+  String get undoButton => '復原';
+
+  @override
+  String get readerFavoriteManageTitle => '管理已收藏畫面';
+
+  @override
+  String get readerFavoriteSpreadOrderUpdated => '已按新順序更新跨頁拼圖';
+
+  @override
+  String comicDetailFavoriteImagesEntry(int count) {
+    return '已收藏本作 $count 張圖片';
+  }
+
+  @override
+  String get favoriteImagesUpgradedToHd => '已原地升級為超分高畫質版';
+
+  @override
+  String get favoriteImagesUpgradeSrTooltip => '升級為超分高畫質';
+
+  @override
+  String get favoriteImagesUpgradeSrUnavailable =>
+      '請先在閱讀設定中開啟並設定離線畫質增強或 AI 超分模型';
+
+  @override
+  String get favoriteImagesUpgradeSrFailedGeneric => '超分推論未產生結果';
+
+  @override
+  String favoriteImagesUpgradeSrFailed(String reason) {
+    return '超分升級失敗：$reason';
+  }
+
+  @override
+  String get favoriteImagesOpenWorkDetail => '開啟作品詳情';
+
+  @override
+  String get favoriteImagesWorkAddToAlbum => '將本作全部圖片加入畫冊';
+
+  @override
+  String get favoriteImagesWorkExportAll => '匯出本作全部圖片至相簿';
+
+  @override
+  String get favoriteImagesWorkDeleteAll => '清空本作收藏圖片';
+
+  @override
+  String favoriteImagesWorkDeleteConfirm(String work, int count) {
+    return '確定刪除《$work》的全部 $count 張收藏圖片嗎？僅移除軟體內收藏，不會影響已下載漫畫或系統相簿。';
+  }
+
+  @override
+  String get favoriteImagesWorkGridLarge => '大封面檢視';
+
+  @override
+  String get favoriteImagesWorkGridCompact => '緊湊封面檢視';
+
+  @override
+  String get favoriteImagesWorkSortRecent => '按最近收藏';
+
+  @override
+  String get favoriteImagesWorkSortMost => '按收藏張數';
+
+  @override
+  String get favoriteImagesSortChapterPage => '按章節 / 頁碼';
+
+  @override
+  String get favoriteImagesFilterHd => '超分 HD';
+
+  @override
+  String get favoriteImagesFilterNoted => '有備註';
+
+  @override
+  String get favoriteImagesRemoveFromAlbum => '移出畫冊';
+
+  @override
+  String favoriteImagesRemovedFromAlbumToast(int count) {
+    return '已將 $count 張圖片移出目前畫冊';
+  }
+
+  @override
+  String get favoriteImagesExportArchiveTitle => '匯出遷移包 (ZIP)';
+
+  @override
+  String get favoriteImagesImportArchiveTitle => '從遷移包還原 (ZIP)';
+
+  @override
+  String favoriteImagesArchiveProgress(int current, int total) {
+    return '正在處理 $current / $total';
+  }
+
+  @override
+  String favoriteImagesExportArchiveDone(int count, String size) {
+    return '已打包 $count 張收藏圖片（$size）';
+  }
+
+  @override
+  String favoriteImagesImportArchiveDone(
+    int imported,
+    int upgraded,
+    int skipped,
+  ) {
+    return '還原完成：新增 $imported 張，升級超分 $upgraded 張，略過重複 $skipped 張';
+  }
+
+  @override
+  String favoriteImagesArchiveFailed(String reason) {
+    return '遷移包處理失敗：$reason';
+  }
+
+  @override
+  String get favoriteImagesAuditTitle => '儲存體檢與清理';
+
+  @override
+  String get favoriteImagesAuditHealthy => '體檢完成：所有圖片檔案與清單均完好，無孤兒檔案';
+
+  @override
+  String favoriteImagesAuditCleanedOrphans(int count, String size) {
+    return '已清理 $count 個孤兒檔案，釋放 $size';
+  }
+
+  @override
+  String favoriteImagesAuditReportWithBroken(
+    int orphans,
+    String size,
+    int broken,
+  ) {
+    return '已清理 $orphans 個孤兒檔案（釋放 $size），同時偵測到 $broken 筆檔案已遺失的失效紀錄，是否一併清理？';
+  }
+
+  @override
+  String get favoriteImagesAuditRemoveBroken => '清理失效紀錄';
+
+  @override
+  String favoriteImagesAuditBrokenRemoved(int count) {
+    return '已清理 $count 筆失效紀錄';
+  }
 }

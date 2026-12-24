@@ -14,23 +14,34 @@ import '../../theme/app_spacing.dart';
 import '../../theme/app_typography.dart';
 import '../../theme/reader_chrome.dart';
 import '../../widgets/app_sheet.dart';
+import '../../widgets/double_page_icon.dart';
 import 'reader_spread.dart';
 
+/// 全屏双页查看器退出时回传的最终页码与状态。
+typedef SpreadViewerResult = ({
+  int leftLocal,
+  int rightLocal,
+  bool appliedReadingPair,
+});
+
 /// 自定义双页拼图与配对弹层：
-/// - 实时并排贴合中缝预览当前选中的两张图片，一眼确认能否合成跨页大图；
+/// - 默认按从右到左（日漫）顺序并排贴合中缝预览两张图片；
+/// - 点击预览画面或「大图查看」可零延迟秒开全屏双页查看器，无需后台预拼图等待；
 /// - 支持一键前移/后移一页纠偏、左右互换、以及自由选定本章任意两张页码；
-/// - 相邻两页可直接应用为双页阅读配对（含自定义左右顺序），任意两页均可无缝拼图查看/保存或收藏。
+/// - 相邻两页可直接应用为双页阅读配对，任意两页均可按需无缝拼图保存或收藏。
 class ReaderCustomSpreadSheet extends StatefulWidget {
   final ChapterDetail chapter;
   final int initialLeftLocalIndex;
   final int initialRightLocalIndex;
-  final bool isRtl;
   final bool hasCustomChapterPairing;
   final BaseCacheManager? cacheManager;
-  final void Function(int firstLocalIndex, int secondLocalIndex, bool reversed)
+  final void Function(int leftLocalIndex, int rightLocalIndex)
   onApplyReadingPair;
-  final Future<void> Function(int leftLocalIndex, int rightLocalIndex)
-  onViewStitched;
+  final Future<SpreadViewerResult?> Function(
+    int leftLocalIndex,
+    int rightLocalIndex,
+  )
+  onOpenSpreadViewer;
   final Future<void> Function(int leftLocalIndex, int rightLocalIndex)
   onFavoriteStitched;
   final VoidCallback? onResetChapterPairing;
@@ -40,11 +51,10 @@ class ReaderCustomSpreadSheet extends StatefulWidget {
     required this.chapter,
     required this.initialLeftLocalIndex,
     required this.initialRightLocalIndex,
-    required this.isRtl,
     required this.hasCustomChapterPairing,
     this.cacheManager,
     required this.onApplyReadingPair,
-    required this.onViewStitched,
+    required this.onOpenSpreadViewer,
     required this.onFavoriteStitched,
     this.onResetChapterPairing,
   });
@@ -196,12 +206,26 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
 
   void _applyReadingPair() {
     if (!_isAdjacentPair || _busy) return;
-    final firstLocal = math.min(_leftLocalIndex, _rightLocalIndex);
-    final secondLocal = math.max(_leftLocalIndex, _rightLocalIndex);
-    final expectedLeft = widget.isRtl ? secondLocal : firstLocal;
-    final reversed = _leftLocalIndex != expectedLeft;
     Navigator.of(context).pop();
-    widget.onApplyReadingPair(firstLocal, secondLocal, reversed);
+    widget.onApplyReadingPair(_leftLocalIndex, _rightLocalIndex);
+  }
+
+  Future<void> _openFullscreenViewer() async {
+    if (!_hasDistinctPages || _busy) return;
+    final result = await widget.onOpenSpreadViewer(
+      _leftLocalIndex,
+      _rightLocalIndex,
+    );
+    if (!mounted || result == null) return;
+    if (result.appliedReadingPair) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final maxIdx = math.max(0, _pageCount - 1);
+    setState(() {
+      _leftLocalIndex = result.leftLocal.clamp(0, maxIdx);
+      _rightLocalIndex = result.rightLocal.clamp(0, maxIdx);
+    });
   }
 
   Future<void> _runStitchedAction(
@@ -280,70 +304,96 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
   }
 
   Widget _buildPreviewArea(AppLocalizations l10n) {
-    return Container(
-      height: 220,
-      decoration: BoxDecoration(
-        color: ReaderChrome.surface,
-        borderRadius: AppRadius.mdR,
-      ),
+    final canOpen = !_busy && _hasDistinctPages;
+    return Material(
+      color: ReaderChrome.surface,
+      borderRadius: AppRadius.mdR,
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _buildPreviewLeaf(
-                    localIndex: _leftLocalIndex,
-                    alignment: readerSpreadImageAlignment(
-                      leafCount: 2,
-                      visualIndex: 0,
+      child: InkWell(
+        key: const ValueKey('custom-spread-preview-tap'),
+        onTap: canOpen ? _openFullscreenViewer : null,
+        child: SizedBox(
+          height: 220,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _buildPreviewLeaf(
+                        localIndex: _leftLocalIndex,
+                        alignment: readerSpreadImageAlignment(
+                          leafCount: 2,
+                          visualIndex: 0,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                Expanded(
-                  child: _buildPreviewLeaf(
-                    localIndex: _rightLocalIndex,
-                    alignment: readerSpreadImageAlignment(
-                      leafCount: 2,
-                      visualIndex: 1,
+                    Expanded(
+                      child: _buildPreviewLeaf(
+                        localIndex: _rightLocalIndex,
+                        alignment: readerSpreadImageAlignment(
+                          leafCount: 2,
+                          visualIndex: 1,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          Positioned(
-            left: AppSpacing.sm,
-            top: AppSpacing.sm,
-            child: _PreviewPageBadge(
-              key: const ValueKey('custom-spread-left-badge'),
-              label: l10n.readerCustomSpreadLeftBadge(_leftLocalIndex + 1),
-            ),
-          ),
-          Positioned(
-            right: AppSpacing.sm,
-            top: AppSpacing.sm,
-            child: _PreviewPageBadge(
-              key: const ValueKey('custom-spread-right-badge'),
-              label: l10n.readerCustomSpreadRightBadge(_rightLocalIndex + 1),
-            ),
-          ),
-          if (_busy)
-            Positioned.fill(
-              child: ColoredBox(
-                color: ReaderChrome.surface.withValues(alpha: 0.55),
-                child: const Center(
-                  child: ExpressiveLoadingIndicator(
-                    color: ReaderChrome.onSurface,
+              ),
+              Positioned(
+                left: AppSpacing.sm,
+                top: AppSpacing.sm,
+                child: _PreviewPageBadge(
+                  key: const ValueKey('custom-spread-left-badge'),
+                  label: l10n.readerCustomSpreadLeftBadge(_leftLocalIndex + 1),
+                ),
+              ),
+              Positioned(
+                right: AppSpacing.sm,
+                top: AppSpacing.sm,
+                child: _PreviewPageBadge(
+                  key: const ValueKey('custom-spread-right-badge'),
+                  label: l10n.readerCustomSpreadRightBadge(
+                    _rightLocalIndex + 1,
                   ),
                 ),
               ),
-            ),
-        ],
+              if (canOpen)
+                Positioned(
+                  right: AppSpacing.sm,
+                  bottom: AppSpacing.sm,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: ReaderChrome.controlScrim,
+                      borderRadius: AppRadius.smR,
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.all(AppSpacing.xs + 2),
+                      child: Icon(
+                        Icons.open_in_full_rounded,
+                        size: AppIconSize.sm,
+                        color: ReaderChrome.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+              if (_busy)
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: ReaderChrome.surface.withValues(alpha: 0.55),
+                    child: const Center(
+                      child: ExpressiveLoadingIndicator(
+                        color: ReaderChrome.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -561,7 +611,7 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
             FilledButton.icon(
               key: const ValueKey('custom-spread-apply-reading-btn'),
               onPressed: !_busy && _isAdjacentPair ? _applyReadingPair : null,
-              icon: const Icon(Icons.view_week_outlined, size: AppIconSize.md),
+              icon: const DoublePageIcon(size: AppIconSize.md),
               label: Text(l10n.readerCustomSpreadApplyReading),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -571,10 +621,10 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
                   child: FilledButton.tonalIcon(
                     key: const ValueKey('custom-spread-view-stitched-btn'),
                     onPressed: !_busy && _hasDistinctPages
-                        ? () => _runStitchedAction(widget.onViewStitched)
+                        ? _openFullscreenViewer
                         : null,
                     icon: const Icon(
-                      Icons.panorama_horizontal_outlined,
+                      Icons.open_in_full_rounded,
                       size: AppIconSize.md,
                     ),
                     label: Text(

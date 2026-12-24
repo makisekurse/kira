@@ -377,6 +377,38 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
             ),
           ),
         ],
+        if (_favoriteImageCount > 0) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey('comic-detail-favorite-images-btn'),
+              onPressed: () {
+                context.pushNamed(
+                  AppRoutes.favoriteImages,
+                  extra: FavoriteImagesExtra(
+                    initialWorkGroupKey: 'comic:${widget.pathWord}',
+                    initialWorkName: comic.name.trim().isNotEmpty
+                        ? comic.name.trim()
+                        : widget.pathWord,
+                  ),
+                );
+              },
+              icon: const Icon(
+                Icons.photo_library_outlined,
+                size: 18,
+                color: Color(0xFFFF6B8B),
+              ),
+              label: Text(
+                l10n.comicDetailFavoriteImagesEntry(_favoriteImageCount),
+              ),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -3349,5 +3349,141 @@
   "readerCustomSpreadNonAdjacentHint": "非相邻页不支持翻页配对，可直接大图查看或拼图收藏",
   "readerCustomSpreadSamePageHint": "请选择两张不同的页面进行拼图",
   "readerFavoriteSpreadCustom": "自定义选页拼图…",
-  "readerFavoriteSpreadCustomSubtitle": "自由选择任意两页并排预览、互换左右并拼图"
+  "readerFavoriteSpreadCustomSubtitle": "自由选择任意两页并排预览、互换左右并拼图",
+  "undoButton": "撤销",
+  "readerFavoriteManageTitle": "管理已收藏画面",
+  "readerFavoriteSpreadOrderUpdated": "已按新顺序更新跨页拼图",
+  "comicDetailFavoriteImagesEntry": "已收藏本作 {count} 张图片",
+  "@comicDetailFavoriteImagesEntry": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "favoriteImagesUpgradedToHd": "已原地升级为超分高清版",
+  "favoriteImagesUpgradeSrTooltip": "升级为超分高清",
+  "favoriteImagesUpgradeSrUnavailable": "请先在阅读设置中开启并配置离线画质增强或 AI 超分模型",
+  "favoriteImagesUpgradeSrFailedGeneric": "超分推理未生成结果",
+  "favoriteImagesUpgradeSrFailed": "超分升级失败：{reason}",
+  "@favoriteImagesUpgradeSrFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "favoriteImagesOpenWorkDetail": "打开作品详情",
+  "favoriteImagesWorkAddToAlbum": "将本作全部图片加入画册",
+  "favoriteImagesWorkExportAll": "导出本作全部图片到相册",
+  "favoriteImagesWorkDeleteAll": "清空本作收藏图片",
+  "favoriteImagesWorkDeleteConfirm": "确定删除《{work}》的全部 {count} 张收藏图片吗？仅移除软件内收藏，不会影响已下载漫画或系统相册。",
+  "@favoriteImagesWorkDeleteConfirm": {
+    "placeholders": {
+      "work": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "favoriteImagesWorkGridLarge": "大封面视图",
+  "favoriteImagesWorkGridCompact": "紧凑封面视图",
+  "favoriteImagesWorkSortRecent": "按最近收藏",
+  "favoriteImagesWorkSortMost": "按收藏张数",
+  "favoriteImagesSortChapterPage": "按章节 / 页码",
+  "favoriteImagesFilterHd": "超分 HD",
+  "favoriteImagesFilterNoted": "有备注",
+  "favoriteImagesRemoveFromAlbum": "移出画册",
+  "favoriteImagesRemovedFromAlbumToast": "已将 {count} 张图片移出当前画册",
+  "@favoriteImagesRemovedFromAlbumToast": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "favoriteImagesExportArchiveTitle": "导出迁移包 (ZIP)",
+  "favoriteImagesImportArchiveTitle": "从迁移包恢复 (ZIP)",
+  "favoriteImagesArchiveProgress": "正在处理 {current} / {total}",
+  "@favoriteImagesArchiveProgress": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "favoriteImagesExportArchiveDone": "已打包 {count} 张收藏图片（{size}）",
+  "@favoriteImagesExportArchiveDone": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "favoriteImagesImportArchiveDone": "恢复完成：新增 {imported} 张，升级超分 {upgraded} 张，跳过重复 {skipped} 张",
+  "@favoriteImagesImportArchiveDone": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "upgraded": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "favoriteImagesArchiveFailed": "迁移包处理失败：{reason}",
+  "@favoriteImagesArchiveFailed": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "favoriteImagesAuditTitle": "存储体检与清理",
+  "favoriteImagesAuditHealthy": "体检完成：所有图片文件与清单均完好，无孤儿文件",
+  "favoriteImagesAuditCleanedOrphans": "已清理 {count} 个孤儿文件，释放 {size}",
+  "@favoriteImagesAuditCleanedOrphans": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "favoriteImagesAuditReportWithBroken": "已清理 {orphans} 个孤儿文件（释放 {size}），同时检测到 {broken} 条文件已丢失的失效记录，是否一并清理？",
+  "@favoriteImagesAuditReportWithBroken": {
+    "placeholders": {
+      "orphans": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      },
+      "broken": {
+        "type": "int"
+      }
+    }
+  },
+  "favoriteImagesAuditRemoveBroken": "清理失效记录",
+  "favoriteImagesAuditBrokenRemoved": "已清理 {count} 条失效记录",
+  "@favoriteImagesAuditBrokenRemoved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

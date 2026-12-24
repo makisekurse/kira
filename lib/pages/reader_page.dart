@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material3_expressive_loading_indicator/material3_expressive_loading_indicator.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -44,6 +45,7 @@ import '../utils/fling_brake_tap_guard.dart';
 import '../utils/image_load_stats.dart';
 import '../utils/network_error.dart';
 import '../utils/pica_id.dart';
+import '../utils/reader_image_saver.dart';
 import '../utils/reader_system_ui.dart';
 import '../utils/reading_history.dart';
 import '../utils/reading_stats.dart';
@@ -53,11 +55,13 @@ import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/comic_reader_settings_body.dart';
+import '../widgets/double_page_icon.dart';
 import '../widgets/image_reveal_hold.dart';
 import '../widgets/pinch_zoomable.dart';
 import '../widgets/reader_status_overlay.dart';
 import '../widgets/settings_section.dart';
 import 'chapter_comments_sheet.dart';
+import 'favorite_images/favorite_album_sheets.dart';
 import 'pica/pica_comments_sheet.dart';
 import 'pica/pica_ui_helpers.dart';
 import 'reader/chain_scroll_layout.dart';
@@ -71,6 +75,7 @@ import 'reader/reader_ncnn_sr_engine.dart';
 import 'reader/reader_quality_panel.dart';
 import 'reader/reader_restore_engine.dart';
 import 'reader/reader_spread.dart';
+import 'reader/reader_spread_viewer.dart';
 import 'reader/reader_sr_model_manager.dart';
 import 'reader/reader_sr_model_sheet.dart';
 import 'reader/reader_sr_models.dart';
@@ -1240,6 +1245,12 @@ class _ReaderPageState extends State<ReaderPage>
                       _detail!.contents.isNotEmpty &&
                       (!_isPageMode || _activeChapterEndUuid == null)
                   ? _toggleFavoriteCurrentPage
+                  : null,
+              onLongPressFavoriteImage:
+                  _detail != null &&
+                      _detail!.contents.isNotEmpty &&
+                      (!_isPageMode || _activeChapterEndUuid == null)
+                  ? _longPressFavoriteCurrentPage
                   : null,
             ),
             if (_detail != null)

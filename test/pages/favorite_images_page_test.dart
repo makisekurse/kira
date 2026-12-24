@@ -7,6 +7,7 @@ import 'package:kira/models/favorite_image.dart';
 import 'package:kira/pages/favorite_images_page.dart';
 import 'package:kira/utils/bookmark_store.dart';
 import 'package:kira/utils/favorite_image_store.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
@@ -64,24 +65,30 @@ void main() {
     );
   });
 
-  testWidgets('支持瀑布流/网格切换、按作品分组、新建画册、简繁搜索与多选删除', (tester) async {
+  testWidgets('默认按作品查看并继承原封面，支持作品内显章节页码、返回层级、画册移出与多选删除', (tester) async {
     final store = FavoriteImageStore.forTesting(rootDirectory: tempDir);
     late FavoriteImage img1;
     late FavoriteImage img2;
+    late FavoriteImageAlbum album;
     await tester.runAsync(() async {
       await BookmarkStore().ensureLoaded();
+      final coverFile = File(p.join(tempDir.path, 'frieren_cover.png'));
+      await coverFile.writeAsBytes(_tinyPng1);
+      album = await store.createAlbum('神分镜');
       img1 = await store.addImage(
         bytes: _tinyPng1,
-        context: const FavoriteImageContext(
+        context: FavoriteImageContext(
           sourceKind: FavoriteImageSourceKind.comic,
           workPathWord: 'frieren',
           workName: '葬送的芙莉蓮',
+          workCover: coverFile.path,
           chapterOrVolumeId: 'c1',
           chapterOrVolumeName: '第 1 话',
           pageNumber: 5,
           isEnhanced: true,
           enhancedLabel: 'AI 2×',
         ),
+        albumIds: [album.id],
         note: '星空分镜',
       );
       img2 = await store.addImage(
@@ -106,21 +113,54 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 默认瀑布流视图，展示两张卡片
+    // 默认直接进入「按作品查看」封面网格，且作品卡使用原封面
     expect(
-      find.byKey(const ValueKey('favorite-images-masonry-view')),
+      find.byKey(const ValueKey('favorite-work-groups-view')),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey('favorite-work-group-comic:frieren')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('favorite-work-toggle-columns')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('favorite-work-sort-menu')),
+      findsOneWidget,
+    );
+
+    // 点击进入「葬送的芙莉蓮」作品内视图：卡片底部改显章节与页码，顶部返回退回作品列表
+    await tester.tap(
+      find.byKey(const ValueKey('favorite-work-group-comic:frieren')),
+    );
+    await tester.pumpAndSettle();
     expect(
       find.byKey(ValueKey('favorite-image-card-${img1.id}')),
       findsOneWidget,
     );
+    expect(find.text('第 1 话 · 第 5 页'), findsOneWidget);
     expect(
-      find.byKey(ValueKey('favorite-image-card-${img2.id}')),
+      find.byKey(const ValueKey('favorite-work-appbar-back')),
       findsOneWidget,
     );
 
-    // 切换为整齐网格视图
+    await tester.tap(find.byKey(const ValueKey('favorite-work-appbar-back')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('favorite-work-groups-view')),
+      findsOneWidget,
+    );
+
+    // 切换到「全部」视图，验证瀑布流/网格切换、简繁搜索与专项过滤
+    await tester.tap(find.byKey(const ValueKey('favorite-filter-all')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('favorite-images-masonry-view')),
+      findsOneWidget,
+    );
+
     await tester.tap(
       find.byKey(const ValueKey('favorite-images-toggle-layout')),
     );
@@ -144,38 +184,45 @@ void main() {
       find.byKey(ValueKey('favorite-image-card-${img2.id}')),
       findsNothing,
     );
-
     await tester.enterText(
       find.byKey(const ValueKey('favorite-images-search-bar')),
       '',
     );
     await tester.pumpAndSettle();
 
-    // 切换到「按作品」分组视图
-    await tester.tap(find.byKey(const ValueKey('favorite-filter-by-work')));
+    // 进入画册视图：显示显式画册工具栏，多选支持「仅移出本画册」不删图
+    await tester.tap(find.byKey(ValueKey('favorite-album-chip-${album.id}')));
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('favorite-work-groups-view')),
+      find.byKey(const ValueKey('favorite-active-album-banner')),
       findsOneWidget,
     );
-
-    // 切回「全部」并新建画册
-    await tester.tap(find.byKey(const ValueKey('favorite-filter-all')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('favorite-new-album-chip')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('favorite-album-name-field')),
-      '名场面',
+    await tester.tap(
+      find.byKey(const ValueKey('favorite-images-enter-selection')),
     );
-    await tester.tap(find.byKey(const ValueKey('favorite-album-name-confirm')));
-    await _flushRealIo(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('favorite-image-card-${img1.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('favorite-batch-remove-from-album-btn')),
+    );
+    await _flushRealIo(
+      tester,
+      until: () =>
+          (store.findById(img1.id)?.albumIds.isEmpty ?? false) &&
+          find
+              .byKey(const ValueKey('favorite-images-enter-selection'))
+              .evaluate()
+              .isNotEmpty,
+    );
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
-    expect(store.albums.length, 1);
-    expect(store.albums.first.name, '名场面');
+    expect(store.imageCount, 2);
+    expect(store.findById(img1.id)!.albumIds, isEmpty);
 
-    // 进入多选模式并删除一张图片
+    // 切回「全部」，多选彻底删除一张图片
+    await tester.tap(find.byKey(const ValueKey('favorite-filter-all')));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('favorite-images-enter-selection')),
     );
@@ -185,7 +232,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('favorite-batch-delete-btn')));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
-    await _flushRealIo(tester);
+    await _flushRealIo(
+      tester,
+      until: () =>
+          store.imageCount == 1 &&
+          store.findById(img1.id) == null &&
+          find
+              .byKey(const ValueKey('favorite-images-enter-selection'))
+              .evaluate()
+              .isNotEmpty,
+    );
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
@@ -196,9 +252,9 @@ void main() {
 }
 
 Future<void> _flushRealIo(WidgetTester tester, {bool Function()? until}) async {
-  for (var i = 0; i < 12; i++) {
+  for (var i = 0; i < 60; i++) {
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      () => Future<void>.delayed(const Duration(milliseconds: 15)),
     );
     await tester.pump();
     if (until != null && until()) break;

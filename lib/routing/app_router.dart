@@ -186,6 +186,14 @@ class NovelReaderExtra {
   });
 }
 
+/// Extra data for [FavoriteImagesPage] route (optional direct work jump).
+class FavoriteImagesExtra {
+  final String? initialWorkGroupKey;
+  final String? initialWorkName;
+
+  const FavoriteImagesExtra({this.initialWorkGroupKey, this.initialWorkName});
+}
+
 /// Extra data for [RankingPage] route.
 class RankingExtra {
   final String? authorPathWord;
@@ -574,7 +582,15 @@ GoRouter createAppRouter() {
       GoRoute(
         path: '/favorite-images',
         name: AppRoutes.favoriteImages,
-        builder: (_, _) => const FavoriteImagesPage(),
+        builder: (_, state) {
+          final extra = state.extra is FavoriteImagesExtra
+              ? state.extra as FavoriteImagesExtra
+              : null;
+          return FavoriteImagesPage(
+            initialWorkGroupKey: extra?.initialWorkGroupKey,
+            initialWorkName: extra?.initialWorkName,
+          );
+        },
       ),
       GoRoute(
         path: '/stats',

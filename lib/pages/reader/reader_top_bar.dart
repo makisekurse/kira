@@ -16,6 +16,7 @@ class _ReaderTopBar extends StatelessWidget {
   final bool isImageFavorited;
   final bool isFavoritingImage;
   final VoidCallback? onToggleFavoriteImage;
+  final VoidCallback? onLongPressFavoriteImage;
 
   const _ReaderTopBar({
     required this.showToolbar,
@@ -32,6 +33,7 @@ class _ReaderTopBar extends StatelessWidget {
     this.isImageFavorited = false,
     this.isFavoritingImage = false,
     this.onToggleFavoriteImage,
+    this.onLongPressFavoriteImage,
   });
 
   @override
@@ -78,37 +80,20 @@ class _ReaderTopBar extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (onToggleFavoriteImage != null)
+                    if (onToggleBookmark != null)
                       IconButton(
-                        key: const ValueKey('reader-favorite-image-btn'),
+                        key: const ValueKey('reader-bookmark-btn'),
                         visualDensity: VisualDensity.compact,
-                        icon: isFavoritingImage
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: ReaderChrome.onSurface,
-                                ),
-                              )
-                            : Icon(
-                                isImageFavorited
-                                    ? Icons.favorite
-                                    : Icons.favorite_border,
-                                color: isImageFavorited
-                                    ? const Color(0xFFFF6B8B)
-                                    : ReaderChrome.onSurface,
-                              ),
-                        tooltip: isImageFavorited
-                            ? AppLocalizations.of(
-                                context,
-                              )!.readerFavoriteImageRemove
-                            : AppLocalizations.of(
-                                context,
-                              )!.readerFavoriteImageAdd,
-                        onPressed: isFavoritingImage
-                            ? null
-                            : onToggleFavoriteImage,
+                        icon: Icon(
+                          isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+                          color: isBookmarked
+                              ? Colors.amberAccent
+                              : ReaderChrome.onSurface,
+                        ),
+                        tooltip: isBookmarked
+                            ? AppLocalizations.of(context)!.bookmarkRemove
+                            : AppLocalizations.of(context)!.bookmarkAdd,
+                        onPressed: onToggleBookmark,
                       ),
                     if (onOpenImageViewer != null)
                       IconButton(
@@ -127,8 +112,8 @@ class _ReaderTopBar extends StatelessWidget {
                       IconButton(
                         key: const ValueKey('reader-quick-pairing-btn'),
                         visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          Icons.view_week_outlined,
+                        icon: DoublePageIcon(
+                          size: 22,
                           color: quickPairingActive
                               ? Theme.of(context).colorScheme.primary
                               : ReaderChrome.onSurface,
@@ -157,19 +142,42 @@ class _ReaderTopBar extends StatelessWidget {
                         tooltip: AppLocalizations.of(context)!.readerRefresh,
                         onPressed: isRefreshing ? null : onRefresh,
                       ),
-                    if (onToggleBookmark != null)
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          isBookmarked ? Icons.bookmark : Icons.bookmark_border,
-                          color: isBookmarked
-                              ? Colors.amberAccent
-                              : ReaderChrome.onSurface,
+                    if (onToggleFavoriteImage != null)
+                      GestureDetector(
+                        onLongPress: isFavoritingImage
+                            ? null
+                            : onLongPressFavoriteImage,
+                        child: IconButton(
+                          key: const ValueKey('reader-favorite-image-btn'),
+                          visualDensity: VisualDensity.compact,
+                          icon: isFavoritingImage
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: ReaderChrome.onSurface,
+                                  ),
+                                )
+                              : Icon(
+                                  isImageFavorited
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  color: isImageFavorited
+                                      ? const Color(0xFFFF6B8B)
+                                      : ReaderChrome.onSurface,
+                                ),
+                          tooltip: isImageFavorited
+                              ? AppLocalizations.of(
+                                  context,
+                                )!.readerFavoriteImageRemove
+                              : AppLocalizations.of(
+                                  context,
+                                )!.readerFavoriteImageAdd,
+                          onPressed: isFavoritingImage
+                              ? null
+                              : onToggleFavoriteImage,
                         ),
-                        tooltip: isBookmarked
-                            ? AppLocalizations.of(context)!.bookmarkRemove
-                            : AppLocalizations.of(context)!.bookmarkAdd,
-                        onPressed: onToggleBookmark,
                       ),
                   ],
                 ),

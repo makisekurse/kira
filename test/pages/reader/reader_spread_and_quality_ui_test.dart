@@ -231,10 +231,35 @@ void main() {
 
       final quickBtn = find.byKey(const ValueKey('reader-quick-pairing-btn'));
       expect(quickBtn, findsOneWidget);
+
+      // 顶栏按钮位置验证：书签按钮在左，收藏红心按钮在最右侧热区；双页图标不再使用三栏 view_week。
+      final bookmarkPos = tester.getCenter(
+        find.byKey(const ValueKey('reader-bookmark-btn')),
+      );
+      final favoritePos = tester.getCenter(
+        find.byKey(const ValueKey('reader-favorite-image-btn')),
+      );
+      expect(bookmarkPos.dx, lessThan(favoritePos.dx));
+      expect(find.byIcon(Icons.view_week_outlined), findsNothing);
+
       await tester.tap(quickBtn);
       await tester.pumpAndSettle();
 
-      // Default selection pairs page 1 and page 2 (LTR: left=1, right=2).
+      // 打开自定义双页默认按从右到左（日漫）顺序：左=第 2 页、右=第 1 页。
+      expect(find.text('左 · 第 2 页'), findsOneWidget);
+      expect(find.text('右 · 第 1 页'), findsOneWidget);
+
+      // 点击预览窗口可直接零延迟秒开全屏双页查看器，并在查看器内互换左右后同步回弹层。
+      await tester.tap(find.byKey(const ValueKey('custom-spread-preview-tap')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reader-spread-viewer-page')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('spread-viewer-swap')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('spread-viewer-close')));
+      await tester.pumpAndSettle();
       expect(find.text('左 · 第 1 页'), findsOneWidget);
       expect(find.text('右 · 第 2 页'), findsOneWidget);
 
@@ -252,7 +277,7 @@ void main() {
       );
       expect(viewBtnEnabled.onPressed, isNotNull);
 
-      // Step right back to page 2, swap left/right, and apply to reading.
+      // Step right back to page 2, swap left/right (back to 2|1), and apply to reading.
       await tester.tap(find.byKey(const ValueKey('custom-spread-right-dec')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('custom-spread-swap-btn')));

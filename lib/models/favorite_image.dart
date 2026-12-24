@@ -76,6 +76,9 @@ class FavoriteImageContext {
   final String chapterOrVolumeName;
   final int pageNumber;
   final int? spreadEndPageNumber;
+
+  /// 跨页拼图的视觉左右顺序标记（如 `'2-1'` 表示左第2页、右第1页；单页或历史记录为空串）。
+  final String spreadVisualOrder;
   final String sourceIdentity;
   final bool isEnhanced;
   final String? enhancedLabel;
@@ -90,6 +93,7 @@ class FavoriteImageContext {
     required this.chapterOrVolumeName,
     required this.pageNumber,
     this.spreadEndPageNumber,
+    this.spreadVisualOrder = '',
     this.sourceIdentity = '',
     this.isEnhanced = false,
     this.enhancedLabel,
@@ -98,9 +102,8 @@ class FavoriteImageContext {
   bool get isSpreadStitch =>
       spreadEndPageNumber != null && spreadEndPageNumber != pageNumber;
 
-  /// 为当前上下文生成稳定的去重键，避免同图反复落盘冗余副本。
-  String get sourceKey {
-    final quality = isEnhanced ? 'sr' : 'orig';
+  /// 跨画质（原图 / 超分）共享的逻辑内容标识键，用于同页原图平滑升级为超分版而不留双份副本。
+  String get logicalIdentityKey {
     if (sourceKind == FavoriteImageSourceKind.novel) {
       final identity = sourceIdentity.trim().isNotEmpty
           ? sha256
@@ -108,16 +111,22 @@ class FavoriteImageContext {
                 .toString()
                 .substring(0, 16)
           : '$pageNumber';
-      return 'novel:$workPathWord:$chapterOrVolumeId:$identity:$quality';
+      return 'novel:$workPathWord:$chapterOrVolumeId:$identity';
     }
     if (isSpreadStitch) {
       final a = pageNumber;
       final b = spreadEndPageNumber!;
       final first = a <= b ? a : b;
       final second = a <= b ? b : a;
-      return 'comic:$chapterOrVolumeId:$first+$second:spread:$quality';
+      return 'comic:$chapterOrVolumeId:$first+$second:spread';
     }
-    return 'comic:$chapterOrVolumeId:$pageNumber:$quality';
+    return 'comic:$chapterOrVolumeId:$pageNumber';
+  }
+
+  /// 为当前上下文生成稳定的去重键，避免同图反复落盘冗余副本。
+  String get sourceKey {
+    final quality = isEnhanced ? 'sr' : 'orig';
+    return '$logicalIdentityKey:$quality';
   }
 
   FavoriteImageContext copyWith({
@@ -126,6 +135,7 @@ class FavoriteImageContext {
     String? group,
     String? chapterOrVolumeName,
     int? spreadEndPageNumber,
+    String? spreadVisualOrder,
     bool? isEnhanced,
     String? enhancedLabel,
     bool clearEnhancedLabel = false,
@@ -140,6 +150,7 @@ class FavoriteImageContext {
       chapterOrVolumeName: chapterOrVolumeName ?? this.chapterOrVolumeName,
       pageNumber: pageNumber,
       spreadEndPageNumber: spreadEndPageNumber ?? this.spreadEndPageNumber,
+      spreadVisualOrder: spreadVisualOrder ?? this.spreadVisualOrder,
       sourceIdentity: sourceIdentity,
       isEnhanced: isEnhanced ?? this.isEnhanced,
       enhancedLabel: clearEnhancedLabel
@@ -171,6 +182,9 @@ class FavoriteImage {
   final String chapterOrVolumeName;
   final int pageNumber;
   final int? spreadEndPageNumber;
+
+  /// 跨页拼图的视觉左右顺序标记（如 `'2-1'` 表示左第2页、右第1页；单页或历史记录为空串）。
+  final String spreadVisualOrder;
   final List<String> albumIds;
   final String note;
   final DateTime createdAt;
@@ -194,6 +208,7 @@ class FavoriteImage {
     required this.chapterOrVolumeName,
     required this.pageNumber,
     this.spreadEndPageNumber,
+    this.spreadVisualOrder = '',
     this.albumIds = const [],
     this.note = '',
     required this.createdAt,
@@ -202,6 +217,27 @@ class FavoriteImage {
 
   bool get isSpreadStitch =>
       spreadEndPageNumber != null && spreadEndPageNumber != pageNumber;
+
+  /// 去除末尾画质后缀（`:orig` / `:sr`）后的逻辑身份键，用于原图与超分图去重合并。
+  String get logicalIdentityKey {
+    if (sourceKey.endsWith(':sr')) {
+      return sourceKey.substring(0, sourceKey.length - 3);
+    }
+    if (sourceKey.endsWith(':orig')) {
+      return sourceKey.substring(0, sourceKey.length - 5);
+    }
+    if (sourceKind == FavoriteImageSourceKind.comic) {
+      if (isSpreadStitch) {
+        final a = pageNumber;
+        final b = spreadEndPageNumber!;
+        final first = a <= b ? a : b;
+        final second = a <= b ? b : a;
+        return 'comic:$chapterOrVolumeId:$first+$second:spread';
+      }
+      return 'comic:$chapterOrVolumeId:$pageNumber';
+    }
+    return sourceKey;
+  }
 
   double get aspectRatio {
     if (width > 0 && height > 0) return width / height;
@@ -220,14 +256,17 @@ class FavoriteImage {
       workName.trim().isNotEmpty ? workName.trim() : workPathWord;
 
   FavoriteImage copyWith({
+    String? sourceKey,
     String? fileName,
     int? fileSize,
     int? width,
     int? height,
     bool? isEnhanced,
     String? enhancedLabel,
+    bool clearEnhancedLabel = false,
     String? workName,
     String? workCover,
+    String? spreadVisualOrder,
     List<String>? albumIds,
     String? note,
     DateTime? updatedAt,
@@ -235,13 +274,15 @@ class FavoriteImage {
     return FavoriteImage(
       id: id,
       sourceKind: sourceKind,
-      sourceKey: sourceKey,
+      sourceKey: sourceKey ?? this.sourceKey,
       fileName: fileName ?? this.fileName,
       fileSize: fileSize ?? this.fileSize,
       width: width ?? this.width,
       height: height ?? this.height,
       isEnhanced: isEnhanced ?? this.isEnhanced,
-      enhancedLabel: enhancedLabel ?? this.enhancedLabel,
+      enhancedLabel: clearEnhancedLabel
+          ? null
+          : (enhancedLabel ?? this.enhancedLabel),
       workPathWord: workPathWord,
       workName: workName ?? this.workName,
       workCover: workCover ?? this.workCover,
@@ -250,6 +291,7 @@ class FavoriteImage {
       chapterOrVolumeName: chapterOrVolumeName,
       pageNumber: pageNumber,
       spreadEndPageNumber: spreadEndPageNumber,
+      spreadVisualOrder: spreadVisualOrder ?? this.spreadVisualOrder,
       albumIds: albumIds != null
           ? List<String>.unmodifiable(albumIds)
           : this.albumIds,
@@ -294,6 +336,7 @@ class FavoriteImage {
       spreadEndPageNumber: spreadEnd != null && spreadEnd > 0
           ? spreadEnd
           : null,
+      spreadVisualOrder: jsonString(json, 'spreadVisualOrder'),
       albumIds: List<String>.unmodifiable(albumIds),
       note: jsonString(json, 'note'),
       createdAt: created,
@@ -320,6 +363,7 @@ class FavoriteImage {
     'chapterOrVolumeName': chapterOrVolumeName,
     'pageNumber': pageNumber,
     if (spreadEndPageNumber != null) 'spreadEndPageNumber': spreadEndPageNumber,
+    if (spreadVisualOrder.isNotEmpty) 'spreadVisualOrder': spreadVisualOrder,
     if (albumIds.isNotEmpty) 'albumIds': albumIds,
     if (note.isNotEmpty) 'note': note,
     'createdAt': createdAt.toIso8601String(),

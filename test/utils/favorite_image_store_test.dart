@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kira/models/chapter.dart';
 import 'package:kira/models/favorite_image.dart';
 import 'package:kira/utils/bookmark_store.dart';
+import 'package:kira/utils/favorite_image_archive.dart';
 import 'package:kira/utils/favorite_image_bookmark_importer.dart';
 import 'package:kira/utils/favorite_image_stitcher.dart';
 import 'package:kira/utils/favorite_image_store.dart';
+import 'package:kira/utils/reader_image_saver.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,7 +54,7 @@ void main() {
   });
 
   group('FavoriteImageStore', () {
-    test('保存原图与超分图、探测宽高并跨实例冷启动恢复', () async {
+    test('保存原图、同页超分平滑原地升级（保留备注/画册并删旧文件）并跨冷启动恢复', () async {
       final store = FavoriteImageStore.forTesting(rootDirectory: tempDir);
       final origBytes = await _createSolidPng(40, 60, 0xFF336699);
       final srBytes = await _createSolidPng(80, 120, 0xFFCC4422);
@@ -66,38 +68,126 @@ void main() {
         pageNumber: 7,
       );
 
+      final album = await store.createAlbum('神分镜');
       final savedOrig = await store.addImage(
         bytes: origBytes,
         context: baseCtx,
+        albumIds: [album.id],
+        note: '原图备注',
       );
+      final oldFile = store.resolveFile(savedOrig)!;
       expect(savedOrig.width, 40);
       expect(savedOrig.height, 60);
       expect(savedOrig.isEnhanced, isFalse);
-      expect(savedOrig.fileName.endsWith('.png'), isTrue);
-      expect(store.resolveFile(savedOrig)!.existsSync(), isTrue);
+      expect(oldFile.existsSync(), isTrue);
 
       // 同一页同画质去重返回原记录
       final dup = await store.addImage(bytes: origBytes, context: baseCtx);
       expect(dup.id, savedOrig.id);
       expect(store.imageCount, 1);
 
-      // 同一页超分图使用独立 sourceKey，可与原图区分且优先查出超分版
-      final savedSr = await store.addImage(
+      // 同一页再收超分版：原地升级替换原图文件，不留双份重复且保留备注与画册
+      final upsert = await store.upsertImage(
         bytes: srBytes,
         context: baseCtx.copyWith(isEnhanced: true, enhancedLabel: 'AI 2×'),
       );
-      expect(savedSr.isEnhanced, isTrue);
-      expect(savedSr.width, 80);
-      expect(savedSr.height, 120);
-      expect(store.imageCount, 2);
-      expect(store.findComicPage('chap-1', 7)?.id, savedSr.id);
+      expect(upsert.upgradedToEnhanced, isTrue);
+      expect(upsert.image.id, savedOrig.id);
+      expect(upsert.image.isEnhanced, isTrue);
+      expect(upsert.image.width, 80);
+      expect(upsert.image.height, 120);
+      expect(upsert.image.note, '原图备注');
+      expect(upsert.image.albumIds, [album.id]);
+      expect(store.imageCount, 1);
+      expect(oldFile.existsSync(), isFalse);
+      expect(store.resolveFile(upsert.image)!.existsSync(), isTrue);
+      expect(store.findComicPage('chap-1', 7)?.id, savedOrig.id);
 
       // 重建新实例验证冷启动持久化恢复
       final reloaded = FavoriteImageStore.forTesting(rootDirectory: tempDir);
       await reloaded.ensureLoaded();
-      expect(reloaded.imageCount, 2);
-      expect(reloaded.totalBytes, origBytes.length + srBytes.length);
-      expect(reloaded.findById(savedSr.id)?.enhancedLabel, 'AI 2×');
+      expect(reloaded.imageCount, 1);
+      expect(reloaded.totalBytes, srBytes.length);
+      expect(reloaded.findById(savedOrig.id)?.enhancedLabel, 'AI 2×');
+      expect(
+        reloaded.countForWork(FavoriteImageSourceKind.comic, 'chainsaw'),
+        1,
+      );
+    });
+
+    test('跨页拼图互换左右顺序原地覆盖更新，且支持移出画册、删除撤销与孤儿文件清理', () async {
+      final store = FavoriteImageStore.forTesting(rootDirectory: tempDir);
+      final ltrBytes = await _createSolidPng(100, 60, 0xFF112233);
+      final rtlBytes = await _createSolidPng(100, 60, 0xFF445566);
+      final album = await store.createAlbum('跨页合集');
+
+      final first = await store.upsertImage(
+        bytes: ltrBytes,
+        context: const FavoriteImageContext(
+          sourceKind: FavoriteImageSourceKind.comic,
+          workPathWord: 'frieren',
+          workName: '葬送的芙莉莲',
+          chapterOrVolumeId: 'ch-1',
+          chapterOrVolumeName: '第 1 话',
+          pageNumber: 4,
+          spreadEndPageNumber: 5,
+          spreadVisualOrder: '4-5',
+        ),
+        albumIds: [album.id],
+        note: '跨页名场面',
+      );
+      expect(first.image.spreadVisualOrder, '4-5');
+
+      // 互换左右为 RTL (5-4) 覆盖更新，不新增重复项且保留备注与画册
+      final second = await store.upsertImage(
+        bytes: rtlBytes,
+        context: const FavoriteImageContext(
+          sourceKind: FavoriteImageSourceKind.comic,
+          workPathWord: 'frieren',
+          workName: '葬送的芙莉莲',
+          chapterOrVolumeId: 'ch-1',
+          chapterOrVolumeName: '第 1 话',
+          pageNumber: 4,
+          spreadEndPageNumber: 5,
+          spreadVisualOrder: '5-4',
+        ),
+      );
+      expect(second.replacedSpreadOrder, isTrue);
+      expect(second.image.id, first.image.id);
+      expect(second.image.spreadVisualOrder, '5-4');
+      expect(second.image.note, '跨页名场面');
+      expect(second.image.albumIds, [album.id]);
+      expect(store.imageCount, 1);
+
+      // 仅移出画册不删图
+      final removedCount = await store.removeImagesFromAlbum([
+        second.image.id,
+      ], album.id);
+      expect(removedCount, 1);
+      expect(store.findById(second.image.id)!.albumIds, isEmpty);
+      expect(store.imageCount, 1);
+
+      // 模拟孤儿文件与孤儿封面体检清理
+      final orphanFile = File(p.join(tempDir.path, 'files', 'orphan.png'));
+      await orphanFile.writeAsBytes(ltrBytes);
+      final orphanCover = File(p.join(tempDir.path, 'covers', 'cov_ghost.img'));
+      await orphanCover.parent.create(recursive: true);
+      await orphanCover.writeAsBytes(ltrBytes);
+
+      final audit = await store.auditAndCleanStorage();
+      expect(audit.orphanFilesRemoved, 1);
+      expect(audit.orphanCoversRemoved, 1);
+      expect(audit.missingFileRecords, 0);
+      expect(orphanFile.existsSync(), isFalse);
+      expect(orphanCover.existsSync(), isFalse);
+
+      // 删除后撤销原样恢复
+      final snapshot = store.findById(second.image.id)!;
+      await store.removeById(snapshot.id);
+      expect(store.imageCount, 0);
+      await store.restoreImage(snapshot: snapshot, bytes: rtlBytes);
+      expect(store.imageCount, 1);
+      expect(store.findById(snapshot.id)?.note, '跨页名场面');
     });
 
     test('画册增删改、多画册绑定、备注编辑与删画册不删图', () async {
@@ -141,6 +231,79 @@ void main() {
       expect(removed, isTrue);
       expect(store.imageCount, 0);
       expect(store.resolveFile(img)!.existsSync(), isFalse);
+    });
+
+    test('整库 ZIP 导出与增量恢复完整保留画册、备注、离线封面并自动升级超分', () async {
+      final srcDir = await Directory.systemTemp.createTemp('kira_zip_src_');
+      final dstDir = await Directory.systemTemp.createTemp('kira_zip_dst_');
+      final zipPath = p.join(tempDir.path, 'backup.zip');
+      try {
+        final srcStore = FavoriteImageStore.forTesting(rootDirectory: srcDir);
+        final hdBytes = await _createSolidPng(80, 100, 0xFF884422);
+        final coverBytes = await _createSolidPng(30, 40, 0xFF228844);
+        final alb = await srcStore.createAlbum('彩页精选');
+        final img = await srcStore.addImage(
+          bytes: hdBytes,
+          context: const FavoriteImageContext(
+            sourceKind: FavoriteImageSourceKind.comic,
+            workPathWord: 'op',
+            workName: '海贼王',
+            chapterOrVolumeId: 'c100',
+            chapterOrVolumeName: '第 100 话',
+            pageNumber: 8,
+            isEnhanced: true,
+            enhancedLabel: 'AI 2×',
+          ),
+          albumIds: [alb.id],
+          note: '伟大航路',
+        );
+        await srcStore.saveWorkCoverBytes(img.workGroupKey, coverBytes);
+
+        final exported = await FavoriteImageArchive.exportToZip(
+          store: srcStore,
+          outputPath: zipPath,
+        );
+        expect(exported.imageCount, 1);
+        expect(exported.coverCount, 1);
+        expect(File(zipPath).existsSync(), isTrue);
+
+        // 目标库先放同页原图，恢复时应自动升级为超分并合并画册/封面
+        final dstStore = FavoriteImageStore.forTesting(rootDirectory: dstDir);
+        final origBytes = await _createSolidPng(40, 50, 0xFF111111);
+        await dstStore.addImage(
+          bytes: origBytes,
+          context: const FavoriteImageContext(
+            sourceKind: FavoriteImageSourceKind.comic,
+            workPathWord: 'op',
+            workName: '海贼王',
+            chapterOrVolumeId: 'c100',
+            chapterOrVolumeName: '第 100 话',
+            pageNumber: 8,
+          ),
+        );
+
+        final imported = await FavoriteImageArchive.importFromZip(
+          store: dstStore,
+          zipPath: zipPath,
+        );
+        expect(imported.upgraded, 1);
+        expect(imported.albumsCreated, 1);
+        expect(dstStore.imageCount, 1);
+        expect(dstStore.images.first.isEnhanced, isTrue);
+        expect(dstStore.images.first.note, '伟大航路');
+        expect(
+          dstStore.resolveCachedWorkCoverSync(img.workGroupKey)?.existsSync(),
+          isTrue,
+        );
+
+        expect(
+          ReaderImageSaver.exportBaseNameForFavorite(dstStore.images.first),
+          '海贼王_第 100 话_P8',
+        );
+      } finally {
+        if (await srcDir.exists()) await srcDir.delete(recursive: true);
+        if (await dstDir.exists()) await dstDir.delete(recursive: true);
+      }
     });
 
     test('损坏的 manifest_v1.json 不会被写入覆盖', () async {

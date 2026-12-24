@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/favorite_image.dart';
+import '../../models/sr_queue_models.dart';
 import '../../models/user_manager.dart';
 import '../../routing/app_router.dart';
 import '../../theme/app_radius.dart';
@@ -16,10 +17,12 @@ import '../../theme/app_spacing.dart';
 import '../../theme/reader_chrome.dart';
 import '../../utils/adaptive_motion.dart';
 import '../../utils/app_logger.dart';
+import '../../utils/favorite_image_bookmark_importer.dart';
 import '../../utils/favorite_image_store.dart';
 import '../../utils/network_error.dart';
 import '../../utils/reader_image_saver.dart';
 import '../../utils/share_origin.dart';
+import '../../utils/sr_queue_manager.dart';
 import '../../utils/toast.dart';
 import '../../widgets/app_confirm_dialog.dart';
 import '../../widgets/app_hero.dart';
@@ -28,7 +31,8 @@ import 'favorite_album_sheets.dart';
 /// 收藏图片的黑底沉浸式全屏画廊欣赏器。
 ///
 /// 支持左右滑动连看、单击隐去 UI 纯享画作、双指缩放与双击 2.5× 放大、
-/// 横图自动旋转与手动旋转、编辑备注、画册归类、导出相册、分享与一键跳回原话。
+/// 横图自动旋转与左右旋转/复位、编辑备注、画册归类、原图一键 AI 超分原地升级、
+/// 按作品分相册导出、分享、删除撤销、以及一键跳回原话或作品详情页。
 class FavoriteImageGalleryViewer extends StatefulWidget {
   const FavoriteImageGalleryViewer({
     super.key,
@@ -55,6 +59,8 @@ class _FavoriteImageGalleryViewerState
   bool _showChrome = true;
   bool _currentZoomed = false;
   bool _exporting = false;
+  bool _upgradingSr = false;
+  int _resetSignal = 0;
   final Map<String, int> _manualRotations = {};
 
   @override
@@ -127,6 +133,123 @@ class _FavoriteImageGalleryViewerState
     });
   }
 
+  void _resetCurrentTransform() {
+    final img = _currentImage;
+    if (img == null) return;
+    setState(() {
+      _manualRotations.remove(img.id);
+      _resetSignal++;
+    });
+  }
+
+  /// 为当前非超分收藏图一键执行原地超分升级（优先命中磁盘超分缓存，否则直接本地推理）。
+  Future<void> _upgradeCurrentToHd() async {
+    final img = _currentImage;
+    if (img == null || img.isEnhanced || _upgradingSr) return;
+    final l10n = AppLocalizations.of(context)!;
+    final file = widget.store.resolveFile(img);
+    if (file == null || !await file.exists()) {
+      if (mounted) {
+        showToast(context, l10n.favoriteImagesFileMissing, isError: true);
+      }
+      return;
+    }
+    setState(() => _upgradingSr = true);
+    try {
+      final profile =
+          await FavoriteImageBookmarkImporter.resolveActiveSrProfile();
+      if (!mounted) return;
+      if (profile == null) {
+        showToast(
+          context,
+          l10n.favoriteImagesUpgradeSrUnavailable,
+          isError: true,
+        );
+        return;
+      }
+
+      final srQueue = SrQueueManager.instance;
+      await srQueue.init();
+
+      Uint8List? upgradedBytes;
+      String label = profile.shortLabel;
+
+      // 若是普通单页漫画图，优先秒取该话已有的磁盘超分缓存，免去重复推理。
+      if (img.sourceKind == FavoriteImageSourceKind.comic &&
+          !img.isSpreadStitch &&
+          img.canJumpToReader) {
+        await srQueue.diskCache.loadChapterAllProfiles(
+          img.workPathWord,
+          img.chapterOrVolumeId,
+        );
+        final hit = srQueue.diskCache.peekBestCachedPageSync(
+          img.workPathWord,
+          img.chapterOrVolumeId,
+          img.pageNumber - 1,
+          preferredProfileId: profile.id,
+        );
+        if (hit != null && await hit.file.exists()) {
+          upgradedBytes = await hit.file.readAsBytes();
+          label = hit.reusedOtherProfile ? hit.profileId : profile.shortLabel;
+        }
+      }
+
+      if (upgradedBytes == null) {
+        final result = await srQueue.requestForegroundPage(
+          SrPageSpec(
+            comicPathWord: '__favorite_upgrade__',
+            comicName: img.displayWorkName,
+            chapterUuid: img.id,
+            chapterName: img.chapterOrVolumeName,
+            pageIndex: 0,
+            totalPages: 1,
+            imageSource: file.path,
+            isDownloaded: true,
+            profile: profile,
+            onlyLowRes: false,
+          ),
+        );
+        final outFile = result.file;
+        if (outFile == null || !await outFile.exists()) {
+          throw StateError(
+            result.error ?? l10n.favoriteImagesUpgradeSrFailedGeneric,
+          );
+        }
+        upgradedBytes = await outFile.readAsBytes();
+      }
+
+      if (!mounted) return;
+      await widget.store.replaceImageBytes(
+        img.id,
+        bytes: upgradedBytes,
+        isEnhanced: true,
+        enhancedLabel: label,
+      );
+      if (mounted) {
+        showToast(context, l10n.favoriteImagesUpgradedToHd);
+      }
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'favorite_gallery.upgrade_sr',
+        ),
+      );
+      if (mounted) {
+        showToast(
+          context,
+          l10n.favoriteImagesUpgradeSrFailed(
+            NetworkError.message(error, l10n: l10n),
+          ),
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _upgradingSr = false);
+    }
+  }
+
   Future<void> _exportCurrent() async {
     final img = _currentImage;
     if (img == null || _exporting) return;
@@ -152,7 +275,11 @@ class _FavoriteImageGalleryViewerState
       }
       final bytes = await file.readAsBytes();
       if (!mounted) return;
-      await ReaderImageSaver.save(bytes);
+      await ReaderImageSaver.save(
+        bytes,
+        album: ReaderImageSaver.albumForWork(img.displayWorkName),
+        fileBaseName: ReaderImageSaver.exportBaseNameForFavorite(img),
+      );
       if (mounted) showToast(context, l10n.readerImageSaved);
     } catch (error, stack) {
       unawaited(
@@ -227,8 +354,71 @@ class _FavoriteImageGalleryViewerState
       confirmLabel: l10n.deleteButton,
     );
     if (!ok || !mounted) return;
+
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    Uint8List? undoBytes;
+    final file = widget.store.resolveFile(img);
+    if (file != null && await file.exists()) {
+      try {
+        undoBytes = await file.readAsBytes();
+      } catch (_) {}
+    }
+
+    final deletedIndex = _currentIndex;
     await widget.store.removeById(img.id);
-    if (mounted) showToast(context, l10n.favoriteImagesDeletedToast(1));
+    if (messenger == null || undoBytes == null) {
+      if (mounted) showToast(context, l10n.favoriteImagesDeletedToast(1));
+      return;
+    }
+    final bytesCopy = undoBytes;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(l10n.favoriteImagesDeletedToast(1)),
+          action: SnackBarAction(
+            label: l10n.undoButton,
+            onPressed: () {
+              unawaited(
+                widget.store.restoreImage(snapshot: img, bytes: bytesCopy).then(
+                  (_) {
+                    if (!mounted) return;
+                    if (!_imageIds.contains(img.id)) {
+                      final insertAt = deletedIndex.clamp(0, _imageIds.length);
+                      setState(() {
+                        _imageIds = [..._imageIds]..insert(insertAt, img.id);
+                      });
+                    }
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openWorkDetail(FavoriteImage img) async {
+    if (img.workPathWord.trim().isEmpty) return;
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (!mounted) return;
+    if (img.sourceKind == FavoriteImageSourceKind.novel) {
+      await context.pushNamed(
+        AppRoutes.novelDetail,
+        pathParameters: {'pathWord': img.workPathWord},
+      );
+    } else {
+      await context.pushNamed(
+        AppRoutes.comicDetail,
+        pathParameters: {'pathWord': img.workPathWord},
+      );
+    }
+    if (mounted) {
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+      );
+    }
   }
 
   Future<void> _jumpToSource(FavoriteImage img) async {
@@ -305,6 +495,7 @@ class _FavoriteImageGalleryViewerState
                 image: img,
                 file: widget.store.resolveFile(img),
                 quarterTurns: _quarterTurnsFor(img),
+                resetSignal: index == _currentIndex ? _resetSignal : 0,
                 onSingleTap: () => setState(() => _showChrome = !_showChrome),
                 onZoomChanged: (zoomed) {
                   if (index == _currentIndex &&
@@ -417,7 +608,46 @@ class _FavoriteImageGalleryViewerState
               ],
               const Spacer(),
               if (current != null) ...[
+                if (!current.isEnhanced)
+                  IconButton(
+                    key: const ValueKey('gallery-upgrade-sr-btn'),
+                    visualDensity: VisualDensity.compact,
+                    icon: _upgradingSr
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: ReaderChrome.onSurface,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.auto_awesome,
+                            color: ReaderChrome.onSurface,
+                          ),
+                    tooltip: l10n.favoriteImagesUpgradeSrTooltip,
+                    onPressed: _upgradingSr ? null : _upgradeCurrentToHd,
+                  ),
                 IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.center_focus_strong,
+                    color: ReaderChrome.onSurface,
+                  ),
+                  tooltip: l10n.resetButton,
+                  onPressed: _resetCurrentTransform,
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.rotate_left,
+                    color: ReaderChrome.onSurface,
+                  ),
+                  tooltip: l10n.readerRotateLeft,
+                  onPressed: () => _rotateCurrent(-1),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
                   icon: const Icon(
                     Icons.rotate_right,
                     color: ReaderChrome.onSurface,
@@ -426,6 +656,7 @@ class _FavoriteImageGalleryViewerState
                   onPressed: () => _rotateCurrent(1),
                 ),
                 IconButton(
+                  visualDensity: VisualDensity.compact,
                   icon: const Icon(
                     Icons.info_outline,
                     color: ReaderChrome.onSurface,
@@ -459,6 +690,7 @@ class _FavoriteImageGalleryViewerState
         for (final a in widget.store.albums)
           if (a.id == aid) a.name,
     ];
+    final canOpenDetail = img.workPathWord.trim().isNotEmpty;
 
     return DecoratedBox(
       decoration: const BoxDecoration(
@@ -484,30 +716,53 @@ class _FavoriteImageGalleryViewerState
               Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          img.displayWorkName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: ReaderChrome.onSurface,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
+                    child: InkWell(
+                      key: const ValueKey('gallery-open-work-detail'),
+                      borderRadius: AppRadius.smR,
+                      onTap: canOpenDetail ? () => _openWorkDetail(img) : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    img.displayWorkName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: ReaderChrome.onSurface,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                if (canOpenDetail) ...[
+                                  const SizedBox(width: 2),
+                                  const Icon(
+                                    Icons.chevron_right,
+                                    size: 16,
+                                    color: ReaderChrome.onSurfaceMuted,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitleParts.join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: ReaderChrome.onSurfaceMuted,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitleParts.join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: ReaderChrome.onSurfaceMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                   if (img.canJumpToReader) ...[
@@ -672,6 +927,7 @@ class _ZoomableGallerySlide extends StatefulWidget {
     required this.image,
     required this.file,
     required this.quarterTurns,
+    required this.resetSignal,
     required this.onSingleTap,
     required this.onZoomChanged,
   });
@@ -679,6 +935,7 @@ class _ZoomableGallerySlide extends StatefulWidget {
   final FavoriteImage image;
   final File? file;
   final int quarterTurns;
+  final int resetSignal;
   final VoidCallback onSingleTap;
   final ValueChanged<bool> onZoomChanged;
 
@@ -700,7 +957,8 @@ class _ZoomableGallerySlideState extends State<_ZoomableGallerySlide> {
   @override
   void didUpdateWidget(covariant _ZoomableGallerySlide oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.quarterTurns != widget.quarterTurns) {
+    if (oldWidget.quarterTurns != widget.quarterTurns ||
+        oldWidget.resetSignal != widget.resetSignal) {
       _transform.value = Matrix4.identity();
     }
   }
@@ -759,6 +1017,9 @@ class _ZoomableGallerySlideState extends State<_ZoomableGallerySlide> {
                           tag: 'favorite-image-${widget.image.id}',
                           child: Image.file(
                             file,
+                            key: ValueKey(
+                              'gallery-file-${widget.image.fileName}',
+                            ),
                             fit: BoxFit.contain,
                             gaplessPlayback: true,
                             errorBuilder: (_, _, _) => const Icon(

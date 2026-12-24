@@ -832,36 +832,41 @@ extension _ReaderChapterData on _ReaderPageState {
   }
 
   /// 从漫画详情本地缓存读取漫画名、封面、标签与分组（纯缓存读取，无网络请求）。
-  /// 分组缺失时回退到 widget.group（详情页入口会传入当前选中分组）。
+  /// 缓存缺失或过期时依次回退到本地下载元数据与书签分组元数据，确保离线收藏也能拿到原封面。
   /// 顺带填充 [_statsComicMetaByPath]，供图片加载统计埋点复用。
   Future<({String comicName, String cover, String group, List<String> tags})>
   _comicMetaFromCache() async {
     final fallbackGroup = _activeGroup?.trim() ?? '';
+    String resolvedName = '';
+    String resolvedCover = '';
+    String resolvedGroup = fallbackGroup;
+    var tags = const <String>[];
     try {
       final data = await ComicDetailRepository(widget.pathWord).loadFromCache();
       final comic = data?.comic;
       final cachedGroup = data?.selectedGroup.trim() ?? '';
       if (cachedGroup.isNotEmpty) _cachedSelectedGroup = cachedGroup;
-      final name = comic?.name ?? '';
-      if (name.isNotEmpty) _cachedComicName = name;
+      if (resolvedGroup.isEmpty && cachedGroup.isNotEmpty) {
+        resolvedGroup = cachedGroup;
+      }
+      final name = comic?.name.trim() ?? '';
+      if (name.isNotEmpty) {
+        resolvedName = name;
+        _cachedComicName = name;
+      }
+      final cover = comic?.cover.trim() ?? '';
+      if (cover.isNotEmpty) {
+        resolvedCover = cover;
+      }
       // 显式类别避免 ?. 链推断为 List<dynamic>
-      var tags = const <String>[];
       if (comic != null) {
         tags = comic.themes
             .where((t) => t.name.isNotEmpty)
             .map((t) => t.name)
             .toList(growable: false);
-      }
-      // 懒填充缓存：供图片加载统计埋点复用，避免埋点时再次读盘
-      if (comic != null) {
+        // 懒填充缓存：供图片加载统计埋点复用，避免埋点时再次读盘
         _statsComicMetaByPath[widget.pathWord] = (name: name, tags: tags);
       }
-      return (
-        comicName: name,
-        cover: comic?.cover ?? '',
-        group: fallbackGroup.isNotEmpty ? fallbackGroup : cachedGroup,
-        tags: tags,
-      );
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -870,13 +875,58 @@ extension _ReaderChapterData on _ReaderPageState {
           source: 'reader.comic_meta_from_cache',
         ),
       );
-      return (
-        comicName: '',
-        cover: '',
-        group: fallbackGroup,
-        tags: const <String>[],
-      );
     }
+
+    // 回退 1：本地已下载漫画元数据（支持离线本地封面路径或原封面 URL）。
+    if (resolvedCover.isEmpty || resolvedName.isEmpty) {
+      try {
+        final local = _downloads.getLocalComicInfo(widget.pathWord);
+        if (local != null) {
+          if (resolvedName.isEmpty && local.comic.name.trim().isNotEmpty) {
+            resolvedName = local.comic.name.trim();
+            _cachedComicName = resolvedName;
+          }
+          if (resolvedCover.isEmpty) {
+            final localCoverPath = local.coverPath?.trim() ?? '';
+            if (localCoverPath.isNotEmpty &&
+                await File(localCoverPath).exists()) {
+              resolvedCover = localCoverPath;
+            } else if (local.comic.cover.trim().isNotEmpty) {
+              resolvedCover = local.comic.cover.trim();
+            }
+          }
+        }
+      } catch (e, stack) {
+        unawaited(
+          AppLogger.instance.recordWarning(
+            e,
+            stackTrace: stack,
+            source: 'reader.comic_meta_from_download',
+          ),
+        );
+      }
+    }
+
+    // 回退 2：本地书签分组或书签记录中的封面与书名。
+    if (resolvedCover.isEmpty || resolvedName.isEmpty) {
+      for (final group in _bookmarks.groups) {
+        if (group.pathWord != widget.pathWord) continue;
+        if (resolvedName.isEmpty && group.comicName.trim().isNotEmpty) {
+          resolvedName = group.comicName.trim();
+        }
+        if (resolvedCover.isEmpty && group.cover.trim().isNotEmpty) {
+          resolvedCover = group.cover.trim();
+        }
+        break;
+      }
+    }
+
+    return (
+      comicName: resolvedName,
+      cover: resolvedCover,
+      group: resolvedGroup,
+      tags: tags,
+    );
   }
 
   void _saveReadingHistory() {

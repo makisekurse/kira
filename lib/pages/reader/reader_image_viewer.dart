@@ -99,7 +99,11 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   bool get _isFavorited {
     final ctx = _effectiveFavoriteContext;
     if (ctx == null) return false;
-    return _favoriteImages.isCollected(ctx.sourceKey);
+    final existing = _favoriteImages.findByLogicalKey(ctx.logicalIdentityKey);
+    if (existing == null) return false;
+    // 若已有原图且当前正在查看超分版，允许再次点击原地升级为超分高清版。
+    if (!existing.isEnhanced && ctx.isEnhanced) return false;
+    return true;
   }
 
   @override
@@ -328,8 +332,13 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
     final l10n = AppLocalizations.of(context)!;
     try {
       await _favoriteImages.ensureLoaded();
-      if (_favoriteImages.isCollected(favoriteCtx.sourceKey)) {
-        await _favoriteImages.removeBySourceKey(favoriteCtx.sourceKey);
+      final existing = _favoriteImages.findByLogicalKey(
+        favoriteCtx.logicalIdentityKey,
+      );
+      final shouldUpgrade =
+          existing != null && !existing.isEnhanced && favoriteCtx.isEnhanced;
+      if (existing != null && !shouldUpgrade) {
+        await _favoriteImages.removeById(existing.id);
         if (mounted) {
           showToast(context, l10n.readerFavoriteImageRemoved);
         }
@@ -342,16 +351,18 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
         enhancedLabel: resolved.isEnhanced ? widget.enhancedLabel : null,
         clearEnhancedLabel: !resolved.isEnhanced,
       );
-      await _favoriteImages.addImage(
+      final outcome = await _favoriteImages.upsertImage(
         bytes: resolved.bytes,
         context: effectiveCtx,
       );
       if (mounted) {
         showToast(
           context,
-          resolved.isEnhanced
-              ? l10n.readerFavoriteImageAddedEnhanced
-              : l10n.readerFavoriteImageAdded,
+          outcome.upgradedToEnhanced
+              ? l10n.favoriteImagesUpgradedToHd
+              : (resolved.isEnhanced
+                    ? l10n.readerFavoriteImageAddedEnhanced
+                    : l10n.readerFavoriteImageAdded),
         );
       }
     } catch (error, stackTrace) {
