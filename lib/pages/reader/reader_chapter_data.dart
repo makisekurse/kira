@@ -44,9 +44,7 @@ extension _ReaderChapterData on _ReaderPageState {
     if (!should) {
       _endVolumeKeyRapidTurn();
     }
-    if (_lastVolumeIntercept == should) return;
-    _lastVolumeIntercept = should;
-    _setVolumeIntercept(should);
+    _volumeKeyLease?.setEnabled(should);
   }
 
   void _onUserSettingsChanged() {
@@ -61,28 +59,6 @@ extension _ReaderChapterData on _ReaderPageState {
     }
     _updateVolumeIntercept();
     _syncReadingDurationTracker();
-  }
-
-  Future<void> _setVolumeIntercept(bool enabled) async {
-    if (!AppPlatform.supportsReaderVolumeKeys || !_volumeChannelAvailable) {
-      return;
-    }
-    try {
-      await _ReaderPageState._volumeChannel.invokeMethod(
-        enabled ? 'enable' : 'disable',
-      );
-    } on MissingPluginException {
-      _volumeChannelAvailable = false;
-    } on PlatformException catch (error, stack) {
-      unawaited(
-        AppLogger.instance.recordWarning(
-          error,
-          stackTrace: stack,
-          source: 'reader.volume_keys',
-        ),
-      );
-      _volumeChannelAvailable = false;
-    }
   }
 
   Future<void> _loadChapter({

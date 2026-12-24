@@ -36,7 +36,6 @@ import '../theme/app_spacing.dart';
 import '../theme/reader_chrome.dart';
 import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
-import '../utils/app_platform.dart';
 import '../utils/bookmark_store.dart';
 import '../utils/download_manager.dart';
 import '../utils/favorite_image_stitcher.dart';
@@ -53,6 +52,7 @@ import '../utils/shared_reader_image_cache.dart';
 import '../utils/sr_disk_cache.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
+import '../utils/volume_key_channel.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/comic_reader_settings_body.dart';
 import '../widgets/double_page_icon.dart';
@@ -148,7 +148,7 @@ class ReaderPage extends StatefulWidget {
 
 class _ReaderPageState extends State<ReaderPage>
     with WidgetsBindingObserver, TickerProviderStateMixin {
-  static const _volumeChannel = MethodChannel('io.github.caolib.kira/volume');
+  VolumeKeyLease? _volumeKeyLease;
   final _systemUi = ReaderSystemUi();
   static const _hiddenToolbarSlideOffset = 1.05;
 
@@ -301,8 +301,6 @@ class _ReaderPageState extends State<ReaderPage>
   // 无动画翻页：拖动过程中的累计位移与是否已翻页标记。
   double _instantTurnDragDelta = 0;
   bool _instantTurnCommitted = false;
-  bool _volumeChannelAvailable = true;
-  bool? _lastVolumeIntercept;
   int _scrollModeInitialIndex = 0;
   // 列表因裁剪重建时保留当前可见项在视口中的相对位置，避免突然顶对齐。
   double _scrollModeInitialAlignment = 0.0;
@@ -598,8 +596,16 @@ class _ReaderPageState extends State<ReaderPage>
     _loadChapter();
     _systemUi.enter();
     _systemUi.setToolbarVisible(_showToolbar, force: true);
-    _volumeChannel.setMethodCallHandler(_handleVolumeMethod);
-    _updateVolumeIntercept();
+    _volumeKeyLease = VolumeKeyChannel.instance.acquire(
+      onMethodCall: _handleVolumeMethod,
+      source: 'reader.volume_keys',
+      enabled: _isPageMode && _user.readerVolumeKey,
+    );
+  }
+
+  void _releaseVolumeKeyLease() {
+    _volumeKeyLease?.dispose();
+    _volumeKeyLease = null;
   }
 
   void _onFavoriteImagesChanged() {
@@ -672,10 +678,8 @@ class _ReaderPageState extends State<ReaderPage>
         }),
       );
     }
-    _lastVolumeIntercept = false;
-    _setVolumeIntercept(false);
+    _releaseVolumeKeyLease();
     _systemUi.restore();
-    _volumeChannel.setMethodCallHandler(null);
     _bookmarks.removeListener(_onBookmarksChanged);
     _favoriteImages.removeListener(_onFavoriteImagesChanged);
     _user.removeListener(_onUserSettingsChanged);
@@ -940,6 +944,7 @@ class _ReaderPageState extends State<ReaderPage>
       return;
     }
     // 替换路由不会触发 PopScope，必须在目标页面开始布局前恢复。
+    _releaseVolumeKeyLease();
     _systemUi.restore();
     context.pushReplacementNamed(
       AppRoutes.comicDetail,
@@ -1422,7 +1427,10 @@ class _ReaderPageState extends State<ReaderPage>
           _closeQualityPanel();
           return;
         }
-        if (didPop) _systemUi.restore();
+        if (didPop) {
+          _releaseVolumeKeyLease();
+          _systemUi.restore();
+        }
       },
       child: content,
     );

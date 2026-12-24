@@ -24,15 +24,16 @@ import '../../utils/reader_image_saver.dart';
 import '../../utils/share_origin.dart';
 import '../../utils/sr_queue_manager.dart';
 import '../../utils/toast.dart';
+import '../../utils/volume_key_channel.dart';
 import '../../widgets/app_confirm_dialog.dart';
 import '../../widgets/app_hero.dart';
 import 'favorite_album_sheets.dart';
 
 /// 收藏图片的黑底沉浸式全屏画廊欣赏器。
 ///
-/// 支持左右滑动连看、单击隐去 UI 纯享画作、双指缩放与双击 2.5× 放大、
-/// 横图自动旋转与左右旋转/复位、编辑备注、画册归类、原图一键 AI 超分原地升级、
-/// 按作品分相册导出、分享、删除撤销、以及一键跳回原话或作品详情页。
+/// 支持左右滑动与音量键连看（短按平滑翻页、长按/连点直跳）、单击隐去 UI 纯享画作、
+/// 双指缩放与双击 2.5× 放大、横图自动旋转与左右旋转/复位、编辑备注、画册归类、
+/// 原图一键 AI 超分原地升级、按作品分相册导出、分享、删除撤销、以及一键跳回原话或作品详情页。
 class FavoriteImageGalleryViewer extends StatefulWidget {
   const FavoriteImageGalleryViewer({
     super.key,
@@ -52,6 +53,8 @@ class FavoriteImageGalleryViewer extends StatefulWidget {
 
 class _FavoriteImageGalleryViewerState
     extends State<FavoriteImageGalleryViewer> {
+  static const _volumeRapidThreshold = Duration(milliseconds: 220);
+
   final _user = UserManager();
   late final PageController _pageController;
   late List<String> _imageIds;
@@ -63,6 +66,13 @@ class _FavoriteImageGalleryViewerState
   int _resetSignal = 0;
   final Map<String, int> _manualRotations = {};
 
+  VolumeKeyLease? _volumeKeyLease;
+  bool _isCurrentRoute = true;
+  bool _volumeRepeatFramePending = false;
+  DateTime? _lastVolumeKeyEventAt;
+  int? _programmaticTargetIndex;
+  int _programmaticTurnSerial = 0;
+
   @override
   void initState() {
     super.initState();
@@ -73,15 +83,137 @@ class _FavoriteImageGalleryViewerState
     );
     _pageController = PageController(initialPage: _currentIndex);
     widget.store.addListener(_onStoreChanged);
+    _user.reader.addListener(_onUserSettingsChanged);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    _volumeKeyLease = VolumeKeyChannel.instance.acquire(
+      onMethodCall: _handleVolumeMethod,
+      source: 'favorite_gallery.volume_keys',
+      enabled: _shouldInterceptVolume,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.of(context)?.isCurrent ?? true;
+    if (_isCurrentRoute != current) {
+      _isCurrentRoute = current;
+      if (!current) {
+        _volumeRepeatFramePending = false;
+      }
+      _updateVolumeIntercept();
+    }
   }
 
   @override
   void dispose() {
+    _releaseVolumeKeyLease();
+    _user.reader.removeListener(_onUserSettingsChanged);
     widget.store.removeListener(_onStoreChanged);
     _pageController.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
+  }
+
+  bool get _shouldInterceptVolume =>
+      _isCurrentRoute && _user.readerVolumeKey && _imageIds.isNotEmpty;
+
+  void _onUserSettingsChanged() {
+    if (!mounted) return;
+    _updateVolumeIntercept();
+    setState(() {});
+  }
+
+  void _updateVolumeIntercept() {
+    final should = _shouldInterceptVolume;
+    if (!should) {
+      _volumeRepeatFramePending = false;
+    }
+    _volumeKeyLease?.setEnabled(should);
+  }
+
+  void _releaseVolumeKeyLease() {
+    _volumeRepeatFramePending = false;
+    _volumeKeyLease?.dispose();
+    _volumeKeyLease = null;
+  }
+
+  int _resolvedCurrentIndex() {
+    final target = _programmaticTargetIndex;
+    if (target != null && target >= 0 && target < _imageIds.length) {
+      return target;
+    }
+    if (_pageController.hasClients) {
+      final page = _pageController.page;
+      if (page != null && page.isFinite) {
+        return page.round().clamp(0, _imageIds.length - 1);
+      }
+    }
+    return _currentIndex.clamp(0, _imageIds.length - 1);
+  }
+
+  Future<dynamic> _handleVolumeMethod(MethodCall call) async {
+    if (call.method == 'volumeKeyUp') {
+      _volumeRepeatFramePending = false;
+      return;
+    }
+    if (call.method != 'volumeUp' && call.method != 'volumeDown') return;
+    if (!mounted || !_shouldInterceptVolume || _imageIds.isEmpty) return;
+    final args = call.arguments;
+    final nativeRepeat = args is Map && args['repeat'] == true;
+    final now = DateTime.now();
+    final prev = _lastVolumeKeyEventAt;
+    _lastVolumeKeyEventAt = now;
+    final rapid =
+        nativeRepeat ||
+        (prev != null && now.difference(prev) < _volumeRapidThreshold);
+    if (rapid && nativeRepeat) {
+      if (_volumeRepeatFramePending) return;
+      _volumeRepeatFramePending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _volumeRepeatFramePending = false;
+      });
+    }
+    final delta = call.method == 'volumeUp' ? -1 : 1;
+    _turnByVolumeKey(delta, forceInstant: rapid);
+  }
+
+  void _turnByVolumeKey(int delta, {required bool forceInstant}) {
+    if (_imageIds.length <= 1 || !_pageController.hasClients) return;
+    final current = _resolvedCurrentIndex();
+    final target = current + delta;
+    if (target < 0 || target >= _imageIds.length) return;
+    final alreadyScrolling =
+        _programmaticTargetIndex != null ||
+        _pageController.position.isScrollingNotifier.value;
+    final turnDuration = adaptiveDuration(
+      context,
+      const Duration(milliseconds: 200),
+    );
+    if (forceInstant ||
+        _user.readerInstantPageTurn ||
+        alreadyScrolling ||
+        turnDuration <= Duration.zero) {
+      _programmaticTargetIndex = null;
+      _programmaticTurnSerial++;
+      _pageController.jumpToPage(target);
+      return;
+    }
+    _programmaticTargetIndex = target;
+    final serial = ++_programmaticTurnSerial;
+    unawaited(
+      _pageController
+          .animateToPage(
+            target,
+            duration: turnDuration,
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+            if (_programmaticTurnSerial == serial) {
+              _programmaticTargetIndex = null;
+            }
+          }),
+    );
   }
 
   void _onStoreChanged() {
@@ -90,15 +222,19 @@ class _FavoriteImageGalleryViewerState
         .where((id) => widget.store.findById(id) != null)
         .toList();
     if (remaining.isEmpty) {
+      _releaseVolumeKeyLease();
       Navigator.of(context).pop();
       return;
     }
+    _programmaticTargetIndex = null;
+    _programmaticTurnSerial++;
     setState(() {
       _imageIds = remaining;
       if (_currentIndex >= _imageIds.length) {
         _currentIndex = _imageIds.length - 1;
       }
     });
+    _updateVolumeIntercept();
   }
 
   FavoriteImage? get _currentImage {
@@ -470,73 +606,80 @@ class _FavoriteImageGalleryViewerState
       const Duration(milliseconds: 200),
     );
 
-    return Scaffold(
-      backgroundColor: ReaderChrome.surface,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          PageView.builder(
-            controller: _pageController,
-            physics: _currentZoomed
-                ? const NeverScrollableScrollPhysics()
-                : null,
-            itemCount: _imageIds.length,
-            onPageChanged: (index) {
-              setState(() {
-                _currentIndex = index;
-                _currentZoomed = false;
-              });
-            },
-            itemBuilder: (context, index) {
-              final img = widget.store.findById(_imageIds[index]);
-              if (img == null) return const SizedBox.shrink();
-              return _ZoomableGallerySlide(
-                key: ValueKey('gallery-slide-${img.id}'),
-                image: img,
-                file: widget.store.resolveFile(img),
-                quarterTurns: _quarterTurnsFor(img),
-                resetSignal: index == _currentIndex ? _resetSignal : 0,
-                onSingleTap: () => setState(() => _showChrome = !_showChrome),
-                onZoomChanged: (zoomed) {
-                  if (index == _currentIndex &&
-                      mounted &&
-                      _currentZoomed != zoomed) {
-                    setState(() => _currentZoomed = zoomed);
-                  }
-                },
-              );
-            },
-          ),
-          // 顶部悬浮栏
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: IgnorePointer(
-              ignoring: !_showChrome,
-              child: AnimatedOpacity(
-                duration: animDuration,
-                opacity: _showChrome ? 1 : 0,
-                child: _buildTopBar(context, current, l10n),
-              ),
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          _releaseVolumeKeyLease();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: ReaderChrome.surface,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            PageView.builder(
+              controller: _pageController,
+              physics: _currentZoomed
+                  ? const NeverScrollableScrollPhysics()
+                  : null,
+              itemCount: _imageIds.length,
+              onPageChanged: (index) {
+                setState(() {
+                  _currentIndex = index;
+                  _currentZoomed = false;
+                });
+              },
+              itemBuilder: (context, index) {
+                final img = widget.store.findById(_imageIds[index]);
+                if (img == null) return const SizedBox.shrink();
+                return _ZoomableGallerySlide(
+                  key: ValueKey('gallery-slide-${img.id}'),
+                  image: img,
+                  file: widget.store.resolveFile(img),
+                  quarterTurns: _quarterTurnsFor(img),
+                  resetSignal: index == _currentIndex ? _resetSignal : 0,
+                  onSingleTap: () => setState(() => _showChrome = !_showChrome),
+                  onZoomChanged: (zoomed) {
+                    if (index == _currentIndex &&
+                        mounted &&
+                        _currentZoomed != zoomed) {
+                      setState(() => _currentZoomed = zoomed);
+                    }
+                  },
+                );
+              },
             ),
-          ),
-          // 底部出处信息与操作条
-          if (current != null)
+            // 顶部悬浮栏
             Positioned(
+              top: 0,
               left: 0,
               right: 0,
-              bottom: 0,
               child: IgnorePointer(
                 ignoring: !_showChrome,
                 child: AnimatedOpacity(
                   duration: animDuration,
                   opacity: _showChrome ? 1 : 0,
-                  child: _buildBottomOverlay(context, current, l10n),
+                  child: _buildTopBar(context, current, l10n),
                 ),
               ),
             ),
-        ],
+            // 底部出处信息与操作条
+            if (current != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  ignoring: !_showChrome,
+                  child: AnimatedOpacity(
+                    duration: animDuration,
+                    opacity: _showChrome ? 1 : 0,
+                    child: _buildBottomOverlay(context, current, l10n),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

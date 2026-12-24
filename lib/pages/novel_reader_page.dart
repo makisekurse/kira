@@ -25,12 +25,12 @@ import '../theme/novel_reader_theme.dart';
 import '../theme/reader_chrome.dart';
 import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
-import '../utils/app_platform.dart';
 import '../utils/novel_bookmark_store.dart';
 import '../utils/novel_reading_store.dart';
 import '../utils/reader_system_ui.dart';
 import '../utils/reading_stats.dart';
 import '../utils/toast.dart';
+import '../utils/volume_key_channel.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/reader_status_overlay.dart';
@@ -94,9 +94,8 @@ class NovelReaderPage extends ConsumerStatefulWidget {
 
 class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
     with WidgetsBindingObserver, TickerProviderStateMixin {
-  /// 与漫画阅读器共用同一个音量键通道；同一时刻只有一个阅读页在前台，
-  /// 各自在 init/dispose 与设置变化时同步 enable/disable，避免双重拦截。
-  static const _volumeChannel = MethodChannel('io.github.caolib.kira/volume');
+  /// 通过全局租约栈接入音量键通道，与漫画阅读器、收藏画廊叠栈切换时不互相覆盖。
+  VolumeKeyLease? _volumeKeyLease;
   static const _volumeRapidThreshold = Duration(milliseconds: 220);
   static const _volumeRapidEndDelay = Duration(milliseconds: 260);
   bool _volumeKeyRapidTurning = false;
@@ -170,7 +169,6 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   ThemeData? _readerTheme;
   ThemeData? _readerThemeBase;
   NovelReaderPalette? _readerThemePalette;
-  bool _volumeChannelAvailable = true;
   bool _loading = true;
   bool _toolbarVisible = false;
   bool _settingsDragPreview = false;
@@ -222,9 +220,17 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
     // 与漫画阅读器一致：阅读期间窗口允许延伸进刘海/挖孔区（SHORT_EDGES）。
     // 否则沉浸模式下挖孔区域不随窗口扩展，露出一条纯黑的窗口背景。
     _systemUi.enter();
-    _volumeChannel.setMethodCallHandler(_handleVolumeMethod);
-    _updateVolumeIntercept();
+    _volumeKeyLease = VolumeKeyChannel.instance.acquire(
+      onMethodCall: _handleVolumeMethod,
+      source: 'novel_reader.volume_keys',
+      enabled: _paged && _settings.volumeKey,
+    );
     _beginSession();
+  }
+
+  void _releaseVolumeKeyLease() {
+    _volumeKeyLease?.dispose();
+    _volumeKeyLease = null;
   }
 
   @override
@@ -348,28 +354,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
     if (!enabled) {
       _endVolumeKeyRapidTurn();
     }
-    unawaited(_setVolumeIntercept(enabled));
-  }
-
-  Future<void> _setVolumeIntercept(bool enabled) async {
-    if (!AppPlatform.supportsReaderVolumeKeys || !_volumeChannelAvailable) {
-      return;
-    }
-    try {
-      await _volumeChannel.invokeMethod(enabled ? 'enable' : 'disable');
-    } on MissingPluginException {
-      // 桌面/测试环境没有音量键实现：静默降级，不再尝试。
-      _volumeChannelAvailable = false;
-    } on PlatformException catch (error, stack) {
-      unawaited(
-        AppLogger.instance.recordWarning(
-          error,
-          stackTrace: stack,
-          source: 'novel_reader.volume_keys',
-        ),
-      );
-      _volumeChannelAvailable = false;
-    }
+    _volumeKeyLease?.setEnabled(enabled);
   }
 
   /// 工具栏显隐的唯一入口（正文点击 / 滚动 / 状态浮层）。与漫画阅读器一致：
@@ -1044,6 +1029,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       return;
     }
     // 替换路由不会触发 PopScope，必须在目标页面开始布局前恢复。
+    _releaseVolumeKeyLease();
     _systemUi.restore();
     // pushReplacementNamed 返回 void：路由替换同步生效，无需 await。
     context.pushReplacementNamed(
@@ -1402,9 +1388,8 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
     WidgetsBinding.instance.removeObserver(this);
     _setScreenOn(false);
     // 正常返回已在 pop 时恢复；直接移除页面时仍需兜底。
+    _releaseVolumeKeyLease();
     _systemUi.restore();
-    unawaited(_setVolumeIntercept(false));
-    _volumeChannel.setMethodCallHandler(null);
     super.dispose();
   }
 
@@ -1452,6 +1437,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       child: PopScope(
         onPopInvokedWithResult: (didPop, result) {
           if (!didPop) return;
+          _releaseVolumeKeyLease();
           _systemUi.restore();
           unawaited(_flush());
         },
