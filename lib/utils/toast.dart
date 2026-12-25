@@ -34,11 +34,13 @@ void showToast(
   overlay.insert(entry);
 }
 
-/// 显示带操作按钮且按时自动消失的 SnackBar。
+/// 显示带操作按钮且按时自动消失的紧凑单行 SnackBar。
 ///
 /// Flutter 3.38+ 在存在 [SnackBarAction] 时默认 `persist = true`，会导致提示条
-/// 忽略 [duration] 永久滞留屏幕；统一经由此入口显式传入 `persist: false` 并提供
-/// 关闭图标，避免同类不消失弹窗缺陷再次出现。
+/// 忽略 [duration] 永久滞留屏幕；同时 Flutter 默认 `actionOverflowThreshold = 0.25`
+/// 在中文操作文案或开启关闭图标时极易把 SnackBar 折成双行超高横幅。
+/// 统一经由此入口显式传入 `persist: false` 与合理的 `actionOverflowThreshold`，
+/// 兼顾按时自动消失、下滑可关闭与紧凑单行观感。
 ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showActionSnackBar(
   BuildContext? context, {
   ScaffoldMessengerState? messenger,
@@ -47,7 +49,8 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showActionSnackBar(
   required VoidCallback onAction,
   Duration duration = const Duration(seconds: 3),
   SnackBarBehavior? behavior = SnackBarBehavior.floating,
-  bool showCloseIcon = true,
+  bool showCloseIcon = false,
+  double actionOverflowThreshold = 0.6,
 }) {
   final target =
       messenger ??
@@ -63,7 +66,8 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showActionSnackBar(
       duration: duration,
       persist: false,
       showCloseIcon: showCloseIcon,
-      content: Text(message),
+      actionOverflowThreshold: actionOverflowThreshold,
+      content: Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
       action: SnackBarAction(label: actionLabel, onPressed: onAction),
     ),
   );

@@ -505,6 +505,7 @@ class _KiraAppState extends ConsumerState<KiraApp>
         onAction: () => _router.push('/comic/$pathWord'),
         duration: const Duration(seconds: 8),
         behavior: null,
+        showCloseIcon: true,
       );
     } catch (e, stack) {
       unawaited(

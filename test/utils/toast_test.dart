@@ -10,8 +10,12 @@ void main() {
 
   for (final accessible in [false, true]) {
     testWidgets(
-      'showActionSnackBar 即使带操作按钮也会按时自动消失 (accessibleNavigation=$accessible)',
+      'showActionSnackBar 即使带操作按钮也会按时自动消失且保持单行紧凑 (accessibleNavigation=$accessible)',
       (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
         late BuildContext captured;
         var actionCount = 0;
 
@@ -48,7 +52,20 @@ void main() {
         expect(find.text('加入画册'), findsOneWidget);
         final snackBar = tester.widget<SnackBar>(find.byType(SnackBar));
         expect(snackBar.persist, isFalse);
-        expect(snackBar.showCloseIcon, isTrue);
+        expect(snackBar.showCloseIcon, isFalse);
+
+        // 360dp 窄屏下文案与「加入画册」必须在同一行，不能触发双行溢出变超高横幅。
+        final msgRect = tester.getRect(find.text('已加入图片收藏'));
+        final actionRect = tester.getRect(find.text('加入画册'));
+        expect(actionRect.center.dy, closeTo(msgRect.center.dy, 4));
+        final snackBarMaterial = find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.byType(Material),
+        );
+        expect(
+          tester.getSize(snackBarMaterial.first).height,
+          lessThanOrEqualTo(60),
+        );
 
         // 等待超过 duration 后应自动消失，不再永久滞留屏幕。
         await tester.pump(const Duration(seconds: 3));
@@ -60,7 +77,11 @@ void main() {
     );
   }
 
-  testWidgets('showActionSnackBar 支持手动点关闭图标立即消失，且支持点击操作按钮', (tester) async {
+  testWidgets('showActionSnackBar 开启关闭图标时也不折成双行，且支持点击关闭与操作按钮', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     late BuildContext captured;
     var actionCount = 0;
 
@@ -81,10 +102,22 @@ void main() {
       captured,
       message: '已加入图片收藏',
       actionLabel: '加入画册',
+      showCloseIcon: true,
       onAction: () => actionCount++,
     );
     await tester.pumpAndSettle();
     expect(find.text('已加入图片收藏'), findsOneWidget);
+    final msgRect = tester.getRect(find.text('已加入图片收藏'));
+    final actionRect = tester.getRect(find.text('加入画册'));
+    expect(actionRect.center.dy, closeTo(msgRect.center.dy, 4));
+    final snackBarMaterial = find.descendant(
+      of: find.byType(SnackBar),
+      matching: find.byType(Material),
+    );
+    expect(
+      tester.getSize(snackBarMaterial.first).height,
+      lessThanOrEqualTo(60),
+    );
 
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
