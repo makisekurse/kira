@@ -36,6 +36,7 @@ import 'utils/novel_download_manager.dart';
 import 'utils/settings_backup.dart';
 import 'utils/settings_rebuild_guard.dart';
 import 'utils/sr_queue_manager.dart';
+import 'utils/toast.dart';
 import 'widgets/backup_recovery_app.dart';
 import 'widgets/startup_failure_app.dart';
 
@@ -496,19 +497,15 @@ class _KiraAppState extends ConsumerState<KiraApp>
       if (messengerContext == null || !messengerContext.mounted) return;
       final l10n = AppLocalizations.of(messengerContext)!;
       final name = KiraLinks.extractComicName(text) ?? pathWord;
-      _messengerKey.currentState
-        ?..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(l10n.sharedLinkDetected(name)),
-            showCloseIcon: true,
-            action: SnackBarAction(
-              label: l10n.sharedLinkOpen,
-              onPressed: () => _router.push('/comic/$pathWord'),
-            ),
-            duration: const Duration(seconds: 8),
-          ),
-        );
+      showActionSnackBar(
+        null,
+        messenger: _messengerKey.currentState,
+        message: l10n.sharedLinkDetected(name),
+        actionLabel: l10n.sharedLinkOpen,
+        onAction: () => _router.push('/comic/$pathWord'),
+        duration: const Duration(seconds: 8),
+        behavior: null,
+      );
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(

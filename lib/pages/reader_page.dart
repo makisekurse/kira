@@ -192,6 +192,9 @@ class _ReaderPageState extends State<ReaderPage>
   final _bookmarks = BookmarkStore();
   final _favoriteImages = FavoriteImageStore();
   bool _favoritingImage = false;
+  ScaffoldMessengerState? _readerMessenger;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
+  _activeReaderSnackBar;
   final _itemScrollController = ItemScrollController();
   final _itemPositionsListener = ItemPositionsListener.create();
   final _scrollOffsetController = ScrollOffsetController();
@@ -217,8 +220,45 @@ class _ReaderPageState extends State<ReaderPage>
   /// [setState]，统一经由这个转发方法。
   void _setState(VoidCallback fn) => setState(fn);
 
+  void _trackReaderSnackBar(
+    ScaffoldMessengerState? messenger,
+    ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? controller,
+  ) {
+    _readerMessenger = messenger;
+    _activeReaderSnackBar = controller;
+    if (controller == null) return;
+    unawaited(
+      controller.closed.whenComplete(() {
+        if (identical(_activeReaderSnackBar, controller)) {
+          _activeReaderSnackBar = null;
+        }
+      }),
+    );
+  }
+
+  void _dismissActiveReaderSnackBar({bool deferIfLocked = false}) {
+    if (_activeReaderSnackBar == null) return;
+    _activeReaderSnackBar = null;
+    final messenger = _readerMessenger;
+    if (messenger == null || !messenger.mounted) return;
+    void hide() {
+      if (messenger.mounted) {
+        messenger.hideCurrentSnackBar();
+      }
+    }
+
+    if (deferIfLocked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => hide());
+    } else {
+      hide();
+    }
+  }
+
   void _toggleToolbar() {
     _showToolbar = !_showToolbar;
+    if (!_showToolbar) {
+      _dismissActiveReaderSnackBar();
+    }
     _systemUi.setToolbarVisible(_showToolbar);
     setState(() {});
   }
@@ -259,10 +299,9 @@ class _ReaderPageState extends State<ReaderPage>
   }
 
   void _recordFlingBrakeScroll(ScrollNotification notification) {
-    if (notification case ScrollUpdateNotification(
-      :final scrollDelta,
-      :final dragDetails,
-    ) when (scrollDelta ?? 0) != 0) {
+    if (notification
+        case ScrollUpdateNotification(:final scrollDelta, :final dragDetails)
+        when (scrollDelta ?? 0) != 0) {
       _durationTracker.markActivity();
       _flingBrakeGuard.recordScroll(
         isDrag: dragDetails != null,
@@ -679,6 +718,7 @@ class _ReaderPageState extends State<ReaderPage>
       );
     }
     _releaseVolumeKeyLease();
+    _dismissActiveReaderSnackBar(deferIfLocked: true);
     _systemUi.restore();
     _bookmarks.removeListener(_onBookmarksChanged);
     _favoriteImages.removeListener(_onFavoriteImagesChanged);

@@ -609,38 +609,29 @@ extension _ReaderImagePipeline on _ReaderPageState {
     return _favoriteImages.isComicPageCollected(_currentUuid, _currentPage);
   }
 
-  /// 收藏成功后的快捷反馈条：附带「归入画册」直达动作，一步归类无需跳离阅读页。
+  /// 收藏成功后的快捷反馈条：附带「归入画册」直达动作，3 秒自动消失且支持手动关闭。
   void _showFavoriteAddedFeedback(FavoriteImage record, String message) {
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) {
-      showToast(context, message);
-      return;
-    }
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 3),
-          content: Text(message),
-          action: SnackBarAction(
-            label: l10n.favoriteImagesManageAlbums,
-            onPressed: () {
-              if (!mounted) return;
-              final latest = _favoriteImages.findById(record.id) ?? record;
-              unawaited(
-                showManageFavoriteAlbumsSheet(
-                  context,
-                  store: _favoriteImages,
-                  singleImage: latest,
-                ),
-              );
-            },
+    final controller = showActionSnackBar(
+      context,
+      messenger: messenger,
+      message: message,
+      actionLabel: l10n.favoriteImagesManageAlbums,
+      onAction: () {
+        if (!mounted) return;
+        final latest = _favoriteImages.findById(record.id) ?? record;
+        unawaited(
+          showManageFavoriteAlbumsSheet(
+            context,
+            store: _favoriteImages,
+            singleImage: latest,
           ),
-        ),
-      );
+        );
+      },
+    );
+    _trackReaderSnackBar(messenger, controller);
   }
 
   /// 带撤销缓冲与防误触保护的取消收藏：
@@ -743,25 +734,19 @@ extension _ReaderImagePipeline on _ReaderPageState {
       return;
     }
     final bytesCopy = undoBytes;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(l10n.readerFavoriteImageRemoved),
-          action: SnackBarAction(
-            label: l10n.undoButton,
-            onPressed: () {
-              unawaited(
-                _favoriteImages.restoreImage(
-                  snapshot: existing,
-                  bytes: bytesCopy,
-                ),
-              );
-            },
-          ),
-        ),
-      );
+    final controller = showActionSnackBar(
+      context,
+      messenger: messenger,
+      message: l10n.readerFavoriteImageRemoved,
+      actionLabel: l10n.undoButton,
+      duration: const Duration(seconds: 4),
+      onAction: () {
+        unawaited(
+          _favoriteImages.restoreImage(snapshot: existing, bytes: bytesCopy),
+        );
+      },
+    );
+    _trackReaderSnackBar(messenger, controller);
   }
 
   /// 长按阅读页红心：已收藏时直接打开画册/备注快捷管理；未收藏时一键收藏并立即打开画册归类。

@@ -796,27 +796,20 @@ class _DiscoverTabState extends State<_DiscoverTab>
             options: _orderingOptions(l10n),
             wrap: true,
             onTap: (o) => _setOrdering(o.value),
-            // 行尾固定：视图切换、三源统一切换按钮与重置（重置只在有筛选时出现）。
-            trailing: Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            // 行尾仅保留常驻的视图切换与三源切换，避免「重置」出现后把行尾整体挤到下一行。
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 DiscoverViewModeButton(
                   isListView: _user.general.discoverListView,
                   onToggle: _toggleViewMode,
                 ),
+                const SizedBox(width: AppSpacing.xs),
                 _DiscoverSourceSwitcher(
                   currentSource: _source,
                   allowPica: !_user.pica.hideEntry,
                   onSelected: (next) => unawaited(_selectSource(next)),
                 ),
-                if (_canResetFilters)
-                  filterRowButton(
-                    onPressed: _resetFilters,
-                    icon: Icons.restart_alt,
-                    label: l10n.resetButton,
-                  ),
               ],
             ),
           ),
@@ -828,9 +821,22 @@ class _DiscoverTabState extends State<_DiscoverTab>
               onTap: (o) => _selectTag(o.value.isEmpty ? null : o.value),
               onLongPress: (o) =>
                   unawaited(_handleLongPressTag(o.value, o.label)),
-              trailing: FilterTagsToggleButton(
-                expanded: false,
-                onPressed: _toggleTagsExpanded,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_canResetFilters) ...[
+                    filterRowButton(
+                      onPressed: _resetFilters,
+                      icon: Icons.restart_alt,
+                      label: l10n.resetButton,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                  ],
+                  FilterTagsToggleButton(
+                    expanded: false,
+                    onPressed: _toggleTagsExpanded,
+                  ),
+                ],
               ),
             ),
           ],
@@ -838,9 +844,22 @@ class _DiscoverTabState extends State<_DiscoverTab>
             const SizedBox(height: AppSpacing.sm),
             SectionHeader(
               title: l10n.allTagsTitle,
-              trailing: FilterTagsToggleButton(
-                expanded: true,
-                onPressed: _toggleTagsExpanded,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_canResetFilters) ...[
+                    filterRowButton(
+                      onPressed: _resetFilters,
+                      icon: Icons.restart_alt,
+                      label: l10n.resetButton,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                  ],
+                  FilterTagsToggleButton(
+                    expanded: true,
+                    onPressed: _toggleTagsExpanded,
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -858,6 +877,17 @@ class _DiscoverTabState extends State<_DiscoverTab>
               onSelected: _selectTag,
               onLongPressTag: (t) =>
                   unawaited(_handleLongPressTag(t.pathWord, t.name)),
+            ),
+          ],
+          if (_tags.isEmpty && _canResetFilters) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Align(
+              alignment: Alignment.centerRight,
+              child: filterRowButton(
+                onPressed: _resetFilters,
+                icon: Icons.restart_alt,
+                label: l10n.resetButton,
+              ),
             ),
           ],
         ],

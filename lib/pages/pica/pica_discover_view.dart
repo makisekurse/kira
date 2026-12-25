@@ -396,8 +396,8 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
         );
     return FilterChipRow(
       options: _sortOptions(l10n),
-      // 哔咔有 4 项排序，横向滚动并将视图切换/切源/重置固定在同行右侧，
-      // 与热辣/拷贝保持单行对齐、不把切源按钮挤到第二行。
+      // 哔咔有 4 项排序，横向滚动并将视图切换/切源固定在同行右侧，
+      // 与热辣/拷贝保持单行对齐、不挤占排序选项宽度。
       onTap: (o) => _setSort(PicaSortType.fromStorage(o.value)),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -406,14 +406,6 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
           if (widget.sourceSwitcher != null) ...[
             const SizedBox(width: AppSpacing.xs),
             widget.sourceSwitcher!,
-          ],
-          if (_canResetFilters) ...[
-            const SizedBox(width: AppSpacing.xs),
-            filterRowButton(
-              onPressed: _resetFilters,
-              icon: Icons.restart_alt,
-              label: l10n.resetButton,
-            ),
           ],
         ],
       ),
@@ -440,9 +432,22 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
               options: _collapsedCategoryOptions(l10n, allCategories),
               onTap: (o) => _selectCategory(o.value.isEmpty ? null : o.value),
               onLongPress: (o) => unawaited(_handleLongPressCategory(o.value)),
-              trailing: FilterTagsToggleButton(
-                expanded: false,
-                onPressed: () => setState(() => _tagsExpanded = true),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_canResetFilters) ...[
+                    filterRowButton(
+                      onPressed: _resetFilters,
+                      icon: Icons.restart_alt,
+                      label: l10n.resetButton,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                  ],
+                  FilterTagsToggleButton(
+                    expanded: false,
+                    onPressed: () => setState(() => _tagsExpanded = true),
+                  ),
+                ],
               ),
             ),
           ],
@@ -450,9 +455,22 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
             const SizedBox(height: AppSpacing.sm),
             SectionHeader(
               title: l10n.allTagsTitle,
-              trailing: FilterTagsToggleButton(
-                expanded: true,
-                onPressed: () => setState(() => _tagsExpanded = false),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_canResetFilters) ...[
+                    filterRowButton(
+                      onPressed: _resetFilters,
+                      icon: Icons.restart_alt,
+                      label: l10n.resetButton,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                  ],
+                  FilterTagsToggleButton(
+                    expanded: true,
+                    onPressed: () => setState(() => _tagsExpanded = false),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -466,6 +484,17 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
               onSelected: _selectCategory,
               onLongPressTag: (t) =>
                   unawaited(_handleLongPressCategory(t.name)),
+            ),
+          ],
+          if (allCategories.isEmpty && _canResetFilters) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Align(
+              alignment: Alignment.centerRight,
+              child: filterRowButton(
+                onPressed: _resetFilters,
+                icon: Icons.restart_alt,
+                label: l10n.resetButton,
+              ),
             ),
           ],
         ],

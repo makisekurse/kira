@@ -507,32 +507,26 @@ class _FavoriteImageGalleryViewerState
       return;
     }
     final bytesCopy = undoBytes;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(l10n.favoriteImagesDeletedToast(1)),
-          action: SnackBarAction(
-            label: l10n.undoButton,
-            onPressed: () {
-              unawaited(
-                widget.store.restoreImage(snapshot: img, bytes: bytesCopy).then(
-                  (_) {
-                    if (!mounted) return;
-                    if (!_imageIds.contains(img.id)) {
-                      final insertAt = deletedIndex.clamp(0, _imageIds.length);
-                      setState(() {
-                        _imageIds = [..._imageIds]..insert(insertAt, img.id);
-                      });
-                    }
-                  },
-                ),
-              );
-            },
-          ),
-        ),
-      );
+    showActionSnackBar(
+      null,
+      messenger: messenger,
+      message: l10n.favoriteImagesDeletedToast(1),
+      actionLabel: l10n.undoButton,
+      duration: const Duration(seconds: 4),
+      onAction: () {
+        unawaited(
+          widget.store.restoreImage(snapshot: img, bytes: bytesCopy).then((_) {
+            if (!mounted) return;
+            if (!_imageIds.contains(img.id)) {
+              final insertAt = deletedIndex.clamp(0, _imageIds.length);
+              setState(() {
+                _imageIds = [..._imageIds]..insert(insertAt, img.id);
+              });
+            }
+          }),
+        );
+      },
+    );
   }
 
   Future<void> _openWorkDetail(FavoriteImage img) async {
@@ -728,9 +722,8 @@ class _FavoriteImageGalleryViewerState
                 const SizedBox(width: AppSpacing.sm),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.primary.withValues(alpha: 0.85),
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.85),
                     borderRadius: AppRadius.smR,
                   ),
                   child: Padding(

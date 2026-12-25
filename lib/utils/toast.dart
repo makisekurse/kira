@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme/app_radius.dart';
@@ -31,6 +32,41 @@ void showToast(
   );
 
   overlay.insert(entry);
+}
+
+/// 显示带操作按钮且按时自动消失的 SnackBar。
+///
+/// Flutter 3.38+ 在存在 [SnackBarAction] 时默认 `persist = true`，会导致提示条
+/// 忽略 [duration] 永久滞留屏幕；统一经由此入口显式传入 `persist: false` 并提供
+/// 关闭图标，避免同类不消失弹窗缺陷再次出现。
+ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showActionSnackBar(
+  BuildContext? context, {
+  ScaffoldMessengerState? messenger,
+  required String message,
+  required String actionLabel,
+  required VoidCallback onAction,
+  Duration duration = const Duration(seconds: 3),
+  SnackBarBehavior? behavior = SnackBarBehavior.floating,
+  bool showCloseIcon = true,
+}) {
+  final target =
+      messenger ??
+      (context == null ? null : ScaffoldMessenger.maybeOf(context));
+  if (target == null) {
+    if (context != null) showToast(context, message);
+    return null;
+  }
+  target.clearSnackBars();
+  return target.showSnackBar(
+    SnackBar(
+      behavior: behavior,
+      duration: duration,
+      persist: false,
+      showCloseIcon: showCloseIcon,
+      content: Text(message),
+      action: SnackBarAction(label: actionLabel, onPressed: onAction),
+    ),
+  );
 }
 
 class _ToastController {

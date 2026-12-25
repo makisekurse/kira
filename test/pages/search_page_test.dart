@@ -917,5 +917,59 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('窄屏发现页切到按更新或选题材时，视图切换与换源按钮不换行', (tester) async {
+      _configureView(tester, const Size(360, 800));
+      final rig = SearchTestRig();
+      await _pumpPage(tester, rig, tab: 1);
+      rig.manga.listings.single.succeed(['热门漫画']);
+      await pumpSearchFrames(tester);
+
+      final popularFinder = find.widgetWithText(
+        FilterChip,
+        _l10n(tester).popularOrder,
+      );
+      final updateFinder = find.widgetWithText(
+        FilterChip,
+        _l10n(tester).updateOrder,
+      );
+      final viewBtn = find.byKey(const ValueKey('discover-view-mode-btn'));
+      final sourceBtn = find.byKey(const ValueKey('discover-source-switcher'));
+
+      void expectSingleSortRow() {
+        final popularY = tester.getRect(popularFinder).center.dy;
+        final updateY = tester.getRect(updateFinder).center.dy;
+        final viewY = tester.getRect(viewBtn).center.dy;
+        final sourceY = tester.getRect(sourceBtn).center.dy;
+        expect(updateY, closeTo(popularY, 4));
+        expect(viewY, closeTo(popularY, 4));
+        expect(sourceY, closeTo(popularY, 4));
+      }
+
+      // 默认按热度排序：全部在一行。
+      expectSingleSortRow();
+      expect(find.text(_l10n(tester).resetButton), findsNothing);
+
+      // 点击「按更新」后出现「重置」，但视图切换与换源仍留在第一行不换行。
+      await _selectFilter(tester, _l10n(tester).updateOrder);
+      rig.manga.listings.last.succeed(['更新漫画']);
+      await pumpSearchFrames(tester);
+      expectSingleSortRow();
+      expect(find.text(_l10n(tester).resetButton), findsOneWidget);
+
+      // 再叠加题材筛选，排序行尾依然不换行，且点「重置」恢复默认状态。
+      await _selectFilter(tester, '冒险');
+      rig.manga.listings.last.succeed(['冒险更新漫画']);
+      await pumpSearchFrames(tester);
+      expectSingleSortRow();
+
+      await tester.tap(find.text(_l10n(tester).resetButton));
+      await pumpSearchFrames(tester);
+      rig.manga.listings.last.succeed(['默认漫画']);
+      await pumpSearchFrames(tester);
+      expectSingleSortRow();
+      expect(find.text(_l10n(tester).resetButton), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
