@@ -42,7 +42,6 @@ class PicaSettings extends PrefsStore {
   Set<String> _hiddenCategorySet = const {};
   List<String> _blockedTags = const [];
   Set<String> _blockedTagNormSet = const {};
-  int _filterRevision = 0;
 
   String _email = '';
   String _password = '';
@@ -59,10 +58,8 @@ class PicaSettings extends PrefsStore {
   List<String> get blockedCategories => _blockedCategories;
   Set<String> get blockedCategoryNormSet => _blockedCategoryNormSet;
   List<String> get hiddenCategories => _hiddenCategories;
-  Set<String> get hiddenCategorySet => _hiddenCategorySet;
   List<String> get blockedTags => _blockedTags;
   Set<String> get blockedTagNormSet => _blockedTagNormSet;
-  int get filterRevision => _filterRevision;
   int get blockedRuleCount => _blockedCategories.length + _blockedTags.length;
   bool get hasBlockedRules => blockedRuleCount > 0;
 
@@ -143,8 +140,8 @@ class PicaSettings extends PrefsStore {
         return;
       }
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) return;
-      final map = Map<String, dynamic>.from(decoded);
+      final map = asJsonMap(decoded);
+      if (map == null) return;
       _email = jsonString(map, 'email').trim();
       _password = jsonString(map, 'password');
       _token = jsonString(map, 'token').trim();
@@ -264,7 +261,6 @@ class PicaSettings extends PrefsStore {
       next.removeAt(existsIdx);
     }
     _applyBlockedCategories(next);
-    _filterRevision++;
     await setStringList(keyBlockedCategories, _blockedCategories);
     return added;
   }
@@ -280,7 +276,6 @@ class PicaSettings extends PrefsStore {
       next.remove(trimmed);
     }
     _applyHiddenCategories(next);
-    _filterRevision++;
     await setStringList(keyHiddenCategories, _hiddenCategories);
     return added;
   }
@@ -298,7 +293,6 @@ class PicaSettings extends PrefsStore {
       next.removeAt(existsIdx);
     }
     _applyBlockedTags(next);
-    _filterRevision++;
     await setStringList(keyBlockedTags, _blockedTags);
     return added;
   }

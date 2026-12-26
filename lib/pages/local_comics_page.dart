@@ -23,7 +23,11 @@ import '../widgets/comic_info_chips.dart';
 import '../widgets/local_content_list_page.dart';
 import '../widgets/sr_profile_picker_sheet.dart';
 import 'comic_detail_page.dart'
-    show comicDetailUsesTwoPane, comicDetailInfoPaneWidth, chapterTileExtent;
+    show
+        comicDetailUsesTwoPane,
+        comicDetailInfoPaneWidth,
+        chapterTileExtent,
+        truncateChapterName;
 
 class LocalComicsPage extends StatefulWidget {
   final bool embedded;
@@ -85,9 +89,6 @@ class LocalComicDetailPage extends StatefulWidget {
 }
 
 class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
-  static const _continueReadingNameMaxLength = 10;
-  static const _nextChapterNameMaxLength = 10;
-
   final _downloads = DownloadManager();
   final _srQueue = SrQueueManager.instance;
   Map<String, SrChapterCacheInfo> _srChapterCacheInfo = const {};
@@ -103,9 +104,12 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
   int _lastBrowseTotalPage = 0;
   Set<String> _readChapterUuids = const <String>{};
 
+  int _lastCompletedRevision = -1;
+
   @override
   void initState() {
     super.initState();
+    _lastCompletedRevision = _downloads.completedRevision;
     _downloads.addListener(_handleChanged);
     _srQueue.diskCache.addListener(_handleSrCacheChanged);
     unawaited(_loadSrCachedCounts());
@@ -123,31 +127,47 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
     unawaited(_loadSrCachedCounts());
   }
 
+  bool _sameSrCacheInfo(
+    Map<String, SrChapterCacheInfo> a,
+    Map<String, SrChapterCacheInfo> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      final other = b[entry.key];
+      if (other == null || other.maxPages != entry.value.maxPages) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Future<void> _loadSrCachedCounts() async {
     final info = await _srQueue.diskCache.scanComicChapterCacheInfo(
       widget.pathWord,
     );
-    if (!mounted) return;
+    if (!mounted || _sameSrCacheInfo(_srChapterCacheInfo, info)) return;
     setState(() => _srChapterCacheInfo = info);
   }
 
   void _handleChanged() {
     if (!mounted) return;
+    final revision = _downloads.completedRevision;
+    if (revision == _lastCompletedRevision) return;
+    _lastCompletedRevision = revision;
     final info = _downloads.getLocalComicInfo(widget.pathWord);
-    if (info == null ||
-        _downloads.downloadedChapters(widget.pathWord).isEmpty) {
+    final chapters = _downloads.downloadedChapters(widget.pathWord);
+    if (info == null || chapters.isEmpty) {
       if (_didPopAfterDeletion) return;
       _didPopAfterDeletion = true;
       Navigator.pop(context);
       return;
     }
-    final validIds = _downloads
-        .downloadedChapters(widget.pathWord)
-        .map((item) => item.chapterUuid)
-        .toSet();
-    _selectedChapterIds.removeWhere((id) => !validIds.contains(id));
-    if (_selectedChapterIds.isEmpty) {
-      _selectionMode = false;
+    if (_selectedChapterIds.isNotEmpty) {
+      final validIds = {for (final item in chapters) item.chapterUuid};
+      _selectedChapterIds.removeWhere((id) => !validIds.contains(id));
+      if (_selectedChapterIds.isEmpty) {
+        _selectionMode = false;
+      }
     }
     setState(() {});
   }
@@ -182,19 +202,9 @@ class _LocalComicDetailPageState extends State<LocalComicDetailPage> {
     return name;
   }
 
-  String _truncateContinueReadingName(String name) =>
-      _truncateChapterName(name, maxLength: _continueReadingNameMaxLength);
+  String _truncateContinueReadingName(String name) => truncateChapterName(name);
 
-  String _truncateNextChapterName(String name) =>
-      _truncateChapterName(name, maxLength: _nextChapterNameMaxLength);
-
-  String _truncateChapterName(String name, {required int maxLength}) {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return '';
-    final chars = trimmed.characters;
-    if (chars.length <= maxLength) return trimmed;
-    return '${chars.take(maxLength).toString()}...';
-  }
+  String _truncateNextChapterName(String name) => truncateChapterName(name);
 
   /// 在已下载章节中查找当前章节的下一章，未找到返回 null
   DownloadedChapterSummary? _findNextDownloadedChapter(

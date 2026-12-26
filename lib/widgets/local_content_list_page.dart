@@ -111,9 +111,23 @@ class _LocalContentListPageState extends State<LocalContentListPage> {
   final Set<String> _selectedPathWords = {};
   bool _selectionMode = false;
   bool _loading = true;
+  int _lastItemsSignature = -1;
 
   bool get _isDesktopPlatform =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+  int _computeItemsSignature(List<LocalContentEntry> items) {
+    var hash = items.length;
+    for (final item in items) {
+      hash = Object.hash(
+        hash,
+        item.pathWord,
+        item.downloadedCount,
+        item.coverPath,
+      );
+    }
+    return hash;
+  }
 
   @override
   void initState() {
@@ -130,10 +144,16 @@ class _LocalContentListPageState extends State<LocalContentListPage> {
 
   void _handleChanged() {
     if (!mounted) return;
-    final valid = widget.getLocalItems().map((item) => item.pathWord).toSet();
-    _selectedPathWords.removeWhere((pathWord) => !valid.contains(pathWord));
-    if (_selectedPathWords.isEmpty) {
-      _selectionMode = false;
+    final items = widget.getLocalItems();
+    final signature = _computeItemsSignature(items);
+    if (signature == _lastItemsSignature && !_loading) return;
+    _lastItemsSignature = signature;
+    if (_selectedPathWords.isNotEmpty) {
+      final valid = {for (final item in items) item.pathWord};
+      _selectedPathWords.removeWhere((pathWord) => !valid.contains(pathWord));
+      if (_selectedPathWords.isEmpty) {
+        _selectionMode = false;
+      }
     }
     setState(() {});
   }
@@ -141,6 +161,7 @@ class _LocalContentListPageState extends State<LocalContentListPage> {
   Future<void> _initialize() async {
     await widget.initDownloads();
     if (!mounted) return;
+    _lastItemsSignature = _computeItemsSignature(widget.getLocalItems());
     setState(() => _loading = false);
   }
 
@@ -536,9 +557,8 @@ class _LocalContentCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                AppLocalizations.of(
-                  context,
-                )!.downloadedCountUnit(entry.downloadedCount, unitLabel),
+                AppLocalizations.of(context)!
+                    .downloadedCountUnit(entry.downloadedCount, unitLabel),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),

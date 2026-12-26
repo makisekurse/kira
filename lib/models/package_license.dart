@@ -30,10 +30,12 @@ Future<List<PackageLicense>> collectPackageLicenses(
   final packages = <String, List<LicenseNotice>>{};
   await for (final entry in stream) {
     final notice = LicenseNotice(entry);
+    final packageSet = entry.packages.toSet();
     final isProjectLicense =
+        packageSet.contains('kira') &&
         entry is LicenseEntryWithLineBreaks &&
         entry.text.replaceAll('\r\n', '\n').trim() == projectLicenseText;
-    for (final name in entry.packages.toSet()) {
+    for (final name in packageSet) {
       if (name == 'kira' && isProjectLicense) continue;
       (packages[name] ??= []).add(notice);
     }

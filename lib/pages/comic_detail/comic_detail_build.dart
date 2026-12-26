@@ -49,7 +49,7 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
         padding: EdgeInsets.zero,
         backgroundColor: cs.surfaceContainerHigh,
         foregroundColor: cs.onSurfaceVariant,
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.mdR),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.mdR),
         tapTargetSize: MaterialTapTargetSize.padded,
         visualDensity: VisualDensity.standard,
       ),
@@ -96,11 +96,10 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
                         ? null
                         : _downloadSelectedChapters,
                     child: Text(
-                      AppLocalizations.of(
-                        context,
-                      )!.comicDetailDownloadSelectedCount(
-                        downloadableSelectedCount,
-                      ),
+                      AppLocalizations.of(context)!
+                          .comicDetailDownloadSelectedCount(
+                            downloadableSelectedCount,
+                          ),
                     ),
                   ),
                   FilledButton.tonalIcon(
@@ -139,9 +138,8 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
                         ),
                       ),
                       label: Text(
-                        AppLocalizations.of(
-                          context,
-                        )!.comicDetailSequentialDownloading(pendingCount),
+                        AppLocalizations.of(context)!
+                            .comicDetailSequentialDownloading(pendingCount),
                       ),
                       onPressed: () => context
                           .pushNamed(
@@ -208,9 +206,8 @@ extension _ComicDetailUiBuilders on _ComicDetailPageState {
     // 哔咔 /eps 不返回单话页数，size == 0 时不展示无意义的 "0P"，
     // 已下载或单话特例则显示真实页数，其余传 null 由 ChapterCard 垂直居中标题。
     final subtitle = isDownloading && progress != null
-        ? AppLocalizations.of(
-            context,
-          )!.comicDetailDownloadProgress(progress.completed, progress.total)
+        ? AppLocalizations.of(context)!
+              .comicDetailDownloadProgress(progress.completed, progress.total)
         : isQueued
         ? AppLocalizations.of(context)!.comicDetailQueued
         : effectivePageCount > 0

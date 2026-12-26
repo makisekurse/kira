@@ -141,9 +141,8 @@ class _HistoryCardShell extends StatelessWidget {
                     children: [
                       TextSpan(
                         text: '${l10n.browseHistorySeenLabel} ',
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                       TextSpan(text: lastBrowseName!, style: tt.bodyMedium),
                     ],
@@ -162,9 +161,8 @@ class _HistoryCardShell extends StatelessWidget {
                     children: [
                       TextSpan(
                         text: '${l10n.browseHistoryLatestLabel} ',
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                       TextSpan(text: latestName!, style: tt.bodyMedium),
                     ],
@@ -226,6 +224,7 @@ class _HistoryCover extends StatelessWidget {
       child: CoverBrightnessFilter(
         child: CoverImage(
           url: imageUrl,
+          width: 84,
           placeholder: Container(
             color: cs.surfaceContainerHighest,
             child: Center(

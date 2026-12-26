@@ -30,7 +30,7 @@ class BackToTopButton extends StatelessWidget {
           minimumSize: const Size.square(48),
           maximumSize: const Size.square(48),
           fixedSize: const Size.square(48),
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.smR),
+          shape: const RoundedRectangleBorder(borderRadius: AppRadius.smR),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         onPressed: onPressed,

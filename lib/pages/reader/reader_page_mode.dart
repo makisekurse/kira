@@ -21,7 +21,6 @@ extension _ReaderPageMode on _ReaderPageState {
       pages: _spreadPages,
       spreadEnabled: active,
       naturalSizes: _imageNaturalSizes,
-      pairingRestarts: _pairingRestarts,
       customPairs: _customSpreadPairs,
       firstPageSingle: _user.reader.firstPageSingle,
     );
@@ -66,10 +65,9 @@ extension _ReaderPageMode on _ReaderPageState {
     return pageItemIndexForGlobalPage(_pageItems, _currentGlobalPageIndex);
   }
 
-  /// 当前章节是否已配置自定义双页配对或错位断点。
+  /// 当前章节是否已配置自定义双页配对。
   bool get _hasCustomPairingForCurrentChapter =>
-      (_customSpreadPairs[_currentUuid]?.isNotEmpty ?? false) ||
-      (_pairingRestarts[_currentUuid]?.isNotEmpty ?? false);
+      _customSpreadPairs[_currentUuid]?.isNotEmpty ?? false;
 
   /// 应用用户自定义的相邻双页配对，并直接跳转锚定至该拼好的页组。
   ///
@@ -110,18 +108,6 @@ extension _ReaderPageMode on _ReaderPageState {
         reversed: reversed,
       ),
     );
-    // 清理目标两页上可能冲突的旧断点，确保自定义配对生效。
-    final restarts = _pairingRestarts[chapterUuid];
-    if (restarts != null && restarts.isNotEmpty) {
-      final cleaned = restarts
-          .where((p) => p != firstLocal && p != secondLocal)
-          .toList();
-      if (cleaned.isEmpty) {
-        _pairingRestarts.remove(chapterUuid);
-      } else {
-        _pairingRestarts[chapterUuid] = cleaned;
-      }
-    }
 
     _activeChapterEndUuid = null;
     _currentPage = firstLocal + 1;
@@ -160,13 +146,12 @@ extension _ReaderPageMode on _ReaderPageState {
     );
   }
 
-  /// 清除当前章节的所有自定义双页配对与错位断点，恢复默认自动拼页。
+  /// 清除当前章节的所有自定义双页配对，恢复默认自动拼页。
   void _resetChapterCustomPairing() {
     final detail = _detail;
     if (detail == null) return;
     final removedCustom = _customSpreadPairs.remove(detail.uuid) != null;
-    final removedRestarts = _pairingRestarts.remove(detail.uuid) != null;
-    if (!removedCustom && !removedRestarts) return;
+    if (!removedCustom) return;
     if (_isPageMode && _lastSpreadActive) {
       _relayoutSpreadsPreservingAnchor();
     } else {

@@ -197,9 +197,8 @@ Future<void> showManageFavoriteAlbumsSheet(
                       title: Text(album.name),
                       subtitle: Text(
                         l10n.favoriteImagesWorkCount(count),
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                       onChanged: (v) {
                         setSheetState(() {
@@ -267,9 +266,8 @@ Future<void> showEditFavoriteNoteSheet(
         children: [
           Text(
             l10n.favoriteImagesEditNote,
-            style: Theme.of(
-              sheetContext,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            style: Theme.of(sheetContext).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: AppSpacing.md),
           TextField(
@@ -281,7 +279,7 @@ Future<void> showEditFavoriteNoteSheet(
             maxLength: 300,
             decoration: InputDecoration(
               hintText: l10n.favoriteImagesNoteHint,
-              border: OutlineInputBorder(borderRadius: AppRadius.mdR),
+              border: const OutlineInputBorder(borderRadius: AppRadius.mdR),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -356,9 +354,8 @@ Future<void> showFavoriteImageInfoSheet(
       children: [
         Text(
           l10n.favoriteImagesInfoTitle,
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: AppSpacing.md),
         _InfoRow(

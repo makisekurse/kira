@@ -132,6 +132,12 @@ class _AboutPageState extends State<AboutPage> {
                             _user.appLogoPath,
                             width: 52,
                             height: 52,
+                            cacheWidth:
+                                (52 * MediaQuery.devicePixelRatioOf(context))
+                                    .ceil(),
+                            cacheHeight:
+                                (52 * MediaQuery.devicePixelRatioOf(context))
+                                    .ceil(),
                             fit: BoxFit.cover,
                           ),
                         ),

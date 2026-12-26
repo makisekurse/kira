@@ -18,10 +18,10 @@ class AppRadius {
   static const double xl = 20;
   static const double full = 999;
 
-  static BorderRadius get xsR => BorderRadius.circular(xs);
-  static BorderRadius get smR => BorderRadius.circular(sm);
-  static BorderRadius get mdR => BorderRadius.circular(md);
-  static BorderRadius get lgR => BorderRadius.circular(lg);
-  static BorderRadius get xlR => BorderRadius.circular(xl);
-  static BorderRadius get fullR => BorderRadius.circular(full);
+  static const BorderRadius xsR = BorderRadius.all(Radius.circular(xs));
+  static const BorderRadius smR = BorderRadius.all(Radius.circular(sm));
+  static const BorderRadius mdR = BorderRadius.all(Radius.circular(md));
+  static const BorderRadius lgR = BorderRadius.all(Radius.circular(lg));
+  static const BorderRadius xlR = BorderRadius.all(Radius.circular(xl));
+  static const BorderRadius fullR = BorderRadius.all(Radius.circular(full));
 }

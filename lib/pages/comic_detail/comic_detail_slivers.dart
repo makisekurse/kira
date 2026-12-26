@@ -339,7 +339,7 @@ extension _ComicDetailSlivers on _ComicDetailPageState {
                     child: Row(
                       children: List.generate(_totalPages, (i) {
                         final isSelected = i == _chapterPage;
-                        final pageButtonShape = RoundedRectangleBorder(
+                        const pageButtonShape = RoundedRectangleBorder(
                           borderRadius: AppRadius.mdR,
                         );
                         return Padding(

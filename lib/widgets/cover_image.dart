@@ -28,34 +28,63 @@ class CoverImage extends StatelessWidget {
   final Widget placeholder;
   final Widget errorWidget;
 
-  int _resolveMemCacheWidth(BuildContext context) {
+  static int _quantizeMemCacheWidth(double logicalWidth, double dpr) {
+    final px = (logicalWidth * dpr).ceil();
+    if (px <= 256) return 256;
+    if (px <= 384) return 384;
+    if (px <= 512) return 512;
+    if (px <= 768) return 768;
+    if (px <= 1080) return 1080;
+    return px.clamp(1080, 1440);
+  }
+
+  int _resolveMemCacheWidth(BuildContext context, [double? layoutMaxWidth]) {
     if (memCacheWidth != null) return memCacheWidth!;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    if (width != null && width!.isFinite && width! > 0) {
-      final px = (width! * dpr).round();
-      if (px <= 220) return 240;
-      if (px <= 560) return 480;
-      return 960;
+    final effectiveWidth = (width != null && width!.isFinite && width! > 0)
+        ? width
+        : (layoutMaxWidth != null &&
+              layoutMaxWidth.isFinite &&
+              layoutMaxWidth > 0)
+        ? layoutMaxWidth
+        : null;
+    if (effectiveWidth != null) {
+      return _quantizeMemCacheWidth(effectiveWidth, dpr);
     }
-    final screenPx = (MediaQuery.sizeOf(context).width * dpr).round();
+    final screenPx = (MediaQuery.sizeOf(context).width * dpr).ceil();
     return screenPx.clamp(480, 1080);
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildImageBox(BuildContext context, int resolvedMemCacheWidth) {
     return ColoredBox(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
       child: CachedNetworkImage(
         imageUrl: url,
         width: width,
         height: height,
-        memCacheWidth: _resolveMemCacheWidth(context),
+        memCacheWidth: resolvedMemCacheWidth,
         fit: fit,
         fadeInDuration: adaptiveDuration(context, coverFadeDuration),
         fadeInCurve: Curves.easeOut,
         fadeOutDuration: Duration.zero,
         placeholder: (_, _) => placeholder,
         errorWidget: (_, _, _) => errorWidget,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasExplicitSizing =
+        memCacheWidth != null ||
+        (width != null && width!.isFinite && width! > 0);
+    if (hasExplicitSizing) {
+      return _buildImageBox(context, _resolveMemCacheWidth(context));
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildImageBox(
+        context,
+        _resolveMemCacheWidth(context, constraints.maxWidth),
       ),
     );
   }

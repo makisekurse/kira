@@ -198,36 +198,42 @@ mixin ReaderStatusPrefsMixin on PrefsStore implements ReaderStatusPrefs {
 
   @override
   Future<void> setStatusOverlay(bool value) async {
+    if (_statusOverlay == value) return;
     _statusOverlay = value;
     await setBool(_kOverlay, value);
   }
 
   @override
   Future<void> setStatusOverlayTime(bool value) async {
+    if (_statusOverlayTime == value) return;
     _statusOverlayTime = value;
     await setBool(_kTime, value);
   }
 
   @override
   Future<void> setStatusOverlayBattery(bool value) async {
+    if (_statusOverlayBattery == value) return;
     _statusOverlayBattery = value;
     await setBool(_kBattery, value);
   }
 
   @override
   Future<void> setStatusOverlayNetwork(bool value) async {
+    if (_statusOverlayNetwork == value) return;
     _statusOverlayNetwork = value;
     await setBool(_kNetwork, value);
   }
 
   @override
   Future<void> setStatusOverlayPage(bool value) async {
+    if (_statusOverlayPage == value) return;
     _statusOverlayPage = value;
     await setBool(_kPage, value);
   }
 
   @override
   Future<void> setStatusOverlayFps(bool value) async {
+    if (_statusOverlayFps == value) return;
     _statusOverlayFps = value;
     await setBool(_kFps, value);
   }
@@ -243,6 +249,7 @@ mixin ReaderStatusPrefsMixin on PrefsStore implements ReaderStatusPrefs {
   @override
   Future<void> setStatusOverlayPosition(int value) async {
     final clamped = value.clamp(0, 5);
+    if (_statusOverlayPosition == clamped) return;
     _statusOverlayPosition = clamped;
     await setInt(_kPosition, clamped);
   }
@@ -250,6 +257,7 @@ mixin ReaderStatusPrefsMixin on PrefsStore implements ReaderStatusPrefs {
   @override
   Future<void> setStatusOverlayOpacity(double value) async {
     final clamped = value.clamp(0.0, 1.0);
+    if (_statusOverlayOpacity == clamped) return;
     _statusOverlayOpacity = clamped;
     await setDouble(_kOpacity, clamped);
   }

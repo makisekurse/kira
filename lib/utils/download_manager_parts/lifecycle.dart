@@ -29,6 +29,8 @@ extension DownloadManagerLifecyclePart on DownloadManager {
     final prefs = await SharedPreferences.getInstance();
     await _loadFromPrefs(prefs);
     _initialized = true;
+    _bumpCompletedRevision();
+    _notifyListeners();
 
     // 重启后续传:恢复的队列立即继续下载(此前已暂停则保持暂停)。
     _ensureProcessing();
@@ -39,9 +41,10 @@ extension DownloadManagerLifecyclePart on DownloadManager {
   /// 冷启动([_initialize])与导入备份后的重载([reloadFromPrefs])共用同一
   /// 条路径:两者都必须把内存态当成空的重新填充,否则旧数据会残留。
   Future<void> _loadFromPrefs(SharedPreferences prefs) async {
-    // 等待在途的持久化写入落盘,避免旧快照晚于本次重载写入。
-    await _queueStateWriteTail;
-    await _manifestWriteTail;
+    // 等待在途与挂起防抖的持久化写入落盘,避免旧快照晚于本次重载写入。
+    await _waitForQueueStateWrites();
+    await _waitForManifestWrites();
+    await _flushDirtyComicTouches();
 
     _customSaveDirectory = AppPlatform.supportsCustomDownloadDirectory
         ? DownloadManager.normalizeDirectoryPath(
@@ -60,8 +63,11 @@ extension DownloadManagerLifecyclePart on DownloadManager {
 
     // 清空内存态:重载时必须从空的 manifest/队列重新填充,否则会与
     // 导入进来的新数据混合。
+    _comicPreloadGeneration++;
     _manifest.clear();
     _comicInfoCache.clear();
+    _lastComicTouchAt.clear();
+    _dirtyComicTouches.clear();
     _queue.clear();
     _queuedKeys.clear();
     _pausedTaskKeys.clear();
@@ -76,20 +82,22 @@ extension DownloadManagerLifecyclePart on DownloadManager {
     if (await manifestFile.exists()) {
       try {
         final raw = await manifestFile.readAsString();
-        final decoded = jsonDecode(raw);
-        if (decoded is Map && decoded['comics'] is Map) {
-          final comics = Map<String, dynamic>.from(decoded['comics'] as Map);
+        final decoded = raw.length >= DownloadManager._isolateJsonThreshold
+            ? await Isolate.run(() => jsonDecode(raw))
+            : jsonDecode(raw);
+        final rootMap = asJsonMap(decoded);
+        final comics = jsonMap(rootMap, 'comics');
+        if (comics != null) {
           for (final comicEntry in comics.entries) {
-            final chaptersRaw = comicEntry.value;
-            if (chaptersRaw is! Map) continue;
+            final chaptersRaw = asJsonMap(comicEntry.value);
+            if (chaptersRaw == null) continue;
 
             final summaries = <String, DownloadedChapterSummary>{};
             for (final chapterEntry in chaptersRaw.entries) {
-              final summaryRaw = chapterEntry.value;
-              if (summaryRaw is! Map) continue;
-              summaries[chapterEntry.key
-                  .toString()] = DownloadedChapterSummary.fromJson(
-                Map<String, dynamic>.from(summaryRaw),
+              final summaryRaw = asJsonMap(chapterEntry.value);
+              if (summaryRaw == null) continue;
+              summaries[chapterEntry.key] = DownloadedChapterSummary.fromJson(
+                summaryRaw,
               );
             }
 
@@ -104,5 +112,6 @@ extension DownloadManagerLifecyclePart on DownloadManager {
     }
 
     await _restoreQueueState(prefs);
+    unawaited(_preloadComicInfos());
   }
 }

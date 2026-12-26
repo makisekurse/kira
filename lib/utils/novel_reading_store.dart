@@ -8,7 +8,7 @@ import '../models/novel_reading_progress.dart';
 import 'app_logger.dart';
 import 'serial_async_queue.dart';
 
-/// 按书保存轻小说阅读位置，每次读取当前 prefs，不保留一次性加载的副本。
+/// 按书保存轻小说阅读位置，每次读取当前 prefs，并基于 prefs/raw 引用恒等做零拷贝解码缓存。
 class NovelReadingStore {
   NovelReadingStore({Future<SharedPreferences>? prefs})
     : _prefs = prefs ?? SharedPreferences.getInstance();
@@ -28,41 +28,140 @@ class NovelReadingStore {
   static final SerialAsyncQueue _queue = SerialAsyncQueue();
   final Future<SharedPreferences> _prefs;
 
-  Future<NovelReadingProgress?> readProgress(String pathWord) =>
-      _enqueue((prefs) => _read(prefs, '$prefix$pathWord'));
+  // ── 进程内解码与索引缓存（按 prefs 引用与原始字符串 identical 自动失效）──
+  static SharedPreferences? _cachedPrefs;
+  static int _cachedKeyCount = -1;
+  static List<String> _cachedNovelKeys = const [];
+  static final Map<String, ({String raw, NovelReadingProgress? record})>
+  _decodeCache = {};
+  static bool _cachedLatestValid = false;
+  static NovelReadingProgress? _cachedLatest;
+
+  static void _invalidateCache() {
+    _cachedKeyCount = -1;
+    _cachedNovelKeys = const [];
+    _decodeCache.clear();
+    _cachedLatestValid = false;
+    _cachedLatest = null;
+  }
+
+  static void _ensureKeyIndex(SharedPreferences prefs) {
+    final allKeys = prefs.getKeys();
+    if (identical(_cachedPrefs, prefs) && _cachedKeyCount == allKeys.length) {
+      return;
+    }
+    if (!identical(_cachedPrefs, prefs)) {
+      _decodeCache.clear();
+    }
+    _cachedPrefs = prefs;
+    _cachedKeyCount = allKeys.length;
+    _cachedNovelKeys = [
+      for (final key in allKeys)
+        if (key.startsWith(prefix)) key,
+    ];
+    _cachedLatestValid = false;
+    _cachedLatest = null;
+  }
+
+  Future<NovelReadingProgress?> readProgress(String pathWord) async {
+    if (_queue.isIdle) {
+      final prefs = await _prefs;
+      if (_queue.isIdle) {
+        return _read(prefs, '$prefix$pathWord');
+      }
+    }
+    return _enqueue((prefs) => _read(prefs, '$prefix$pathWord'));
+  }
 
   /// 批量查询累计已读卷；旧记录的当前卷也视为已读。
   Future<Map<String, Set<String>>> readVolumeIdsForBooks(
     Iterable<String> pathWords,
-  ) => _enqueue((prefs) {
+  ) async {
+    final wanted = pathWords.toSet();
+    if (wanted.isEmpty) return const <String, Set<String>>{};
+    if (_queue.isIdle) {
+      final prefs = await _prefs;
+      if (_queue.isIdle) {
+        return _readVolumeIdsSync(prefs, wanted);
+      }
+    }
+    return _enqueue((prefs) => _readVolumeIdsSync(prefs, wanted));
+  }
+
+  static Map<String, Set<String>> _readVolumeIdsSync(
+    SharedPreferences prefs,
+    Set<String> pathWords,
+  ) {
     final volumes = <String, Set<String>>{};
-    for (final pathWord in pathWords.toSet()) {
+    for (final pathWord in pathWords) {
       final record = _read(prefs, '$prefix$pathWord');
       if (record == null) continue;
       volumes[pathWord] = {...record.readVolumeIds, record.volumeId};
     }
     return volumes;
-  });
+  }
 
-  Future<List<NovelReadingProgress>> readRecent({int? limit = 30}) =>
-      _enqueue((prefs) {
-        if (limit != null && limit <= 0) {
-          return const <NovelReadingProgress>[];
-        }
-        final records = <NovelReadingProgress>[];
-        for (final key in prefs.getKeys()) {
-          if (!key.startsWith(prefix)) continue;
-          final record = _read(prefs, key);
-          if (record != null) records.add(record);
-        }
-        records.sort((a, b) {
-          final byTime = b.updatedAt.compareTo(a.updatedAt);
-          return byTime != 0 ? byTime : a.pathWord.compareTo(b.pathWord);
-        });
-        return List<NovelReadingProgress>.unmodifiable(
-          limit == null ? records : records.take(limit),
-        );
-      });
+  Future<List<NovelReadingProgress>> readRecent({int? limit = 30}) async {
+    if (limit != null && limit <= 0) {
+      return const <NovelReadingProgress>[];
+    }
+    if (_queue.isIdle) {
+      final prefs = await _prefs;
+      if (_queue.isIdle) {
+        return _readRecentSync(prefs, limit: limit);
+      }
+    }
+    return _enqueue((prefs) => _readRecentSync(prefs, limit: limit));
+  }
+
+  static List<NovelReadingProgress> _readRecentSync(
+    SharedPreferences prefs, {
+    int? limit,
+  }) {
+    if (limit != null && limit <= 0) {
+      return const <NovelReadingProgress>[];
+    }
+    _ensureKeyIndex(prefs);
+    if (limit == 1) {
+      final latest = _readLatestSync(prefs);
+      return latest == null
+          ? const <NovelReadingProgress>[]
+          : List<NovelReadingProgress>.unmodifiable([latest]);
+    }
+    final records = <NovelReadingProgress>[];
+    for (final key in _cachedNovelKeys) {
+      final record = _read(prefs, key);
+      if (record != null) records.add(record);
+    }
+    records.sort(_compareByLatest);
+    if (_cachedNovelKeys.isNotEmpty) {
+      _cachedLatest = records.isEmpty ? null : records.first;
+      _cachedLatestValid = true;
+    }
+    return List<NovelReadingProgress>.unmodifiable(
+      limit == null ? records : records.take(limit),
+    );
+  }
+
+  static NovelReadingProgress? _readLatestSync(SharedPreferences prefs) {
+    if (_cachedLatestValid) return _cachedLatest;
+    NovelReadingProgress? best;
+    for (final key in _cachedNovelKeys) {
+      final record = _read(prefs, key);
+      if (record == null) continue;
+      if (best == null || _compareByLatest(record, best) < 0) {
+        best = record;
+      }
+    }
+    _cachedLatest = best;
+    _cachedLatestValid = true;
+    return best;
+  }
+
+  static int _compareByLatest(NovelReadingProgress a, NovelReadingProgress b) {
+    final byTime = b.updatedAt.compareTo(a.updatedAt);
+    return byTime != 0 ? byTime : a.pathWord.compareTo(b.pathWord);
+  }
 
   /// 完成的 Future 表示已经写入；同书较旧的事件不会覆盖较新的位置。
   Future<void> saveProgress(NovelReadingProgress progress) => _enqueue((
@@ -85,15 +184,32 @@ class NovelReadingStore {
         progress.volumeId,
       },
     );
-    if (!await prefs.setString(key, jsonEncode(merged.toJson()))) {
+    final isNewKey = !prefs.containsKey(key);
+    final encoded = jsonEncode(merged.toJson());
+    if (!await prefs.setString(key, encoded)) {
       throw StateError('Novel reading progress persistence failed');
+    }
+    if (identical(_cachedPrefs, prefs)) {
+      if (isNewKey) {
+        _cachedKeyCount = -1;
+      }
+      _decodeCache[key] = (raw: encoded, record: merged);
+      _cachedLatestValid = false;
+      _cachedLatest = null;
     }
     notifyChanged();
   });
 
   Future<void> removeProgress(String pathWord) => _enqueue((prefs) async {
-    if (!await prefs.remove('$prefix$pathWord')) {
+    final key = '$prefix$pathWord';
+    if (!await prefs.remove(key)) {
       throw StateError('Novel reading progress removal failed');
+    }
+    if (identical(_cachedPrefs, prefs)) {
+      _cachedKeyCount = -1;
+      _decodeCache.remove(key);
+      _cachedLatestValid = false;
+      _cachedLatest = null;
     }
     notifyChanged();
   });
@@ -109,6 +225,7 @@ class NovelReadingStore {
         throw StateError('Novel reading history clearing failed');
       }
     }
+    _invalidateCache();
     notifyChanged();
   });
 
@@ -127,11 +244,25 @@ class NovelReadingStore {
       );
 
   static NovelReadingProgress? _read(SharedPreferences prefs, String key) {
+    if (!identical(_cachedPrefs, prefs)) {
+      _decodeCache.clear();
+      _cachedPrefs = prefs;
+      _cachedKeyCount = -1;
+      _cachedLatestValid = false;
+      _cachedLatest = null;
+    }
     try {
       final raw = prefs.get(key);
-      if (raw == null) return null;
+      if (raw == null) {
+        _decodeCache.remove(key);
+        return null;
+      }
       if (raw is! String) {
         throw const FormatException('Novel reading progress must be JSON text');
+      }
+      final cached = _decodeCache[key];
+      if (cached != null && identical(cached.raw, raw)) {
+        return cached.record;
       }
       final json = jsonDecode(raw);
       if (json is! Map<String, dynamic>) {
@@ -141,6 +272,7 @@ class NovelReadingStore {
       if (key != '$prefix${record.pathWord}') {
         throw const FormatException('Novel reading progress key mismatch');
       }
+      _decodeCache[key] = (raw: raw, record: record);
       return record;
     } catch (error, stack) {
       // 不记录原始 JSON/地址，避免损坏内容或签名参数进入日志。

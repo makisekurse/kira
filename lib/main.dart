@@ -63,6 +63,22 @@ Future<void> _clearExpiredCacheInBackground() async {
   }
 }
 
+Future<void> _migrateLegacyNovelBookshelfCache() async {
+  try {
+    // 旧版本书架缓存曾把 COPY token 放入固定 cache key，首帧后异步删除
+    // 旧 envelope；新的按 scope/排序分区由仓库按需加载。
+    await NovelBookshelfRepository.migrateLegacyCache();
+  } catch (error, stack) {
+    unawaited(
+      AppLogger.instance.recordWarning(
+        error,
+        stackTrace: stack,
+        source: 'novel_bookshelf.migrate_cache',
+      ),
+    );
+  }
+}
+
 Locale _parseLocale(String raw) {
   // 仅支持 'zh' 和 'zh-Hant'
   if (raw == 'zh-Hant') {
@@ -97,6 +113,11 @@ void main() {
 /// their binding's handlers while exercising this same initialization path.
 Future<void> startKira() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 与待恢复日志探测并行预热 SharedPreferences 平台通道；实际偏好读取仍在
+  // recoverPendingRestore 完成后才由 UserManager().init() 执行。
+  unawaited(
+    AppStorage.sharedPreferences().then<void>((_) {}, onError: (_, _) {}),
+  );
   final backups = SettingsBackupService();
   try {
     await backups.recoverPendingRestore();
@@ -175,28 +196,34 @@ void _installProcessErrorHandlers() {
 }
 
 Future<void> _bootstrap() async {
+  // 同步挂载全局 HttpOverrides 并与偏好加载并行探测系统代理，不阻塞直连/手动模式。
+  NetworkProxy.installOverrides();
+  final systemProxyWarmup = NetworkProxy.refreshSystemProxy();
   await AppLogger.instance.init();
   await _startupStep('user_manager', () => UserManager().init());
-  await _startupStep('network_proxy', NetworkProxy.init);
-  // 恢复漫画与轻小说持久化下载队列并自动续传。
-  final comicDownloads = DownloadManager();
-  await _startupStep('comic_downloads', comicDownloads.init);
-  try {
-    // 旧版本书架缓存曾把 COPY token 放入固定 cache key，启动时只删除
-    // 旧 envelope；新的按 scope/排序分区由仓库按需加载。
-    await NovelBookshelfRepository.migrateLegacyCache();
-  } catch (error, stack) {
+  if (UserManager().networkProxyMode == NetworkProxyMode.system) {
+    await _startupStep('network_proxy', () => systemProxyWarmup);
+  } else {
     unawaited(
-      AppLogger.instance.recordWarning(
-        error,
-        stackTrace: stack,
-        source: 'novel_bookshelf.migrate_cache',
+      systemProxyWarmup.then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stack) {
+          unawaited(
+            AppLogger.instance.recordWarning(
+              error,
+              stackTrace: stack,
+              source: 'startup.network_proxy',
+            ),
+          );
+        },
       ),
     );
   }
+  // 漫画/轻小说离线库与超分队列的磁盘清单探测及自动续传均不挡在首帧之前，
+  // 避免开屏白屏时长随用户下载量线性增长。
+  final comicDownloads = DownloadManager();
+  unawaited(_startupStep('comic_downloads', comicDownloads.init));
   final novelDownloads = NovelDownloadManager();
-  // 离线库可能包含大量小说文件：恢复队列、探测清单与自动续传都不该挡在
-  // 首帧之前，否则开屏白屏时长随用户下载量线性增长。首帧渲染完再跑。
   unawaited(_startupStep('novel_downloads', novelDownloads.init));
   final srQueue = SrQueueManager.instance;
   unawaited(_startupStep('sr_queue', srQueue.init));
@@ -230,10 +257,13 @@ Future<void> _bootstrap() async {
         unawaited(novelDownloads.pauseDownloads());
         srQueue.pauseAll();
       },
-    ).attach();
+    ).attach(deferInitialSync: true);
   });
   // 启动时若 COPY 高级设置过时（>1天），后台自动更新；失败静默。
   CopySettingsAutoUpdater.maybeUpdateOnStartup();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_migrateLegacyNovelBookshelfCache());
+  });
   unawaited(_clearExpiredCacheInBackground());
   if (isDesktop) {
     final font = UserManager().desktopFontFamily;
@@ -360,7 +390,7 @@ class _KiraAppState extends ConsumerState<KiraApp>
 
   CardThemeData _cardTheme(ColorScheme cs) => CardThemeData(
     clipBehavior: Clip.hardEdge,
-    shape: RoundedRectangleBorder(borderRadius: AppRadius.lgR),
+    shape: const RoundedRectangleBorder(borderRadius: AppRadius.lgR),
     elevation: _user.theme.cardShadowElevation,
     surfaceTintColor: Colors.transparent,
     // 与全应用卡片色统一（SettingTileGroup 等同款）；显式指定颜色的卡片不受影响。
@@ -518,39 +548,71 @@ class _KiraAppState extends ConsumerState<KiraApp>
     }
   }
 
-  ThemeData _buildTheme(Brightness brightness, [CorePalettes? dynamicPalette]) {
-    final seedColor = _user.themeOption.seedColor;
-    var colorScheme = ColorScheme.fromSeed(
-      seedColor: seedColor,
-      brightness: brightness,
-      dynamicSchemeVariant: _user.themeVariant,
-    );
+  Object? _lightThemeKey;
+  ThemeData? _cachedLightTheme;
+  Object? _darkThemeKey;
+  ThemeData? _cachedDarkTheme;
 
+  ThemeData _resolveTheme(Brightness brightness, CorePalettes? dynamicPalette) {
     final useDynamicColor =
         AppPlatform.supportsDynamicColor && _user.theme.useDynamicColor;
+    final key = (
+      brightness,
+      _user.themeOption.seedColor.toARGB32(),
+      _user.themeVariant,
+      useDynamicColor,
+      useDynamicColor ? dynamicPalette : null,
+      brightness == Brightness.dark && _user.theme.amoledDark,
+      _user.theme.cardShadowElevation,
+      _user.theme.appFontFamily,
+      isDesktop ? _user.desktopFontFamily : '',
+    );
+    if (brightness == Brightness.light) {
+      if (_cachedLightTheme != null && _lightThemeKey == key) {
+        return _cachedLightTheme!;
+      }
+      _lightThemeKey = key;
+      return _cachedLightTheme = _buildTheme(brightness, dynamicPalette);
+    }
+    if (_cachedDarkTheme != null && _darkThemeKey == key) {
+      return _cachedDarkTheme!;
+    }
+    _darkThemeKey = key;
+    return _cachedDarkTheme = _buildTheme(brightness, dynamicPalette);
+  }
+
+  ThemeData _buildTheme(Brightness brightness, [CorePalettes? dynamicPalette]) {
+    final seedColor = _user.themeOption.seedColor;
+    final useDynamicColor =
+        AppPlatform.supportsDynamicColor && _user.theme.useDynamicColor;
+    ColorScheme colorScheme;
     if (useDynamicColor && dynamicPalette != null) {
       colorScheme = _dynamicColorScheme(dynamicPalette, brightness);
-    }
-
-    // 修复“彩虹”等变体会固定生成独立色相（例如粉色）且不随主题色变化的背景问题
-    if (_user.themeVariant == DynamicSchemeVariant.rainbow &&
-        !useDynamicColor) {
-      final standardScheme = ColorScheme.fromSeed(
+    } else {
+      colorScheme = ColorScheme.fromSeed(
         seedColor: seedColor,
         brightness: brightness,
+        dynamicSchemeVariant: _user.themeVariant,
       );
-      colorScheme = colorScheme.copyWith(
-        surface: standardScheme.surface,
-        surfaceDim: standardScheme.surfaceDim,
-        surfaceBright: standardScheme.surfaceBright,
-        surfaceContainerLowest: standardScheme.surfaceContainerLowest,
-        surfaceContainerLow: standardScheme.surfaceContainerLow,
-        surfaceContainer: standardScheme.surfaceContainer,
-        surfaceContainerHigh: standardScheme.surfaceContainerHigh,
-        surfaceContainerHighest: standardScheme.surfaceContainerHighest,
-        onSurface: standardScheme.onSurface,
-        onSurfaceVariant: standardScheme.onSurfaceVariant,
-      );
+      // 修复“彩虹”等变体会固定生成独立色相（例如粉色）且不随主题色变化的背景问题
+      if (_user.themeVariant == DynamicSchemeVariant.rainbow) {
+        final standardScheme = ColorScheme.fromSeed(
+          seedColor: seedColor,
+          brightness: brightness,
+        );
+        colorScheme = colorScheme.copyWith(
+          surface: standardScheme.surface,
+          surfaceDim: standardScheme.surfaceDim,
+          surfaceBright: standardScheme.surfaceBright,
+          surfaceContainerLowest: standardScheme.surfaceContainerLowest,
+          surfaceContainerLow: standardScheme.surfaceContainerLow,
+          surfaceContainer: standardScheme.surfaceContainer,
+          surfaceContainerHigh: standardScheme.surfaceContainerHigh,
+          surfaceContainerHighest: standardScheme.surfaceContainerHighest,
+          onSurface: standardScheme.onSurface,
+          onSurfaceVariant: standardScheme.onSurfaceVariant,
+        );
+      }
     }
 
     // AMOLED 纯黑模式：暗色下把背景/表面压到纯黑，省电且无拖影。
@@ -615,7 +677,7 @@ class _KiraAppState extends ConsumerState<KiraApp>
       ),
       // 组件级圆角阶梯：卡片 lg(16) / 对话框与弹层 xl(20)。弹层外观统一由
       // AppSheet / showAppSheet 承载，这里兜底所有直接用系统组件的调用点。
-      dialogTheme: DialogThemeData(
+      dialogTheme: const DialogThemeData(
         shape: RoundedRectangleBorder(borderRadius: AppRadius.xlR),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
@@ -625,7 +687,7 @@ class _KiraAppState extends ConsumerState<KiraApp>
         clipBehavior: Clip.antiAlias,
       ),
       // SnackBar 与自定义 Toast 同为“悬浮圆角条”观感，避免两套通知皮。
-      snackBarTheme: SnackBarThemeData(
+      snackBarTheme: const SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: AppRadius.mdR),
       ),
@@ -672,8 +734,8 @@ class _KiraAppState extends ConsumerState<KiraApp>
       supportedLocales: AppLocalizations.supportedLocales,
       scrollBehavior: const _AppScrollBehavior(),
       builder: _buildAppContent,
-      theme: _buildTheme(Brightness.light, _dynamicPalettes),
-      darkTheme: _buildTheme(Brightness.dark, _dynamicPalettes),
+      theme: _resolveTheme(Brightness.light, _dynamicPalettes),
+      darkTheme: _resolveTheme(Brightness.dark, _dynamicPalettes),
       themeMode: _user.themeMode,
       routerConfig: _router,
       scaffoldMessengerKey: _messengerKey,

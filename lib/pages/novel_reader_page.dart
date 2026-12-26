@@ -166,11 +166,13 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
 
   /// 阅读位置只通知进度与工具栏，不带动正文重新构建。
   final _locationRevision = ValueNotifier<int>(0);
+  final _toolbarVisibleNotifier = ValueNotifier<bool>(false);
+  final _sliderValueNotifier = ValueNotifier<double?>(null);
   ThemeData? _readerTheme;
   ThemeData? _readerThemeBase;
   NovelReaderPalette? _readerThemePalette;
   bool _loading = true;
-  bool _toolbarVisible = false;
+  bool get _toolbarVisible => _toolbarVisibleNotifier.value;
   bool _settingsDragPreview = false;
 
   /// 工具栏滑出屏幕的位移倍数（留一点余量，避免边缘露出）。
@@ -200,7 +202,8 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
 
   bool _disposed = false;
   bool _offline = false;
-  double? _sliderValue;
+  double? get _sliderValue => _sliderValueNotifier.value;
+  set _sliderValue(double? value) => _sliderValueNotifier.value = value;
 
   @override
   void initState() {
@@ -361,7 +364,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   /// 显示时回到常规系统栏，隐藏时进入沉浸模式（状态栏与导航栏收起）。
   void _setToolbarVisible(bool visible) {
     if (_toolbarVisible == visible) return;
-    setState(() => _toolbarVisible = visible);
+    _toolbarVisibleNotifier.value = visible;
     _syncSystemUi();
   }
 
@@ -372,15 +375,26 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   /// 工具栏显隐过渡：隐藏时滑出屏幕，并交回点击（隐藏态不拦正文手势）。
   /// 时长走 [adaptiveDuration]，开启「减少动画」时直接切换。
   Widget _slideOnToolbar(Widget child, {required bool fromTop}) {
-    final visible = _toolbarVisible && !_settingsDragPreview;
     final hiddenOffset = _hiddenToolbarSlideOffset * (fromTop ? -1 : 1);
-    return IgnorePointer(
-      ignoring: !visible,
-      child: AnimatedSlide(
-        duration: adaptiveDuration(context, const Duration(milliseconds: 200)),
-        curve: adaptiveCurve(context, Curves.easeOutCubic),
-        offset: Offset(0, visible ? 0 : hiddenOffset),
+    return RepaintBoundary(
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _toolbarVisibleNotifier,
         child: child,
+        builder: (context, toolbarVisible, staticChild) {
+          final visible = toolbarVisible && !_settingsDragPreview;
+          return IgnorePointer(
+            ignoring: !visible,
+            child: AnimatedSlide(
+              duration: adaptiveDuration(
+                context,
+                const Duration(milliseconds: 200),
+              ),
+              curve: adaptiveCurve(context, Curves.easeOutCubic),
+              offset: Offset(0, visible ? 0 : hiddenOffset),
+              child: staticChild,
+            ),
+          );
+        },
       ),
     );
   }
@@ -452,9 +466,8 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       if (mounted && _active(session)) {
         showToast(
           context,
-          AppLocalizations.of(
-            context,
-          )!.bookmarksUpdateFailedDetail(novelErrorMessage(error)),
+          AppLocalizations.of(context)!
+              .bookmarksUpdateFailedDetail(novelErrorMessage(error)),
           isError: true,
         );
       }
@@ -486,13 +499,11 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   /// [expire] 为 false 时不安排自动清除（长按选中态由调用方控制）。
   void _startHighlightFade({bool expire = true}) {
     ++_highlightGen;
-    final fade =
-        _highlightFade ??
-        AnimationController(
-          vsync: this,
-          duration: const Duration(milliseconds: 180),
-          reverseDuration: const Duration(milliseconds: 400),
-        );
+    final fade = _highlightFade ??= AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+      reverseDuration: const Duration(milliseconds: 400),
+    );
     if (prefersReducedMotion(context)) {
       fade.stop();
       fade.value = 1;
@@ -723,7 +734,12 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
         return;
       }
       if (content.detail.isLocked) throw NovelAccessException(content.detail);
-      await _prepareDialogueContent(content);
+      await _prepareDialogueContent(
+        content,
+        priorityEntryIndex: lastEntry
+            ? content.entries.length - 1
+            : anchor.entryIndex,
+      );
       if (!_active(session) || request != _request) return;
       _volumeDetails[volume] = content.detail;
       // 卷栈以当前卷起步；滚动模式下可原位追加下一卷 / 拼接上一卷。
@@ -901,7 +917,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   }
 
   void _onSliderValueChanged(double value) {
-    setState(() => _sliderValue = value);
+    _sliderValueNotifier.value = value;
   }
 
   void _jumpTo(NovelReaderAnchor anchor) {
@@ -1038,8 +1054,20 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
     );
   }
 
-  Future<void> _prepareDialogueContent(NovelVolumeContent content) async {
-    if (!_settings.dialogueEnabled) return;
+  Future<void> _prepareDialogueContent(
+    NovelVolumeContent content, {
+    int? priorityEntryIndex,
+  }) async {
+    if (!_settings.dialogueEnabled || content.entries.isEmpty) return;
+    if (priorityEntryIndex != null) {
+      final index = priorityEntryIndex.clamp(0, content.entries.length - 1);
+      final target = content.entries[index];
+      if (!target.isImage) {
+        await novelDialogueCache.prepareEntry(target);
+      }
+      unawaited(novelDialogueCache.prepare(content.entries));
+      return;
+    }
     await novelDialogueCache.prepare(content.entries);
   }
 
@@ -1051,9 +1079,8 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       if (mounted && !_disposed) {
         showToast(
           context,
-          AppLocalizations.of(
-            context,
-          )!.appearanceFontLoadFailed(error.toString()),
+          AppLocalizations.of(context)!
+              .appearanceFontLoadFailed(error.toString()),
           isError: true,
         );
       }
@@ -1289,9 +1316,8 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       if (mounted && _active(session)) {
         showToast(
           context,
-          AppLocalizations.of(
-            context,
-          )!.bookmarksUpdateFailedDetail(novelErrorMessage(error)),
+          AppLocalizations.of(context)!
+              .bookmarksUpdateFailedDetail(novelErrorMessage(error)),
           isError: true,
         );
       }
@@ -1380,6 +1406,8 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
     _volumeKeyRapidTurning = false;
     _volumeRepeatFramePending = false;
     _locationRevision.dispose();
+    _toolbarVisibleNotifier.dispose();
+    _sliderValueNotifier.dispose();
     _highlightTimer?.cancel();
     _highlightFade?.dispose();
     _bookmarks.removeListener(_onBookmarksChanged);
@@ -1420,17 +1448,78 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
         _error == null &&
         document != null &&
         document.itemCount > 0;
-    // 隐藏的工具栏复用 child；位置变化只更新可见的阅读 chrome。
-    final header = ValueListenableBuilder<int>(
-      valueListenable: _locationRevision,
-      child: _toolbarVisible ? null : _buildHeader(),
-      builder: (context, revision, child) => child ?? _buildHeader(),
+    // 隐藏的工具栏复用 child；位置/滑杆/显隐变化只更新阅读 chrome，不重建正文。
+    final header = ValueListenableBuilder<bool>(
+      valueListenable: _toolbarVisibleNotifier,
+      builder: (context, visible, _) => ValueListenableBuilder<int>(
+        valueListenable: _locationRevision,
+        child: visible ? null : _buildHeader(),
+        builder: (context, revision, child) => child ?? _buildHeader(),
+      ),
     );
-    final body = _buildBody();
-    final toolbar = ValueListenableBuilder<int>(
-      valueListenable: _locationRevision,
-      child: _toolbarVisible ? null : _buildToolbar(),
-      builder: (context, revision, child) => child ?? _buildToolbar(),
+    final body = RepaintBoundary(child: _buildBody());
+    final toolbar = ValueListenableBuilder<bool>(
+      valueListenable: _toolbarVisibleNotifier,
+      builder: (context, visible, _) => ListenableBuilder(
+        listenable: Listenable.merge([_locationRevision, _sliderValueNotifier]),
+        child: visible ? null : _buildToolbar(),
+        builder: (context, child) => child ?? _buildToolbar(),
+      ),
+    );
+    final scaffold = Scaffold(
+      backgroundColor: palette.background,
+      body: reading
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                // 正文 viewport 铺满全屏（纸张延伸到屏幕顶/底，与漫画
+                // 一致）：安全区 inset 经 contentPadding 交给列表内容
+                // 层，viewport 尺寸恒定，不会触发 anchor restoration。
+                body,
+                // 默认遮罩压暗状态组件；开启「不遮挡状态组件」后
+                // 将浮层画在遮罩上方，显隐与点按规则保持不变。
+                if (_statusSettings.statusOverlay &&
+                    !_settings.focusKeepStatusVisible)
+                  _buildStatusOverlay(),
+                NovelFocusMask(
+                  key: const ValueKey('novel-focus-mask-widget'),
+                  enabled: _settings.focusModeEnabled || _settingsDragPreview,
+                  topRatio: _settings.focusTopRatio,
+                  bottomRatio: _settings.focusBottomRatio,
+                  opacity: _settings.focusOpacity,
+                ),
+                if (_statusSettings.statusOverlay &&
+                    _settings.focusKeepStatusVisible)
+                  _buildStatusOverlay(),
+                // 显隐都留在树里做滑动过渡（与漫画阅读器同一套规则）。
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: _slideOnToolbar(header, fromTop: true),
+                ),
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: _slideOnToolbar(toolbar, fromTop: false),
+                ),
+              ],
+            )
+          // Loading / retry actions remain outside the chrome so they
+          // are reachable even in a short viewport with large text.
+          : ValueListenableBuilder<bool>(
+              valueListenable: _toolbarVisibleNotifier,
+              child: Expanded(child: SafeArea(child: body)),
+              builder: (context, visible, bodySlot) => Column(
+                children: [
+                  // chrome 自带 SafeArea，黑色底板必须覆盖系统栏区域。
+                  if (visible) header,
+                  bodySlot!,
+                  if (visible) toolbar,
+                ],
+              ),
+            ),
     );
     return Theme(
       data: _themeForPalette(palette),
@@ -1441,63 +1530,17 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
           _systemUi.restore();
           unawaited(_flush());
         },
-        child: AnnotatedRegion<SystemUiOverlayStyle>(
-          // 工具栏固定黑底白字，系统栏保持浅色图标。
-          value: _toolbarVisible
-              ? ReaderChrome.systemUiToolbar
-              : ReaderChrome.systemUiImmersive,
-          child: Scaffold(
-            backgroundColor: palette.background,
-            body: reading
-                ? Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      // 正文 viewport 铺满全屏（纸张延伸到屏幕顶/底，与漫画
-                      // 一致）：安全区 inset 经 contentPadding 交给列表内容
-                      // 层，viewport 尺寸恒定，不会触发 anchor restoration。
-                      body,
-                      // 默认遮罩压暗状态组件；开启「不遮挡状态组件」后
-                      // 将浮层画在遮罩上方，显隐与点按规则保持不变。
-                      if (_statusSettings.statusOverlay &&
-                          !_settings.focusKeepStatusVisible)
-                        _buildStatusOverlay(),
-                      NovelFocusMask(
-                        key: const ValueKey('novel-focus-mask-widget'),
-                        enabled:
-                            _settings.focusModeEnabled || _settingsDragPreview,
-                        topRatio: _settings.focusTopRatio,
-                        bottomRatio: _settings.focusBottomRatio,
-                        opacity: _settings.focusOpacity,
-                      ),
-                      if (_statusSettings.statusOverlay &&
-                          _settings.focusKeepStatusVisible)
-                        _buildStatusOverlay(),
-                      // 显隐都留在树里做滑动过渡（与漫画阅读器同一套规则）。
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: _slideOnToolbar(header, fromTop: true),
-                      ),
-                      Positioned(
-                        bottom: 0,
-                        left: 0,
-                        right: 0,
-                        child: _slideOnToolbar(toolbar, fromTop: false),
-                      ),
-                    ],
-                  )
-                // Loading / retry actions remain outside the chrome so they
-                // are reachable even in a short viewport with large text.
-                : Column(
-                    children: [
-                      // chrome 自带 SafeArea，黑色底板必须覆盖系统栏区域。
-                      if (_toolbarVisible) header,
-                      Expanded(child: SafeArea(child: body)),
-                      if (_toolbarVisible) toolbar,
-                    ],
-                  ),
-          ),
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _toolbarVisibleNotifier,
+          child: scaffold,
+          builder: (context, visible, child) =>
+              AnnotatedRegion<SystemUiOverlayStyle>(
+                // 工具栏固定黑底白字，系统栏保持浅色图标。
+                value: visible
+                    ? ReaderChrome.systemUiToolbar
+                    : ReaderChrome.systemUiImmersive,
+                child: child!,
+              ),
         ),
       ),
     );

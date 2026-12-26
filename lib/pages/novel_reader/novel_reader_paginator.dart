@@ -91,6 +91,36 @@ class NovelPaginationSpec {
   final double titleSpacing;
   final String emptyChapterText;
   final NovelDialoguePresentation? dialogue;
+
+  /// 纯排版布局签名（排除文字颜色与底色等仅影响绘制的属性），用于跨模式/重进卷复用分页结果。
+  Object get layoutSignature => Object.hash(
+    _styleLayoutSignature(textStyle),
+    _styleLayoutSignature(titleStyle),
+    textScaler,
+    textDirection,
+    size.width,
+    size.height,
+    viewportHeight,
+    contentTopInset,
+    paragraphSpacing,
+    titleSpacing,
+    emptyChapterText,
+    dialogue?.layoutKey,
+  );
+
+  static Object _styleLayoutSignature(TextStyle s) => Object.hash(
+    s.fontFamily,
+    s.fontFamilyFallback == null ? null : Object.hashAll(s.fontFamilyFallback!),
+    s.fontSize,
+    s.fontWeight,
+    s.fontStyle,
+    s.letterSpacing,
+    s.wordSpacing,
+    s.height,
+    s.leadingDistribution,
+    s.textBaseline,
+    s.locale,
+  );
 }
 
 /// 单个段落的测量结果：只保留行高、行边界与累计高度，
@@ -133,12 +163,32 @@ class _Checkpoint {
 /// 除非从更早的检查点重建。段落变化可从受影响段落重建（[rebuildFrom]），
 /// 字体/尺寸变化则整体重建（[reset]）。
 class NovelReaderPaginator {
-  NovelReaderPaginator({required this.document, required this.spec}) {
+  NovelReaderPaginator({
+    required NovelTextDocument document,
+    required NovelPaginationSpec spec,
+  }) : _document = document,
+       _spec = spec {
     _resetPages();
   }
 
-  final NovelTextDocument document;
-  final NovelPaginationSpec spec;
+  static const int _maxShortMetricsCacheLen = 16;
+  static const int _maxShortMetricsCacheEntries = 512;
+
+  NovelTextDocument _document;
+  NovelPaginationSpec _spec;
+
+  NovelTextDocument get document => _document;
+  NovelPaginationSpec get spec => _spec;
+
+  /// 当纯布局签名与文档内容完全一致时（如切换滚动↔翻页、仅切换配色、重开同卷），
+  /// 复用既有分页与测量缓存，仅替换最新文档与绘制样式引用，不持有旧文档对象。
+  void rebind({
+    required NovelTextDocument document,
+    required NovelPaginationSpec spec,
+  }) {
+    _document = document;
+    _spec = spec;
+  }
 
   /// 已构建的页（`pages.last` 是正在填充的当前页）。
   final List<NovelPaginatedPage> pages = [];
@@ -147,6 +197,7 @@ class NovelReaderPaginator {
   final Map<int, int> _itemStartPage = {};
   final Map<int, _Checkpoint> _checkpoints = {};
   final Map<int, double> _titleHeights = {};
+  final Map<String, NovelTextMetrics> _shortBodyMetricsCache = {};
 
   double _usedHeight = 0;
   int _nextItem = 0;
@@ -171,6 +222,7 @@ class NovelReaderPaginator {
   void reset() {
     _metrics.clear();
     _titleHeights.clear();
+    _shortBodyMetricsCache.clear();
     _resetPages();
   }
 
@@ -214,6 +266,37 @@ class NovelReaderPaginator {
         _placeItem(_nextItem);
         _nextItem++;
         processed++;
+      }
+    } finally {
+      _batchPainter = null;
+      painter.dispose();
+    }
+    if (complete) _pruneEmptyTail();
+    return !complete;
+  }
+
+  /// 在给定时间预算 [budget] 内持续分页，整个时间片复用同一个 [TextPainter]，
+  /// 避免逐段构造/销毁 Skia ParagraphBuilder 的开销。
+  /// 若传入 [stopAtItem]，分页覆盖到该下标后立刻停止。
+  bool buildWithinBudget(Duration budget, {int minItems = 1, int? stopAtItem}) {
+    if (complete) return false;
+    final budgetUs = budget.inMicroseconds;
+    final clock = Stopwatch()..start();
+    var processed = 0;
+    final painter = TextPainter(
+      textDirection: spec.textDirection,
+      textScaler: spec.textScaler,
+    );
+    _batchPainter = painter;
+    try {
+      while (_nextItem < document.itemCount) {
+        _placeItem(_nextItem);
+        _nextItem++;
+        processed++;
+        if (stopAtItem != null && _nextItem > stopAtItem) break;
+        if (processed >= minItems && clock.elapsedMicroseconds >= budgetUs) {
+          break;
+        }
       }
     } finally {
       _batchPainter = null;
@@ -335,6 +418,14 @@ class NovelReaderPaginator {
     TextStyle style, {
     TextSpan? span,
   }) {
+    final cacheableShortBody =
+        span == null &&
+        identical(style, spec.textStyle) &&
+        text.length <= _maxShortMetricsCacheLen;
+    if (cacheableShortBody) {
+      final cached = _shortBodyMetricsCache[text];
+      if (cached != null) return cached;
+    }
     // TextPainter 没有 style 参数：样式必须挂在根 span 上，否则会按默认
     // 字号测量，与渲染结果不一致（页面溢出）。
     final owned = _batchPainter == null;
@@ -348,49 +439,62 @@ class NovelReaderPaginator {
     painter.layout(maxWidth: spec.size.width);
     final metrics = painter.computeLineMetrics();
     final count = metrics.length;
+    NovelTextMetrics result;
     if (count == 0) {
-      if (owned) painter.dispose();
-      return NovelTextMetrics(
+      result = NovelTextMetrics(
         lineHeights: <double>[style.fontSize ?? 14],
         lineOffsets: <int>[0, text.length],
         lineTops: const <double>[0],
       );
-    }
-    if (count == 1) {
+    } else if (count == 1) {
       // 约 60%~75% 轻小说段落为单行：直接取行高并跳过 Skia 字符边界查询 FFI。
-      final height = metrics[0].height;
-      if (owned) painter.dispose();
-      return NovelTextMetrics(
-        lineHeights: <double>[height],
+      result = NovelTextMetrics(
+        lineHeights: <double>[metrics[0].height],
         lineOffsets: <int>[0, text.length],
         lineTops: const <double>[0],
       );
-    }
-    final lineHeights = List<double>.filled(count, 0);
-    final lineTops = List<double>.filled(count, 0);
-    final lineOffsets = List<int>.filled(count + 1, 0);
-    var top = 0.0;
-    final lastIdx = count - 1;
-    for (var i = 0; i < count; i++) {
-      final lineHeight = metrics[i].height;
-      lineHeights[i] = lineHeight;
-      lineTops[i] = top;
-      if (i < lastIdx) {
-        // 末行结尾恒等于 text.length，仅对非末行查询 Skia 精确行尾偏移。
-        final probe = painter.getPositionForOffset(
-          Offset(0, top + lineHeight / 2),
-        );
-        lineOffsets[i + 1] = painter.getLineBoundary(probe).end;
+    } else {
+      final lineHeights = List<double>.filled(count, 0);
+      final lineTops = List<double>.filled(count, 0);
+      final lineOffsets = List<int>.filled(count + 1, 0);
+      var top = 0.0;
+      final lastIdx = count - 1;
+      for (var i = 0; i < count; i++) {
+        final lineHeight = metrics[i].height;
+        lineHeights[i] = lineHeight;
+        lineTops[i] = top;
+        if (i < lastIdx) {
+          // 末行结尾恒等于 text.length；非末行优先用上一行结尾作为下游偏移
+          // 单次 FFI 查询 getLineBoundary，仅在边界跨换行/空白不严格对齐时
+          // 回退 getPositionForOffset，兼顾折行精度与减半 FFI 开销。
+          final lineStart = lineOffsets[i];
+          final direct = painter.getLineBoundary(
+            TextPosition(offset: lineStart),
+          );
+          if (direct.start == lineStart && direct.end > lineStart) {
+            lineOffsets[i + 1] = direct.end;
+          } else {
+            final probe = painter.getPositionForOffset(
+              Offset(0, top + lineHeight / 2),
+            );
+            lineOffsets[i + 1] = painter.getLineBoundary(probe).end;
+          }
+        }
+        top += lineHeight;
       }
-      top += lineHeight;
+      lineOffsets[count] = text.length;
+      result = NovelTextMetrics(
+        lineHeights: lineHeights,
+        lineOffsets: lineOffsets,
+        lineTops: lineTops,
+      );
     }
-    lineOffsets[count] = text.length;
     if (owned) painter.dispose();
-    return NovelTextMetrics(
-      lineHeights: lineHeights,
-      lineOffsets: lineOffsets,
-      lineTops: lineTops,
-    );
+    if (cacheableShortBody &&
+        _shortBodyMetricsCache.length < _maxShortMetricsCacheEntries) {
+      _shortBodyMetricsCache[text] = result;
+    }
+    return result;
   }
 
   /// 片段在页面中的高度（含标题块）。

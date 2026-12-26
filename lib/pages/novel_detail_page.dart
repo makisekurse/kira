@@ -108,6 +108,25 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
   int _progressGeneration = 0;
   int _accountGeneration = 0;
 
+  Object? _lastDownloadSignature;
+
+  Object _captureDownloadSignature() {
+    final pathWord = widget.pathWord;
+    final localIds = _downloads.localVolumeIds(pathWord);
+    var tasksHash = 0;
+    for (final task in _downloads.tasks) {
+      if (task.pathWord != pathWord) continue;
+      tasksHash = Object.hash(
+        tasksHash,
+        task.volumeId,
+        task.status,
+        task.completed,
+        task.total,
+      );
+    }
+    return (Object.hashAllUnordered(localIds), tasksHash);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -119,6 +138,7 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
       _detailLoading = false;
     }
     _token = _user.copyToken;
+    _lastDownloadSignature = _captureDownloadSignature();
     _user.addListener(_onAccountChanged);
     _downloads.addListener(_onDownloadsChanged);
     _bookmarkStore.addListener(_onBookmarksChanged);
@@ -133,7 +153,9 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
 
   void _onBookmarksChanged() {
     if (!mounted) return;
-    setState(() => _bookmarkGrouped = _bookmarkStore.hasGroup(widget.pathWord));
+    final next = _bookmarkStore.hasGroup(widget.pathWord);
+    if (next == _bookmarkGrouped) return;
+    setState(() => _bookmarkGrouped = next);
   }
 
   /// 右上角书签按钮：把这部轻小说加进书签页。只登记分组、不写具体书签，
@@ -180,6 +202,7 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
     _progress = null;
     _volumes = [];
     _selectedDownloadVolumes.clear();
+    _lastDownloadSignature = _captureDownloadSignature();
     _onBookmarksChanged();
     _downloadSelectionMode = false;
     _collected = null;
@@ -197,6 +220,9 @@ class _NovelDetailPageState extends ConsumerState<NovelDetailPage> {
 
   void _onDownloadsChanged() {
     if (!mounted) return;
+    final next = _captureDownloadSignature();
+    if (next == _lastDownloadSignature) return;
+    _lastDownloadSignature = next;
     setState(() {
       _selectedDownloadVolumes.retainAll(
         _volumes.where(_isVolumeSelectable).map((volume) => volume.id),

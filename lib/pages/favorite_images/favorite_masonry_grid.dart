@@ -77,6 +77,7 @@ class FavoriteImagesGalleryView extends StatelessWidget {
         itemBuilder: (context, index) {
           final image = images[index];
           return _FavoriteImageCard(
+            key: ValueKey('grid-item-${image.id}'),
             image: image,
             file: store.resolveFile(image),
             tileWidth: tileWidth,
@@ -165,11 +166,12 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
   static const int _virtualizeThreshold = 24;
 
   final _scrollController = ScrollController();
-  double _scrollOffset = 0;
 
   List<List<_MasonryEntry>> _columnsData = const [];
   List<double> _columnHeights = const [];
-  List<(int, int)> _visibleRanges = const [];
+  List<ValueNotifier<(int, int)>> _columnRangeNotifiers = const [];
+  List<(int, int)> _scratchRanges = const [];
+  bool _rangesInitialized = false;
 
   @override
   void initState() {
@@ -194,6 +196,9 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
+    for (final notifier in _columnRangeNotifiers) {
+      notifier.dispose();
+    }
     super.dispose();
   }
 
@@ -224,7 +229,17 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
 
     _columnsData = buckets;
     _columnHeights = heights;
-    _visibleRanges = const [];
+    if (_columnRangeNotifiers.length != cols) {
+      for (final notifier in _columnRangeNotifiers) {
+        notifier.dispose();
+      }
+      _columnRangeNotifiers = List<ValueNotifier<(int, int)>>.generate(
+        cols,
+        (c) => ValueNotifier<(int, int)>((0, buckets[c].length - 1)),
+      );
+      _scratchRanges = List<(int, int)>.filled(cols, (0, -1));
+    }
+    _rangesInitialized = false;
   }
 
   void _onScroll() {
@@ -232,29 +247,26 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
     if (!_scrollController.hasClients) return;
     final nextOffset = _scrollController.offset;
     final viewportHeight = _scrollController.position.viewportDimension;
-    final nextRanges = _computeVisibleRanges(nextOffset, viewportHeight);
-    if (_rangesEqual(_visibleRanges, nextRanges)) return;
-    setState(() {
-      _scrollOffset = nextOffset;
-      _visibleRanges = nextRanges;
-    });
-  }
-
-  bool _rangesEqual(List<(int, int)> a, List<(int, int)> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
+    _computeVisibleRangesInto(nextOffset, viewportHeight, _scratchRanges);
+    for (var c = 0; c < _columnRangeNotifiers.length; c++) {
+      final next = _scratchRanges[c];
+      if (_columnRangeNotifiers[c].value != next) {
+        _columnRangeNotifiers[c].value = next;
+      }
     }
-    return true;
   }
 
-  List<(int, int)> _computeVisibleRanges(double offset, double viewportHeight) {
+  void _computeVisibleRangesInto(
+    double offset,
+    double viewportHeight,
+    List<(int, int)> out,
+  ) {
     final minY = offset - widget.padding.top - _overscanExtent;
     final maxY = offset - widget.padding.top + viewportHeight + _overscanExtent;
-    final result = <(int, int)>[];
-    for (final col in _columnsData) {
+    for (var c = 0; c < _columnsData.length; c++) {
+      final col = _columnsData[c];
       if (col.isEmpty) {
-        result.add((0, -1));
+        out[c] = (0, -1);
         continue;
       }
       // Binary search first entry whose bottom >= minY.
@@ -280,29 +292,36 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
           hi = mid;
         }
       }
-      final end = lo - 1;
-      result.add((start, end));
+      out[c] = (start, lo - 1);
     }
-    return result;
   }
 
   @override
   Widget build(BuildContext context) {
     final virtualize = widget.images.length > _virtualizeThreshold;
-    final viewportHeight = _scrollController.hasClients
-        ? _scrollController.position.viewportDimension
-        : MediaQuery.sizeOf(context).height;
-    final currentOffset = _scrollController.hasClients
-        ? _scrollController.offset
-        : _scrollOffset;
-    final ranges = virtualize
-        ? (_visibleRanges.length == _columnsData.length
-              ? _visibleRanges
-              : (_visibleRanges = _computeVisibleRanges(
-                  currentOffset,
-                  viewportHeight,
-                )))
-        : [for (final col in _columnsData) (0, col.length - 1)];
+    if (!_rangesInitialized) {
+      if (virtualize) {
+        final viewportHeight = _scrollController.hasClients
+            ? _scrollController.position.viewportDimension
+            : MediaQuery.sizeOf(context).height;
+        final currentOffset = _scrollController.hasClients
+            ? _scrollController.offset
+            : 0.0;
+        _computeVisibleRangesInto(
+          currentOffset,
+          viewportHeight,
+          _scratchRanges,
+        );
+        for (var c = 0; c < _columnRangeNotifiers.length; c++) {
+          _columnRangeNotifiers[c].value = _scratchRanges[c];
+        }
+      } else {
+        for (var c = 0; c < _columnRangeNotifiers.length; c++) {
+          _columnRangeNotifiers[c].value = (0, _columnsData[c].length - 1);
+        }
+      }
+      _rangesInitialized = true;
+    }
 
     return SingleChildScrollView(
       key: const ValueKey('favorite-images-masonry-view'),
@@ -313,7 +332,12 @@ class _VirtualizedMasonryViewState extends State<_VirtualizedMasonryView> {
         children: [
           for (var c = 0; c < _columnsData.length; c++) ...[
             if (c > 0) SizedBox(width: widget.spacing),
-            Expanded(child: _buildColumn(c, ranges[c])),
+            Expanded(
+              child: ValueListenableBuilder<(int, int)>(
+                valueListenable: _columnRangeNotifiers[c],
+                builder: (context, range, _) => _buildColumn(c, range),
+              ),
+            ),
           ],
         ],
       ),
@@ -404,156 +428,159 @@ class _FavoriteImageCard extends StatelessWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final decodeWidth = (tileWidth * dpr * 1.2).round().clamp(240, 1200);
     final resolvedFile = file;
-
-    return GestureDetector(
-      key: ValueKey('favorite-image-card-${image.id}'),
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        decoration: BoxDecoration(
-          borderRadius: AppRadius.mdR,
-          border: selected
-              ? Border.all(color: cs.primary, width: 2.5)
-              : Border.all(
-                  color: cs.outlineVariant.withValues(alpha: 0.35),
-                  width: 0.5,
-                ),
-        ),
-        child: ClipRRect(
-          borderRadius: AppRadius.mdR,
-          child: AspectRatio(
-            aspectRatio: aspectRatio,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ColoredBox(color: cs.surfaceContainerHighest),
-                if (resolvedFile != null)
-                  AppHero(
-                    tag: 'favorite-image-${image.id}',
-                    child: Image(
-                      image: ResizeImage(
-                        FileImage(resolvedFile),
-                        width: decodeWidth,
-                      ),
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, _, _) => Center(
-                        child: Icon(
-                          Icons.broken_image_outlined,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  Center(
+    final decoration = BoxDecoration(
+      borderRadius: AppRadius.mdR,
+      border: selected
+          ? Border.all(color: cs.primary, width: 2.5)
+          : Border.all(
+              color: cs.outlineVariant.withValues(alpha: 0.35),
+              width: 0.5,
+            ),
+    );
+    final clipped = ClipRRect(
+      borderRadius: AppRadius.mdR,
+      child: AspectRatio(
+        aspectRatio: aspectRatio,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: cs.surfaceContainerHighest),
+            if (resolvedFile != null)
+              AppHero(
+                tag: 'favorite-image-${image.id}',
+                child: Image(
+                  image: ResizeImage(
+                    FileImage(resolvedFile),
+                    width: decodeWidth,
+                  ),
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => Center(
                     child: Icon(
                       Icons.broken_image_outlined,
                       color: cs.onSurfaceVariant,
                     ),
                   ),
-                // 底部克制暗渐变与作品名/章节页码标注
-                if (!compact || insideSingleWork)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Colors.transparent, Color(0xB8000000)],
-                          ),
-                        ),
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            AppSpacing.sm,
-                            compact ? AppSpacing.md : AppSpacing.lg,
-                            AppSpacing.sm,
-                            AppSpacing.xs + 2,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _captionText(l10n),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: compact ? 10 : 11,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ),
-                              if (image.note.isNotEmpty) ...[
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.sticky_note_2_outlined,
-                                  size: 13,
-                                  color: Colors.white70,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                ),
+              )
+            else
+              Center(
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            // 底部克制暗渐变与作品名/章节页码标注
+            if (!compact || insideSingleWork)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Color(0xB8000000)],
                       ),
                     ),
-                  ),
-                // 左上角画质 / 跨页徽标
-                if (image.isEnhanced || image.isSpreadStitch)
-                  Positioned(
-                    top: AppSpacing.xs + 2,
-                    left: AppSpacing.xs + 2,
-                    child: IgnorePointer(
-                      child: Wrap(
-                        spacing: 4,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.sm,
+                        compact ? AppSpacing.md : AppSpacing.lg,
+                        AppSpacing.sm,
+                        AppSpacing.xs + 2,
+                      ),
+                      child: Row(
                         children: [
-                          if (image.isEnhanced)
-                            const _CornerBadge(
-                              label: 'HD',
-                              icon: Icons.auto_awesome,
+                          Expanded(
+                            child: Text(
+                              _captionText(l10n),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: compact ? 10 : 11,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                          if (image.isSpreadStitch)
-                            _CornerBadge(label: l10n.favoriteImagesSpreadBadge),
+                          ),
+                          if (image.note.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.sticky_note_2_outlined,
+                              size: 13,
+                              color: Colors.white70,
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
-                // 多选态遮罩与勾选图标
-                if (selectionMode) ...[
-                  if (selected)
-                    Positioned.fill(
-                      child: ColoredBox(
-                        color: cs.primary.withValues(alpha: 0.22),
-                      ),
-                    ),
-                  Positioned(
-                    top: AppSpacing.xs + 2,
-                    right: AppSpacing.xs + 2,
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selected
-                            ? cs.primary
-                            : Colors.black.withValues(alpha: 0.45),
-                        border: Border.all(color: Colors.white, width: 1.5),
-                      ),
-                      child: selected
-                          ? Icon(Icons.check, size: 15, color: cs.onPrimary)
-                          : null,
-                    ),
+                ),
+              ),
+            // 左上角画质 / 跨页徽标
+            if (image.isEnhanced || image.isSpreadStitch)
+              Positioned(
+                top: AppSpacing.xs + 2,
+                left: AppSpacing.xs + 2,
+                child: IgnorePointer(
+                  child: Wrap(
+                    spacing: 4,
+                    children: [
+                      if (image.isEnhanced)
+                        const _CornerBadge(
+                          label: 'HD',
+                          icon: Icons.auto_awesome,
+                        ),
+                      if (image.isSpreadStitch)
+                        _CornerBadge(label: l10n.favoriteImagesSpreadBadge),
+                    ],
                   ),
-                ],
-              ],
-            ),
-          ),
+                ),
+              ),
+            // 多选态遮罩与勾选图标
+            if (selectionMode) ...[
+              if (selected)
+                Positioned.fill(
+                  child: ColoredBox(color: cs.primary.withValues(alpha: 0.22)),
+                ),
+              Positioned(
+                top: AppSpacing.xs + 2,
+                right: AppSpacing.xs + 2,
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected
+                        ? cs.primary
+                        : Colors.black.withValues(alpha: 0.45),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: selected
+                      ? Icon(Icons.check, size: 15, color: cs.onPrimary)
+                      : null,
+                ),
+              ),
+            ],
+          ],
         ),
+      ),
+    );
+    return RepaintBoundary(
+      child: GestureDetector(
+        key: ValueKey('favorite-image-card-${image.id}'),
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: selectionMode
+            ? AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                decoration: decoration,
+                child: clipped,
+              )
+            : DecoratedBox(decoration: decoration, child: clipped),
       ),
     );
   }

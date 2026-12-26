@@ -13,11 +13,13 @@ class _ComicReaderQualityCard extends StatefulWidget {
 class _ComicReaderQualityCardState extends State<_ComicReaderQualityCard> {
   final _reader = UserManager().reader;
   InstalledSrModel? _activeModel;
+  String? _lastModelId;
 
   @override
   void initState() {
     super.initState();
     _reader.addListener(_onChanged);
+    _lastModelId = _reader.aiSrModelId;
     unawaited(_refreshActiveModel());
   }
 
@@ -29,24 +31,32 @@ class _ComicReaderQualityCardState extends State<_ComicReaderQualityCard> {
 
   void _onChanged() {
     if (!mounted) return;
+    final modelId = _reader.aiSrModelId;
+    final modelChanged = modelId != _lastModelId;
+    _lastModelId = modelId;
     setState(() {});
-    unawaited(_refreshActiveModel());
+    if (modelChanged) {
+      unawaited(_refreshActiveModel());
+    }
   }
 
   Future<void> _refreshActiveModel() async {
-    try {
-      final installed = await ReaderSrModelManager.instance
-          .listInstalledModels();
-      final selectedId = _reader.aiSrModelId;
-      InstalledSrModel? match;
-      for (final item in installed) {
-        if (item.spec.id == selectedId) {
-          match = item;
-          break;
-        }
+    final selectedId = _reader.aiSrModelId;
+    if (selectedId.isEmpty) {
+      if (mounted && _activeModel != null) {
+        setState(() => _activeModel = null);
       }
-      if (!mounted) return;
-      setState(() => _activeModel = match);
+      return;
+    }
+    try {
+      final match = await ReaderSrModelManager.instance.resolveInstalled(
+        selectedId,
+      );
+      if (!mounted || selectedId != _reader.aiSrModelId) return;
+      if (_activeModel?.spec.id != match?.spec.id ||
+          _activeModel?.paramPath != match?.paramPath) {
+        setState(() => _activeModel = match);
+      }
     } catch (_) {
       // 测试环境未注入 path_provider 时忽略即可。
     }
@@ -72,6 +82,9 @@ class _ComicReaderQualityCardState extends State<_ComicReaderQualityCard> {
         },
       ),
     );
+    if (mounted) {
+      await _refreshActiveModel();
+    }
   }
 
   Future<void> _selectOfflineScale(_SettingsOfflineScale choice) async {

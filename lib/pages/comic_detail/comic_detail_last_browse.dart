@@ -27,30 +27,9 @@ extension _ComicDetailLastBrowse on _ComicDetailPageState {
     return name;
   }
 
-  String _truncateContinueReadingName(String name) {
-    return _truncateChapterName(
-      name,
-      maxLength: _ComicDetailPageState._continueReadingNameMaxLength,
-    );
-  }
+  String _truncateContinueReadingName(String name) => truncateChapterName(name);
 
-  String _truncateNextChapterName(String name) {
-    return _truncateChapterName(
-      name,
-      maxLength: _ComicDetailPageState._nextChapterNameMaxLength,
-    );
-  }
-
-  String _truncateChapterName(String name, {required int maxLength}) {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return '';
-
-    final chars = trimmed.characters;
-    if (chars.length <= maxLength) {
-      return trimmed;
-    }
-    return '${chars.take(maxLength).toString()}...';
-  }
+  String _truncateNextChapterName(String name) => truncateChapterName(name);
 
   Future<void> _syncNextBrowseChapter() async {
     if (!mounted) return;

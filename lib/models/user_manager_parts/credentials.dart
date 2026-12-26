@@ -210,9 +210,8 @@ extension UserManagerCredentialsPart on UserManager {
     // Resolve before either domain writes: existing COPY handles win over an
     // incoming token-only handle. A new unknown token borrows no current user.
     final session = copyAccount.resolveSession(_copySession(known));
-    return _copyCredential(
-      session,
-    ).copyWith(password: known.password, extraFields: known._extraFields);
+    return _copyCredential(session)
+        .copyWith(password: known.password, extraFields: known._extraFields);
   }
 
   Future<bool> _commitLogin(
@@ -620,17 +619,6 @@ extension UserManagerCredentialsPart on UserManager {
     });
   }
 
-  // Kept for legacy callers; account-center UI no longer creates notes.
-  void setCopyAccountLabel(String? label) {
-    _copyAccountLabel = label?.trim() ?? '';
-  }
-
-  String? consumeCopyAccountLabel() {
-    final label = _copyAccountLabel;
-    _copyAccountLabel = '';
-    return label.isEmpty ? null : label;
-  }
-
   Future<bool> switchToCredential(SavedCredential credential) {
     if (credential.token?.isNotEmpty != true || !credential.hasAccountKey) {
       return Future.value(false);
@@ -841,9 +829,8 @@ extension UserManagerCredentialsPart on UserManager {
       if (returnedId.isEmpty && returnedName.isEmpty) return false;
       if (credential.source == 'copy') {
         if (copyRevision != copyAccount.revision ||
-            !_copySession(
-              credential,
-            ).acceptsProfile(userId: returnedId, username: returnedName)) {
+            !_copySession(credential)
+                .acceptsProfile(userId: returnedId, username: returnedName)) {
           return false;
         }
         final updated = credential.copyWith(
@@ -894,11 +881,6 @@ extension UserManagerCredentialsPart on UserManager {
       _notifyListeners();
       return true;
     });
-  }
-
-  Future<void> refreshUserInfo() async {
-    final credential = currentCredential;
-    if (credential != null) await refreshCredential(credential);
   }
 
   Future<void> setLoginSource(String source) {

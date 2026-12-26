@@ -36,7 +36,7 @@ class ChapterCommentToolbar extends StatelessWidget {
       maximumSize: const Size.fromHeight(52),
       fixedSize: const Size.fromHeight(52),
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      shape: RoundedRectangleBorder(borderRadius: AppRadius.smR),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.smR),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
     final squareStyle = buttonStyle.copyWith(

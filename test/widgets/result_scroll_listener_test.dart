@@ -83,7 +83,6 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: ResultScrollListener(
-          canScrollUp: false,
           onCanScrollUpChanged: (_) => changes++,
           onLoadMore: () => loads++,
           child: const SizedBox.expand(key: target),
@@ -115,7 +114,6 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: ResultScrollListener(
-          canScrollUp: false,
           onCanScrollUpChanged: (_) => changes++,
           onLoadMore: () => loads++,
           child: CustomScrollView(

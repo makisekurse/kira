@@ -402,7 +402,7 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
                         horizontal: AppSpacing.sm,
                         vertical: AppSpacing.sm,
                       ),
-                      border: OutlineInputBorder(
+                      border: const OutlineInputBorder(
                         borderRadius: AppRadius.fullR,
                         borderSide: BorderSide.none,
                       ),
@@ -738,9 +738,8 @@ class _PicaBookshelfListCard extends StatelessWidget {
                         item.author.trim(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(
-                          tt,
-                        )?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     ],
                     if (item.epsCount > 0 || item.pagesCount > 0) ...[
@@ -781,9 +780,8 @@ class _PicaBookshelfListCard extends StatelessWidget {
                                       : item.displayLikes,
                                   l10n,
                                 ),
-                                style: AppTypography.meta(
-                                  tt,
-                                )?.copyWith(color: cs.onSurfaceVariant),
+                                style: AppTypography.meta(tt)
+                                    ?.copyWith(color: cs.onSurfaceVariant),
                               ),
                             ],
                           ),
@@ -799,9 +797,8 @@ class _PicaBookshelfListCard extends StatelessWidget {
                               const SizedBox(width: 3),
                               Text(
                                 updatedTime,
-                                style: AppTypography.meta(
-                                  tt,
-                                )?.copyWith(color: cs.onSurfaceVariant),
+                                style: AppTypography.meta(tt)
+                                    ?.copyWith(color: cs.onSurfaceVariant),
                               ),
                             ],
                           ),

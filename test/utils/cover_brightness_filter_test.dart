@@ -11,26 +11,43 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('applies color filter in dark mode when brightness is reduced', (
-    tester,
-  ) async {
-    await UserManager().init();
+  Finder findForegroundScrim() => find.descendant(
+    of: find.byType(CoverBrightnessFilter),
+    matching: find.byWidgetPredicate(
+      (widget) =>
+          widget is DecoratedBox &&
+          widget.position == DecorationPosition.foreground,
+    ),
+  );
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(brightness: Brightness.light),
-        darkTheme: ThemeData(brightness: Brightness.dark),
-        themeMode: ThemeMode.dark,
-        home: const Scaffold(
-          body: CoverBrightnessFilter(child: SizedBox(width: 10, height: 10)),
+  testWidgets(
+    'applies foreground scrim in dark mode when brightness is reduced',
+    (tester) async {
+      await UserManager().init();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(brightness: Brightness.light),
+          darkTheme: ThemeData(brightness: Brightness.dark),
+          themeMode: ThemeMode.dark,
+          home: const Scaffold(
+            body: CoverBrightnessFilter(child: SizedBox(width: 10, height: 10)),
+          ),
         ),
-      ),
-    );
+      );
 
-    expect(find.byType(ColorFiltered), findsOneWidget);
-  });
+      expect(find.byType(ColorFiltered), findsNothing);
+      expect(findForegroundScrim(), findsOneWidget);
+      final box = tester.widget<DecoratedBox>(findForegroundScrim());
+      final decoration = box.decoration as BoxDecoration;
+      expect(
+        decoration.color?.a,
+        closeTo(1.0 - UserManager.defaultDarkModeCoverBrightness, 1e-3),
+      );
+    },
+  );
 
-  testWidgets('skips color filter in light mode', (tester) async {
+  testWidgets('skips foreground scrim in light mode', (tester) async {
     await UserManager().init();
 
     await tester.pumpWidget(
@@ -44,10 +61,10 @@ void main() {
       ),
     );
 
-    expect(find.byType(ColorFiltered), findsNothing);
+    expect(findForegroundScrim(), findsNothing);
   });
 
-  testWidgets('applies color filter in system dark mode', (tester) async {
+  testWidgets('applies foreground scrim in system dark mode', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
@@ -63,10 +80,10 @@ void main() {
       ),
     );
 
-    expect(find.byType(ColorFiltered), findsOneWidget);
+    expect(findForegroundScrim(), findsOneWidget);
   });
 
-  testWidgets('updates color filter when brightness setting changes', (
+  testWidgets('updates foreground scrim when brightness setting changes', (
     tester,
   ) async {
     final user = UserManager();
@@ -83,17 +100,20 @@ void main() {
       ),
     );
 
-    expect(find.byType(ColorFiltered), findsOneWidget);
+    expect(findForegroundScrim(), findsOneWidget);
 
     await user.setDarkModeCoverBrightness(1.0);
     await tester.pump();
 
-    expect(find.byType(ColorFiltered), findsNothing);
+    expect(findForegroundScrim(), findsNothing);
 
     await user.setDarkModeCoverBrightness(0.1);
     await tester.pump();
 
-    expect(find.byType(ColorFiltered), findsOneWidget);
+    expect(findForegroundScrim(), findsOneWidget);
+    final box = tester.widget<DecoratedBox>(findForegroundScrim());
+    final decoration = box.decoration as BoxDecoration;
+    expect(decoration.color?.a, closeTo(0.9, 1e-3));
   });
 
   testWidgets('does not rebuild when unrelated UserManager settings change', (
@@ -121,12 +141,10 @@ void main() {
       ),
     );
 
-    final initialFilter = tester.widget<ColorFiltered>(
-      find.byType(ColorFiltered),
-    );
+    final initialBox = tester.widget<DecoratedBox>(findForegroundScrim());
     expect(innerBuilds, 1);
 
-    // 变更与封面亮度无关的设置不应重建 CoverBrightnessFilter 或分配新滤镜。
+    // 变更与封面亮度无关的设置不应重建 CoverBrightnessFilter 或分配新装饰。
     var notifiedSynchronously = false;
     void listener() => notifiedSynchronously = true;
     user.addListener(listener);
@@ -136,10 +154,8 @@ void main() {
     await pendingSave;
     await tester.pump();
 
-    final afterFilter = tester.widget<ColorFiltered>(
-      find.byType(ColorFiltered),
-    );
-    expect(identical(initialFilter.colorFilter, afterFilter.colorFilter), true);
+    final afterBox = tester.widget<DecoratedBox>(findForegroundScrim());
+    expect(identical(initialBox.decoration, afterBox.decoration), true);
     expect(innerBuilds, 1);
   });
 }

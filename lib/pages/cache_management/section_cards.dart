@@ -81,42 +81,54 @@ class _FileCacheSectionCardState extends State<_FileCacheSectionCard> {
                 ),
                 if (_expanded && canExpand) ...[
                   const Divider(height: 1),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    child: ListView.builder(
-                      key: PageStorageKey<String>(
-                        'cache-file-list-${section.id}',
-                      ),
-                      primary: false,
-                      shrinkWrap: true,
-                      padding: EdgeInsets.zero,
-                      itemCount: section.items.length,
-                      itemBuilder: (context, index) {
-                        final item = section.items[index];
-                        return ListTile(
-                          dense: true,
-                          title: Text(
-                            item.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                  Builder(
+                    builder: (context) {
+                      final textScale = MediaQuery.textScalerOf(context)
+                          .scale(1)
+                          .clamp(1.0, 1.8);
+                      final rowExtent = 56.0 * textScale;
+                      final listHeight = math.min(
+                        220.0,
+                        section.items.length * rowExtent,
+                      );
+                      return SizedBox(
+                        height: listHeight,
+                        child: ListView.builder(
+                          key: PageStorageKey<String>(
+                            'cache-file-list-${section.id}',
                           ),
-                          subtitle: Text(
-                            formatStorageBytes(item.sizeBytes),
-                            style: tt.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                          trailing: IconButton(
-                            tooltip: l10n.deleteButton,
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 18,
-                            ),
-                            onPressed: () => widget.onDeleteFile(item),
-                          ),
-                        );
-                      },
-                    ),
+                          primary: false,
+                          itemExtent: rowExtent,
+                          padding: EdgeInsets.zero,
+                          itemCount: section.items.length,
+                          itemBuilder: (context, index) {
+                            final item = section.items[index];
+                            return ListTile(
+                              dense: true,
+                              title: Text(
+                                item.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                formatStorageBytes(item.sizeBytes),
+                                style: tt.bodySmall?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              trailing: IconButton(
+                                tooltip: l10n.deleteButton,
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
+                                ),
+                                onPressed: () => widget.onDeleteFile(item),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    },
                   ),
                 ],
               ],

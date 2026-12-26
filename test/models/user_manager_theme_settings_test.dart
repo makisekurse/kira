@@ -82,7 +82,6 @@ void main() {
     writeFacade: user.setThemeMode,
     writeStore: user.theme.setThemeMode,
     storedValue: (value) => value.index,
-    skipsSameValue: false,
   );
   testSharedSetting(
     key: 'theme_color',
@@ -182,35 +181,32 @@ void main() {
     },
   );
 
-  test(
-    'invalid theme identifiers retain fallback behavior without rewriting prefs',
-    () async {
-      SharedPreferences.setMockInitialValues({
-        'theme_color': 'unknown-color',
-        'theme_variant': 'unknown-variant',
-        'dark_mode_cover_brightness': 0.01,
-        'pref_display_mode_refresh_rate': -120,
-      });
-      await user.init(persistMigrations: false);
-      expect(user.themeColor, defaultThemeOptionId);
-      expect(user.themeVariantOption.variant, defaultThemeVariant);
-      expect(
-        user.darkModeCoverBrightness,
-        UserManager.minDarkModeCoverBrightness,
-      );
-      expect(user.displayModeRefreshRate, 0);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('theme_color'), 'unknown-color');
-      expect(prefs.getString('theme_variant'), 'unknown-variant');
-      expect(prefs.getDouble('dark_mode_cover_brightness'), 0.01);
-      expect(prefs.getInt('pref_display_mode_refresh_rate'), -120);
+  test('invalid theme identifiers retain fallback behavior without rewriting prefs', () async {
+    SharedPreferences.setMockInitialValues({
+      'theme_color': 'unknown-color',
+      'theme_variant': 'unknown-variant',
+      'dark_mode_cover_brightness': 0.01,
+      'pref_display_mode_refresh_rate': -120,
+    });
+    await user.init(persistMigrations: false);
+    expect(user.themeColor, defaultThemeOptionId);
+    expect(user.themeVariantOption.variant, defaultThemeVariant);
+    expect(
+      user.darkModeCoverBrightness,
+      UserManager.minDarkModeCoverBrightness,
+    );
+    expect(user.displayModeRefreshRate, 0);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('theme_color'), 'unknown-color');
+    expect(prefs.getString('theme_variant'), 'unknown-variant');
+    expect(prefs.getDouble('dark_mode_cover_brightness'), 0.01);
+    expect(prefs.getInt('pref_display_mode_refresh_rate'), -120);
 
-      await user.theme.setThemeColor('teal');
-      await user.setThemeColor('unknown-color');
-      expect(user.theme.themeColor, defaultThemeOptionId);
-      expect(prefs.getString('theme_color'), defaultThemeOptionId);
-    },
-  );
+    await user.theme.setThemeColor('teal');
+    await user.setThemeColor('unknown-color');
+    expect(user.theme.themeColor, defaultThemeOptionId);
+    expect(prefs.getString('theme_color'), defaultThemeOptionId);
+  });
 
   test(
     'temporary cover brightness is shared, clamped and not persisted',

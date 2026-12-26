@@ -4,261 +4,288 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
-import 'package:flutter/services.dart'
-    show MissingPluginException, PlatformException;
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Central access point for lightweight app storage.
+import 'app_logger.dart';
+
+/// Unified storage facade for preferences and file-backed persistent cache.
 ///
-/// The split keeps cache cleanup from accidentally deleting user settings:
-/// - [memory] is process-local and disappears when the app restarts.
-/// - [cache] is persistent but disposable, stored as per-key files under
-///   `<tempDir>/kira_kv_cache` (falling back to SharedPreferences `cache_`
-///   entries only when filesystem cache is unavailable, e.g. web or tests
+/// - [preferences]: typed SharedPreferences wrapper for settings & user data.
+/// - [cache]: persistent JSON cache with TTL, stored as per-key files under
+///   `<temp>/kira_kv_cache/` (falls back to SharedPreferences in headless tests
 ///   without `path_provider`).
-/// - [preferences] reads and writes raw SharedPreferences keys unchanged.
 class AppStorage {
   AppStorage._();
 
-  static final memory = AppMemoryCache();
-  static final cache = AppPersistentCache();
   static final preferences = AppPreferences();
+  static final cache = AppPersistentCache();
 
-  /// Delegates to the plugin's own memoized instance.
-  ///
-  /// Holding our own copy would break tests: `setMockInitialValues` replaces the
-  /// platform store and clears the plugin's completer, so a future captured
-  /// before that swap resolves to a stale store (or never completes).
+  static Future<Directory>? _supportDirFuture;
+
+  /// SharedPreferences singleton accessor (always delegates to the plugin so
+  /// test mock resets via `SharedPreferences.setMockInitialValues` are honored).
   static Future<SharedPreferences> sharedPreferences() =>
       SharedPreferences.getInstance();
-}
 
-class AppMemoryCache {
-  final Map<String, _MemoryCacheEntry> _entries = {};
-
-  void put(String key, Object? data, {Duration? ttl}) {
-    _entries[key] = _MemoryCacheEntry(
-      data,
-      expiresAt: ttl == null ? null : DateTime.now().add(ttl),
-    );
-  }
-
-  void set(String key, Object? data, {Duration? ttl}) {
-    put(key, data, ttl: ttl);
-  }
-
-  T? get<T>(String key) {
-    final data = getRaw(key);
-    if (data is T) return data;
-    return null;
-  }
-
-  Object? getRaw(String key) {
-    final entry = _entries[key];
-    if (entry == null) return null;
-    if (entry.isExpired) {
-      _entries.remove(key);
-      return null;
+  /// Cached `getApplicationSupportDirectory()` accessor shared across startup
+  /// subsystems (backup journal, logger, novel cache) to avoid redundant
+  /// platform-channel IPCs on cold start.
+  static Future<Directory> applicationSupportDirectory() {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return getApplicationSupportDirectory();
     }
-    return entry.data;
+    final pending = _supportDirFuture;
+    if (pending != null) return pending;
+    late final Future<Directory> future;
+    future = getApplicationSupportDirectory().catchError((
+      Object error,
+      StackTrace stack,
+    ) {
+      if (identical(_supportDirFuture, future)) {
+        _supportDirFuture = null;
+      }
+      Error.throwWithStackTrace(error, stack);
+    });
+    _supportDirFuture = future;
+    return future;
   }
 
-  bool containsKey(String key) {
-    final entry = _entries[key];
-    if (entry == null) return false;
-    if (entry.isExpired) {
-      _entries.remove(key);
-      return false;
-    }
-    return true;
-  }
-
-  void remove(String key) {
-    _entries.remove(key);
-  }
-
-  void removeByPrefix(String keyPrefix) {
-    _entries.removeWhere((key, _) => key.startsWith(keyPrefix));
-  }
-
-  void clearExpired() {
-    _entries.removeWhere((_, entry) => entry.isExpired);
-  }
-
-  void clear() {
-    _entries.clear();
+  /// Clear cached application support directory (for test isolation).
+  @visibleForTesting
+  static void resetSupportDirectoryCacheForTest() {
+    _supportDirFuture = null;
   }
 }
 
-class _MemoryCacheEntry {
-  const _MemoryCacheEntry(this.data, {this.expiresAt});
-
-  final Object? data;
-  final DateTime? expiresAt;
-
-  bool get isExpired {
-    final expiresAt = this.expiresAt;
-    return expiresAt != null && DateTime.now().isAfter(expiresAt);
-  }
-}
-
-/// 持久化业务缓存条目的只读摘要（供缓存管理页展示与分项清理）。
+/// 缓存管理页使用的单个文件缓存元数据摘要（保留旧 Record 兼容别名）。
 typedef PersistentCacheEntrySummary = ({String key, String raw, int sizeBytes});
+
+/// 文件级持久缓存条目元数据。
+///
+/// 当通过 [AppPersistentCache.listFileEntries] 以 `includeRaw: false` 枚举时，
+/// 仅用 `RandomAccessFile` 读取文件头尾提取键名、过期时间、体积与短预览片段，
+/// [raw] 置为空串；需要查看详情时再通过 [AppPersistentCache.readFileEntryRaw]
+/// 按需异步读盘。
+@immutable
+class PersistentCacheFileEntry {
+  final String key;
+  final String raw;
+  final int sizeBytes;
+  final String filePath;
+  final int? expiresAt;
+  final String? previewSnippet;
+
+  const PersistentCacheFileEntry({
+    required this.key,
+    required this.raw,
+    required this.sizeBytes,
+    required this.filePath,
+    this.expiresAt,
+    this.previewSnippet,
+  });
+}
 
 /// Persistent JSON cache compatible with the former DataCache implementation.
 ///
-/// 在具备原生文件系统的平台上按 key 落为 `<tempDir>/kira_kv_cache/<sha256>.json`
-/// 独立文件，避免把数 MB 的业务缓存与题材屏蔽索引塞进 Android 单 XML 的
-/// `FlutterSharedPreferences.xml`，拖慢每次偏好开关的 `commit()` + `fsync()`。
-/// 升级前遗留在 SharedPreferences 里的 `cache_*` 键会在读取和后台维护时透明迁移并清出。
+/// 业务缓存默认落在 `<temp>/kira_kv_cache/<sha256>.json` 独立文件：
+/// - 避免大体积 JSON 灌入 Android `FlutterSharedPreferences.xml`，消除设置写入时的
+///   整文件串行化与冷启动全量 XML 解析卡顿；
+/// - 透明兼容旧版本残留在 `SharedPreferences` 中的 `cache_*` 键：首次命中时自动
+///   迁移到文件并删除旧键，后台定期清理同样会排空旧键；
+/// - 测试环境若未注册 `path_provider`，自动静默回退到 `SharedPreferences`；
+/// - 仅在 [clearExpired] 时对 `comic_detail_*` 施加 LRU 数量上限（120 条），防止
+///   长期浏览导致详情缓存文件无限累积。
 class AppPersistentCache {
   static const prefix = 'cache_';
-  static const cacheDirectoryName = 'kira_kv_cache';
-  static const keyMetaKey = '__cache_key__';
+  static const keyPrefix = prefix;
+  static const metaKey = '__cache_key__';
   static const dataKey = '__cache_data__';
   static const expiresAtKey = '__cache_expires_at__';
-
-  /// 超过该字符数的 JSON 在独立 Isolate 中编解码，避免大对象阻塞 UI 帧。
-  static const _isolateDecodeThreshold = 64 * 1024;
-
-  /// 单部漫画详情缓存保留上限（按文件修改时间 LRU 裁剪），防止长期使用无限堆积。
+  static const cacheDirectoryName = 'kira_kv_cache';
+  static const cacheDirName = cacheDirectoryName;
   static const _maxComicDetailEntries = 120;
+  static const _largeJsonThresholdBytes = 32 * 1024;
+  static const _headReadBytes = 512;
+  static const _tailReadBytes = 64;
+  static const _previewMaxChars = 160;
+  static final RegExp _previewWhitespace = RegExp(r'\s+');
 
+  static int _tmpCounter = 0;
+
+  Directory? _overrideDir;
+  bool _forcePrefsOnly = false;
   Directory? _cachedDir;
-  Directory? _testDirOverride;
-  bool _testForcePrefsOnly = false;
+  bool _dirVerified = false;
   bool _dirUnavailable = false;
-  int _tmpSeq = 0;
-  final Map<String, Future<void>> _keyLocks = {};
+  Future<Directory?>? _resolvingDir;
 
-  /// Matches the trailing expiry stamp written by [put].
-  ///
-  /// [put] encodes `{dataKey: ..., expiresAtKey: <int>}` in that order, so the
-  /// stamp is always the last field — anchoring to the end keeps a same-named
-  /// field inside business data from being mistaken for it.
-  static final _expiresAtProbe = RegExp('"$expiresAtKey":(\\d+)\\}\$');
+  /// 记录已确认不含任何遗留 `cache_*` 键的 `SharedPreferences` 实例，
+  /// 避免每次 `put()` 对无遗留键的场景执行冗余 prefs 检查。
+  SharedPreferences? _legacyClearedPrefs;
 
-  String fullKey(String key) => key.startsWith(prefix) ? key : '$prefix$key';
+  /// 避免同时触发多次全量遗留迁移与过期扫描。
+  Future<int>? _clearingFuture;
 
+  /// 测试用：强制将文件缓存落盘到指定临时目录，或传 `null` 恢复默认解析。
   @visibleForTesting
   void setDirectoryOverrideForTest(Directory? dir) {
-    _testDirOverride = dir;
-    _testForcePrefsOnly = false;
-    _dirUnavailable = false;
+    _overrideDir = dir;
+    _forcePrefsOnly = false;
     _cachedDir = null;
+    _dirVerified = false;
+    _dirUnavailable = false;
+    _resolvingDir = null;
+    _legacyClearedPrefs = null;
   }
 
+  /// 测试用：强制走 SharedPreferences 回退路径（模拟无 `path_provider` 环境）。
   @visibleForTesting
   void setForcePrefsOnlyForTest(bool value) {
-    _testForcePrefsOnly = value;
-    _dirUnavailable = false;
+    _forcePrefsOnly = value;
     _cachedDir = null;
+    _dirVerified = false;
+    _dirUnavailable = false;
+    _resolvingDir = null;
+    _legacyClearedPrefs = null;
   }
 
-  @visibleForTesting
-  void resetDirectoryCacheForTest() {
-    _dirUnavailable = false;
-    _cachedDir = null;
-  }
+  String _fullKey(String key) =>
+      key.startsWith(keyPrefix) ? key : '$keyPrefix$key';
 
-  FutureOr<Directory?> _resolveCacheDir({bool create = false}) {
-    if (kIsWeb || _testForcePrefsOnly || _dirUnavailable) return null;
-    final override = _testDirOverride;
+  String _fileNameForFullKey(String fullKey) =>
+      '${sha256.convert(utf8.encode(fullKey))}.json';
+
+  Future<Directory?> _resolveCacheDir({bool create = true}) async {
+    if (_forcePrefsOnly) return null;
+    final override = _overrideDir;
     if (override != null) {
-      if (create && !override.existsSync()) {
-        return override.create(recursive: true).then((_) => override);
+      if (create && !_dirVerified) {
+        await override.create(recursive: true);
+        _dirVerified = true;
       }
       return override;
     }
+    if (_dirUnavailable) return null;
     final cached = _cachedDir;
     if (cached != null) {
-      if (cached.existsSync()) return cached;
-      // 目录被外部或测试清理后重新解析，避免写向已删除的临时路径。
-      _cachedDir = null;
+      if (!create || _dirVerified) return cached;
+      await cached.create(recursive: true);
+      _dirVerified = true;
+      return cached;
     }
-    return _resolveCacheDirAsync(create: create);
-  }
-
-  Future<Directory?> _resolveCacheDirAsync({required bool create}) async {
+    final inFlight = _resolvingDir;
+    if (inFlight != null) {
+      final resolved = await inFlight;
+      if (resolved != null && create && !_dirVerified) {
+        await resolved.create(recursive: true);
+        _dirVerified = true;
+      }
+      return resolved;
+    }
+    final future = _resolveDefaultCacheDir(create: create);
+    _resolvingDir = future;
     try {
-      final tempDir = await getTemporaryDirectory();
-      final dir = Directory(
-        '${tempDir.path}${Platform.pathSeparator}$cacheDirectoryName',
-      );
-      if (create && !dir.existsSync()) {
+      return await future;
+    } finally {
+      if (identical(_resolvingDir, future)) {
+        _resolvingDir = null;
+      }
+    }
+  }
+
+  Future<Directory?> _resolveDefaultCacheDir({required bool create}) async {
+    try {
+      final temp = await getTemporaryDirectory();
+      final dir = Directory(p.join(temp.path, cacheDirName));
+      if (create) {
         await dir.create(recursive: true);
-      }
-      if (dir.existsSync()) {
+        _dirVerified = true;
         _cachedDir = dir;
+        return dir;
       }
+      _cachedDir = dir;
       return dir;
-    } on MissingPluginException {
-      _dirUnavailable = true;
-      return null;
-    } on PlatformException {
-      return null;
-    } on UnsupportedError {
-      _dirUnavailable = true;
-      return null;
     } catch (_) {
+      _dirUnavailable = true;
       return null;
     }
   }
 
-  String _filePathFor(Directory dir, String cacheKey) {
-    final hash = sha256.convert(utf8.encode(cacheKey)).toString();
-    return '${dir.path}${Platform.pathSeparator}$hash.json';
+  /// 文件系统缓存目录路径（供缓存管理页统计磁盘体积）；不可用时返回 `null`。
+  Future<Directory?> resolveCacheDirectory({bool create = false}) =>
+      _resolveCacheDir(create: create);
+
+  static bool _isExpired(Object? expiresAt, int nowMs) {
+    if (expiresAt is int) return nowMs > expiresAt;
+    if (expiresAt is num) return nowMs > expiresAt.toInt();
+    return false;
   }
 
-  Future<T> _serialized<T>(String cacheKey, Future<T> Function() action) {
-    final previous = _keyLocks[cacheKey];
-    final completer = Completer<void>();
-    final tail = completer.future;
-    _keyLocks[cacheKey] = tail;
-    Future<T> run() async {
-      try {
-        return await action();
-      } finally {
-        if (identical(_keyLocks[cacheKey], tail)) {
-          unawaited(_keyLocks.remove(cacheKey));
-        }
-        completer.complete();
+  /// 校验单行 JSON 信封是否已过期（扫描尾部 64 字节即可命中，不解析整棵 JSON）。
+  static bool _isRawEnvelopeExpired(String tail, int nowMs) {
+    final expiresAt = _extractExpiresAtFromTail(tail);
+    if (expiresAt == null) return false;
+    return nowMs > expiresAt;
+  }
+
+  static int? _extractExpiresAtFromTail(String tail) {
+    const marker = '"$expiresAtKey":';
+    final idx = tail.lastIndexOf(marker);
+    if (idx < 0) return null;
+    var pos = idx + marker.length;
+    while (pos < tail.length && tail.codeUnitAt(pos) == 0x20) {
+      pos++;
+    }
+    var end = pos;
+    while (end < tail.length) {
+      final c = tail.codeUnitAt(end);
+      if (c >= 0x30 && c <= 0x39) {
+        end++;
+      } else {
+        break;
       }
     }
-
-    return previous == null ? run() : previous.then((_) => run());
+    if (end == pos) return null;
+    return int.tryParse(tail.substring(pos, end));
   }
 
-  static Future<dynamic> _decodeJson(String raw) {
-    if (raw.length >= _isolateDecodeThreshold) {
+  static Future<dynamic> _decodeJsonString(String raw) {
+    if (raw.length >= _largeJsonThresholdBytes) {
       return Isolate.run(() => jsonDecode(raw));
     }
     return Future<dynamic>.value(jsonDecode(raw));
   }
 
-  static Future<String> _encodeEnvelope({
-    required String cacheKey,
-    required dynamic data,
-    int? expiresAtMs,
-    required bool includeKeyMeta,
-  }) {
-    final dynamic payload = includeKeyMeta
-        ? <String, dynamic>{
-            keyMetaKey: cacheKey,
-            dataKey: data,
-            expiresAtKey: ?expiresAtMs,
-          }
-        : (expiresAtMs == null
-              ? data
-              : <String, dynamic>{dataKey: data, expiresAtKey: expiresAtMs});
-    // 大型集合（如屏蔽题材反向索引的数千条 pathWord）在后台 Isolate 编码。
-    final bool shouldOffload =
-        data is Map &&
-        data['comics'] is Iterable &&
-        (data['comics'] as Iterable).length >= 500;
-    if (shouldOffload) {
+  static bool _shouldOffloadEncode(dynamic data) {
+    if (data is String) return data.length >= _largeJsonThresholdBytes;
+    if (data is List) return data.length >= 200;
+    if (data is Map) {
+      if (data.length >= 200) return true;
+      for (final value in data.values) {
+        if (value is Map && value.length >= 200) return true;
+        if (value is Iterable && value.length >= 200) return true;
+        if (value is String && value.length >= _largeJsonThresholdBytes) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  static Future<String> _encodeEnvelope(
+    String fullKey,
+    dynamic data,
+    int? expiresAt,
+  ) {
+    final payload = <String, dynamic>{
+      metaKey: fullKey,
+      dataKey: data,
+      expiresAtKey: ?expiresAt,
+    };
+    if (_shouldOffloadEncode(data)) {
       return Isolate.run(() => jsonEncode(payload));
     }
     return Future<String>.value(jsonEncode(payload));
@@ -266,345 +293,390 @@ class AppPersistentCache {
 
   Future<void> _atomicWriteFile(File target, String content) async {
     final parent = target.parent;
-    if (!parent.existsSync()) {
-      await parent.create(recursive: true);
-    }
-    final tmp = File('${target.path}.${++_tmpSeq}.tmp');
+    final tmp = File(
+      '${target.path}.${DateTime.now().microsecondsSinceEpoch}.${++_tmpCounter}.tmp',
+    );
     try {
-      await tmp.writeAsString(content);
+      try {
+        await tmp.writeAsString(content);
+      } on PathNotFoundException {
+        await parent.create(recursive: true);
+        _dirVerified = true;
+        await tmp.writeAsString(content);
+      }
       await tmp.rename(target.path);
     } catch (_) {
       try {
-        if (tmp.existsSync()) await tmp.delete();
+        await tmp.delete();
+      } on PathNotFoundException {
+        // Already absent.
       } catch (_) {}
       rethrow;
     }
   }
 
   Future<void> put(String key, dynamic data, {Duration? ttl}) async {
-    final cacheKey = fullKey(key);
-    final expiresAtMs = ttl == null
-        ? null
-        : DateTime.now().add(ttl).millisecondsSinceEpoch;
-    final dir = await _resolveCacheDir(create: true);
+    final fullKey = _fullKey(key);
+    final expiresAt = ttl != null
+        ? DateTime.now().add(ttl).millisecondsSinceEpoch
+        : null;
+
+    final dir = await _resolveCacheDir();
     if (dir == null) {
       final prefs = await AppStorage.sharedPreferences();
-      final encoded = await _encodeEnvelope(
-        cacheKey: cacheKey,
-        data: data,
-        expiresAtMs: expiresAtMs,
-        includeKeyMeta: false,
-      );
-      await prefs.setString(cacheKey, encoded);
+      final payload = <String, dynamic>{
+        dataKey: data,
+        expiresAtKey: ?expiresAt,
+      };
+      await prefs.setString(fullKey, jsonEncode(payload));
       return;
     }
 
-    await _serialized(cacheKey, () async {
-      final encoded = await _encodeEnvelope(
-        cacheKey: cacheKey,
-        data: data,
-        expiresAtMs: expiresAtMs,
-        includeKeyMeta: true,
-      );
-      await _atomicWriteFile(File(_filePathFor(dir, cacheKey)), encoded);
-      // 同步清掉升级前遗留在 SharedPreferences 里的同名旧键。
-      try {
-        final prefs = await AppStorage.sharedPreferences();
-        if (prefs.containsKey(cacheKey)) {
-          await prefs.remove(cacheKey);
-        }
-      } catch (_) {}
-    });
-  }
-
-  Future<void> set(String key, dynamic data, {Duration? ttl}) {
-    return put(key, data, ttl: ttl);
-  }
-
-  Future<dynamic> get(String key) async {
-    final cacheKey = fullKey(key);
-    final resolved = _resolveCacheDir();
-    final dir = resolved is Future<Directory?> ? await resolved : resolved;
-    if (dir != null) {
-      final file = File(_filePathFor(dir, cacheKey));
-      if (file.existsSync()) {
-        try {
-          final raw = await file.readAsString();
-          final decoded = await _decodeJson(raw);
-          return await _unwrapAndValidate(
-            decoded,
-            onExpired: () async {
-              try {
-                if (file.existsSync()) await file.delete();
-              } catch (_) {}
-            },
-          );
-        } catch (_) {
-          try {
-            if (file.existsSync()) await file.delete();
-          } catch (_) {}
-        }
-      }
-      // 升级过渡读穿：文件尚未迁移时回读旧 SharedPreferences，命中后迁至文件并异步清出 XML。
-      final legacy = await _readFromLegacyPrefs(cacheKey, migrateToDir: dir);
-      if (legacy != null) return legacy;
-      return null;
-    }
-
-    return _readFromLegacyPrefs(cacheKey);
-  }
-
-  Future<dynamic> _readFromLegacyPrefs(
-    String cacheKey, {
-    Directory? migrateToDir,
-  }) async {
-    final prefs = await AppStorage.sharedPreferences();
-    final raw = prefs.getString(cacheKey);
-    if (raw == null) return null;
-
-    final dynamic decoded;
     try {
-      decoded = await _decodeJson(raw);
-    } catch (_) {
-      await prefs.remove(cacheKey);
-      return null;
-    }
-    int? expiresAtMs;
-    if (decoded is Map && decoded.containsKey(dataKey)) {
-      expiresAtMs = (decoded[expiresAtKey] as num?)?.toInt();
-    }
-    final data = await _unwrapAndValidate(
-      decoded,
-      onExpired: () => prefs.remove(cacheKey),
-    );
-    if (data != null && migrateToDir != null) {
+      final encoded = await _encodeEnvelope(fullKey, data, expiresAt);
+      final target = File(p.join(dir.path, _fileNameForFullKey(fullKey)));
+      await _atomicWriteFile(target, encoded);
+      // 顺手清理可能残留的旧 SharedPreferences 同名键，防止双份并存。
+      final prefs = await AppStorage.sharedPreferences();
+      if (!identical(_legacyClearedPrefs, prefs) &&
+          prefs.containsKey(fullKey)) {
+        await prefs.remove(fullKey);
+      }
+    } catch (error, stack) {
       unawaited(
-        _migrateSingleLegacyEntry(
-          dir: migrateToDir,
-          cacheKey: cacheKey,
-          data: data,
-          expiresAtMs: expiresAtMs,
-          prefs: prefs,
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'app_storage.cache.put',
         ),
       );
     }
-    return data;
   }
 
-  Future<void> _migrateSingleLegacyEntry({
-    required Directory dir,
-    required String cacheKey,
-    required dynamic data,
-    required int? expiresAtMs,
-    required SharedPreferences prefs,
-  }) async {
-    try {
-      await _serialized(cacheKey, () async {
-        final target = File(_filePathFor(dir, cacheKey));
-        if (!target.existsSync()) {
-          final encoded = await _encodeEnvelope(
-            cacheKey: cacheKey,
-            data: data,
-            expiresAtMs: expiresAtMs,
-            includeKeyMeta: true,
+  Future<dynamic> get(String key) async {
+    final fullKey = _fullKey(key);
+    final dir = await _resolveCacheDir(create: false);
+
+    if (dir != null) {
+      final file = File(p.join(dir.path, _fileNameForFullKey(fullKey)));
+      if (!Platform.environment.containsKey('FLUTTER_TEST') ||
+          file.existsSync()) {
+        try {
+          final raw = await file.readAsString();
+          final decoded = await _decodeJsonString(raw);
+          if (decoded is Map) {
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            if (_isExpired(decoded[expiresAtKey], nowMs)) {
+              unawaited(_safeDeleteFile(file));
+              return null;
+            }
+            if (decoded.containsKey(dataKey)) {
+              return decoded[dataKey];
+            }
+          }
+          return decoded;
+        } on PathNotFoundException {
+          // Not in file cache yet; fall through to legacy SharedPreferences read.
+        } on FileSystemException {
+          // Unreadable or deleted concurrently; fall through.
+        } catch (error, stack) {
+          unawaited(
+            AppLogger.instance.recordWarning(
+              error,
+              stackTrace: stack,
+              source: 'app_storage.cache.get_file',
+            ),
           );
-          await _atomicWriteFile(target, encoded);
+          unawaited(_safeDeleteFile(file));
+          return null;
         }
-        if (prefs.containsKey(cacheKey)) {
-          await prefs.remove(cacheKey);
+      }
+    }
+
+    // 透明兼容旧 SharedPreferences 中的 cache_* 键（或测试回退模式）。
+    final prefs = await AppStorage.sharedPreferences();
+    if (dir != null && identical(_legacyClearedPrefs, prefs)) {
+      return null;
+    }
+    final raw = prefs.getString(fullKey);
+    if (raw == null) return null;
+
+    try {
+      final decoded = await _decodeJsonString(raw);
+      if (decoded is Map) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        if (_isExpired(decoded[expiresAtKey], nowMs)) {
+          await prefs.remove(fullKey);
+          return null;
         }
-      });
+        final value = decoded.containsKey(dataKey) ? decoded[dataKey] : decoded;
+        if (dir != null) {
+          final expiresAt = decoded[expiresAtKey] is num
+              ? (decoded[expiresAtKey] as num).toInt()
+              : null;
+          unawaited(
+            _migrateSingleLegacyEntry(dir, prefs, fullKey, value, expiresAt),
+          );
+        }
+        return value;
+      }
+      if (dir != null) {
+        unawaited(
+          _migrateSingleLegacyEntry(dir, prefs, fullKey, decoded, null),
+        );
+      }
+      return decoded;
+    } catch (error, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          error,
+          stackTrace: stack,
+          source: 'app_storage.cache.get',
+        ),
+      );
+      await prefs.remove(fullKey);
+      return null;
+    }
+  }
+
+  Future<void> _safeDeleteFile(File file) async {
+    try {
+      await file.delete();
+    } on PathNotFoundException {
+      // Already deleted.
     } catch (_) {}
   }
 
-  Future<dynamic> _unwrapAndValidate(
-    dynamic decoded, {
-    required Future<void> Function() onExpired,
-  }) async {
-    if (decoded is Map && decoded.containsKey(dataKey)) {
-      final expiresAt = (decoded[expiresAtKey] as num?)?.toInt();
-      if (expiresAt != null &&
-          DateTime.now().millisecondsSinceEpoch > expiresAt) {
-        await onExpired();
-        return null;
+  Future<void> _migrateSingleLegacyEntry(
+    Directory dir,
+    SharedPreferences prefs,
+    String fullKey,
+    dynamic value,
+    int? expiresAt,
+  ) async {
+    try {
+      final target = File(p.join(dir.path, _fileNameForFullKey(fullKey)));
+      if (!await target.exists()) {
+        final encoded = await _encodeEnvelope(fullKey, value, expiresAt);
+        await _atomicWriteFile(target, encoded);
       }
-      return decoded[dataKey];
+      await prefs.remove(fullKey);
+    } catch (_) {
+      // 迁移失败不影响本次读取，下次或后台清理再重试。
     }
-    return decoded;
   }
 
-  Future<T?> getAs<T>(String key) async {
-    final data = await get(key);
-    if (data is T) return data;
-    return null;
-  }
-
-  Future<bool> containsKey(String key) async {
-    final cacheKey = fullKey(key);
-    final dir = await _resolveCacheDir();
+  Future<bool> containsValid(String key) async {
+    final fullKey = _fullKey(key);
+    final dir = await _resolveCacheDir(create: false);
     if (dir != null) {
-      final file = File(_filePathFor(dir, cacheKey));
-      if (file.existsSync()) {
+      final file = File(p.join(dir.path, _fileNameForFullKey(fullKey)));
+      if (await file.exists()) {
         final value = await get(key);
-        return value != null || file.existsSync();
+        return value != null || await file.exists();
       }
     }
     final prefs = await AppStorage.sharedPreferences();
-    if (!prefs.containsKey(cacheKey)) return false;
+    if (!prefs.containsKey(fullKey)) return false;
     final value = await get(key);
-    return value != null || prefs.containsKey(cacheKey);
+    return value != null || prefs.containsKey(fullKey);
   }
 
   Future<void> remove(String key) async {
-    final cacheKey = fullKey(key);
-    final dir = await _resolveCacheDir();
+    final fullKey = _fullKey(key);
+    final dir = await _resolveCacheDir(create: false);
     if (dir != null) {
-      await _serialized(cacheKey, () async {
-        final file = File(_filePathFor(dir, cacheKey));
-        if (file.existsSync()) {
-          try {
-            await file.delete();
-          } catch (_) {}
-        }
-      });
+      final file = File(p.join(dir.path, _fileNameForFullKey(fullKey)));
+      await _safeDeleteFile(file);
     }
     final prefs = await AppStorage.sharedPreferences();
-    if (prefs.containsKey(cacheKey)) {
-      await prefs.remove(cacheKey);
+    if (!identical(_legacyClearedPrefs, prefs) && prefs.containsKey(fullKey)) {
+      await prefs.remove(fullKey);
     }
   }
 
-  Future<void> removeByPrefix(String keyPrefix) async {
-    final fullPrefix = fullKey(keyPrefix);
-    final dir = await _resolveCacheDir();
-    if (dir != null && dir.existsSync()) {
+  Future<void> removeByPrefix(String prefix) async {
+    final fullPrefix = _fullKey(prefix);
+    final dir = await _resolveCacheDir(create: false);
+    if (dir != null && await dir.exists()) {
       final path = dir.path;
       await Isolate.run(() => _deleteFilesByPrefixSync(path, fullPrefix));
     }
     final prefs = await AppStorage.sharedPreferences();
-    final keys = prefs
-        .getKeys()
-        .where((key) => key.startsWith(fullPrefix))
-        .toList(growable: false);
-    if (keys.isNotEmpty) {
-      await Future.wait(keys.map(prefs.remove));
+    if (!identical(_legacyClearedPrefs, prefs)) {
+      final keys = prefs
+          .getKeys()
+          .where((k) => k.startsWith(fullPrefix))
+          .toList();
+      for (final key in keys) {
+        await prefs.remove(key);
+      }
     }
   }
 
-  /// 列举文件型业务缓存条目，供缓存管理页按前缀分组展示与单独清理。
-  Future<List<PersistentCacheEntrySummary>> listEntries() async {
-    final dir = await _resolveCacheDir();
-    if (dir == null || !dir.existsSync()) return const [];
+  /// 枚举当前文件缓存中的条目（供缓存管理页展示），后台 Isolate 扫描避免阻塞 UI。
+  ///
+  /// [includeRaw] 为 `false` 时仅通过 `RandomAccessFile` 读取文件头尾提取键名、
+  /// 过期时间、大小与短预览片段（[PersistentCacheFileEntry.raw] 为 `''`），零整文件读入。
+  Future<List<PersistentCacheFileEntry>> listFileEntries({
+    bool includeRaw = true,
+  }) async {
+    final dir = await _resolveCacheDir(create: false);
+    if (dir == null || !await dir.exists()) return const [];
     final path = dir.path;
-    return Isolate.run(() => _listFileEntriesSync(path));
+    return Isolate.run(
+      () => _listFileEntriesSync(path, includeRaw: includeRaw),
+    );
   }
 
-  /// Removes entries whose TTL has passed, enforces detail cache LRU cap,
-  /// and drains legacy `cache_*` keys out of SharedPreferences largest-first.
-  Future<int> clearExpired() async {
+  /// 兼容旧调用点：返回含完整 `raw` 的摘要列表。
+  Future<List<PersistentCacheEntrySummary>> listEntries() async {
+    final entries = await listFileEntries();
+    return [
+      for (final e in entries) (key: e.key, raw: e.raw, sizeBytes: e.sizeBytes),
+    ];
+  }
+
+  /// 按需异步读取单个缓存文件的完整原始 JSON 内容（供缓存管理页详情弹窗懒加载）。
+  Future<String?> readFileEntryRaw(String filePath) async {
+    if (filePath.isEmpty) return null;
+    try {
+      return await File(filePath).readAsString();
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// 清理过期缓存、旧临时文件、超出上限的漫画详情缓存，并后台排空旧
+  /// SharedPreferences 中残留的 `cache_*` 键。
+  Future<int> clearExpired() => _clearingFuture ??= _clearExpiredImpl()
+      .whenComplete(() => _clearingFuture = null);
+
+  Future<int> _clearExpiredImpl() async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final dir = await _resolveCacheDir();
     var removed = 0;
 
-    if (dir != null && dir.existsSync()) {
+    final dir = await _resolveCacheDir(create: false);
+    if (dir != null && await dir.exists()) {
       final path = dir.path;
       removed += await Isolate.run(
         () => _clearExpiredFilesSync(path, now, _maxComicDetailEntries),
       );
     }
 
+    // 排空遗留在 SharedPreferences 中的旧 cache_* 键：
+    // 过期的直接删除，有效的分批迁移为文件后从 prefs 中移除。
     final prefs = await AppStorage.sharedPreferences();
-    final legacyKeys = prefs
-        .getKeys()
-        .where((key) => key.startsWith(prefix))
-        .toList(growable: false);
-
-    if (dir == null) {
-      // 回退模式（Web 或无 path_provider 测试）：仅清理过期 prefs 缓存项。
-      for (final key in legacyKeys) {
-        final raw = prefs.getString(key);
-        if (raw == null || raw.isEmpty) continue;
-        if (_isRawExpired(raw, now)) {
-          await prefs.remove(key);
-          removed++;
-        }
-      }
-      return removed;
-    }
-
-    if (legacyKeys.isEmpty) return removed;
-
-    // 原生平台升级后：将遗留在 SharedPreferences 里的 cache_* 键按体积从大到小
-    // 迁入独立文件并清出 XML，最先摘除数 MB 的屏蔽索引桶，立刻释放 commit() 耗时。
-    final sized = <({String key, String raw})>[];
-    for (final key in legacyKeys) {
-      final raw = prefs.getString(key);
-      if (raw == null) {
-        await prefs.remove(key);
-        continue;
-      }
-      sized.add((key: key, raw: raw));
-    }
-    sized.sort((a, b) => b.raw.length.compareTo(a.raw.length));
-
-    if (!dir.existsSync()) {
-      await dir.create(recursive: true);
-    }
-
-    for (var i = 0; i < sized.length; i++) {
-      final item = sized[i];
-      if (_isRawExpired(item.raw, now)) {
-        await prefs.remove(item.key);
-        removed++;
+    if (!identical(_legacyClearedPrefs, prefs)) {
+      final legacyKeys = prefs
+          .getKeys()
+          .where((k) => k.startsWith(keyPrefix))
+          .toList();
+      if (legacyKeys.isEmpty) {
+        if (dir != null) _legacyClearedPrefs = prefs;
       } else {
-        try {
-          final target = File(_filePathFor(dir, item.key));
-          if (!target.existsSync()) {
-            final wrapped = await Isolate.run(
-              () => _rewrapLegacyJsonSync(item.key, item.raw),
-            );
-            if (wrapped != null) {
-              await _atomicWriteFile(target, wrapped);
-            }
+        final toMigrate = <({String key, String raw})>[];
+        for (final key in legacyKeys) {
+          final raw = prefs.getString(key);
+          if (raw == null) {
+            await prefs.remove(key);
+            removed++;
+            continue;
           }
-          await prefs.remove(item.key);
-        } catch (_) {
-          // 迁移异常时不丢数据，下次启动再试。
+          final tail = raw.length > _tailReadBytes
+              ? raw.substring(raw.length - _tailReadBytes)
+              : raw;
+          if (_isRawEnvelopeExpired(tail, now)) {
+            await prefs.remove(key);
+            removed++;
+            continue;
+          }
+          if (dir != null) {
+            toMigrate.add((key: key, raw: raw));
+          }
+        }
+
+        if (dir != null && toMigrate.isNotEmpty) {
+          final targetDir = await _resolveCacheDir();
+          if (targetDir != null) {
+            var allMigrated = true;
+            for (final item in toMigrate) {
+              try {
+                final target = File(
+                  p.join(targetDir.path, _fileNameForFullKey(item.key)),
+                );
+                if (!await target.exists()) {
+                  final wrapped = await Isolate.run(
+                    () => _rewrapLegacyJsonSync(item.key, item.raw),
+                  );
+                  if (wrapped == null) {
+                    await prefs.remove(item.key);
+                    removed++;
+                    continue;
+                  }
+                  await _atomicWriteFile(target, wrapped);
+                }
+                await prefs.remove(item.key);
+              } catch (error, stack) {
+                allMigrated = false;
+                unawaited(
+                  AppLogger.instance.recordWarning(
+                    error,
+                    stackTrace: stack,
+                    source: 'app_storage.cache.migrate_legacy',
+                  ),
+                );
+              }
+            }
+            if (allMigrated) _legacyClearedPrefs = prefs;
+          }
+        } else if (dir != null) {
+          _legacyClearedPrefs = prefs;
         }
       }
-      // 每次移除后短暂让步，避免用户刚点设置的 prefs 写入排在整批清理末尾。
-      if (i + 1 < sized.length) {
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-      }
     }
-    return removed;
-  }
 
-  static bool _isRawExpired(String raw, int nowMs) {
-    final tail = raw.length > 64 ? raw.substring(raw.length - 64) : raw;
-    final match = _expiresAtProbe.firstMatch(tail);
-    if (match == null) return false;
-    final expiresAt = int.tryParse(match.group(1) ?? '');
-    return expiresAt != null && nowMs > expiresAt;
+    return removed;
   }
 
   static String? _rewrapLegacyJsonSync(String cacheKey, String raw) {
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is Map && decoded.containsKey(dataKey)) {
-        final expiresAt = (decoded[expiresAtKey] as num?)?.toInt();
+      if (decoded is Map) {
+        final expiresAt = decoded[expiresAtKey];
         return jsonEncode(<String, dynamic>{
-          keyMetaKey: cacheKey,
-          dataKey: decoded[dataKey],
-          expiresAtKey: ?expiresAt,
+          metaKey: cacheKey,
+          dataKey: decoded.containsKey(dataKey) ? decoded[dataKey] : decoded,
+          if (expiresAt is num) expiresAtKey: expiresAt.toInt(),
         });
       }
-      return jsonEncode(<String, dynamic>{
-        keyMetaKey: cacheKey,
-        dataKey: decoded,
-      });
+      return jsonEncode(<String, dynamic>{metaKey: cacheKey, dataKey: decoded});
     } catch (_) {
       return null;
+    }
+  }
+
+  static ({String head, String tail, int sizeBytes}) _readHeadTailSync(
+    File file,
+  ) {
+    final raf = file.openSync();
+    try {
+      final len = raf.lengthSync();
+      if (len == 0) return (head: '', tail: '', sizeBytes: 0);
+      if (len <= _headReadBytes) {
+        final bytes = raf.readSync(len);
+        final text = utf8.decode(bytes, allowMalformed: true);
+        return (head: text, tail: text, sizeBytes: len);
+      }
+      final headBytes = raf.readSync(_headReadBytes);
+      final head = utf8.decode(headBytes, allowMalformed: true);
+      final tailLen = len < _tailReadBytes ? len : _tailReadBytes;
+      raf.setPositionSync(len - tailLen);
+      final tailBytes = raf.readSync(tailLen);
+      final tail = utf8.decode(tailBytes, allowMalformed: true);
+      return (head: head, tail: tail, sizeBytes: len);
+    } finally {
+      raf.closeSync();
     }
   }
 
@@ -616,29 +688,33 @@ class AppPersistentCache {
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return 0;
     var removed = 0;
+    final staleTmpCutoff = nowMs - const Duration(hours: 1).inMilliseconds;
     final detailFiles = <({File file, DateTime modified})>[];
-    final staleTmpCutoff = nowMs - const Duration(minutes: 10).inMilliseconds;
 
     for (final entity in dir.listSync(followLinks: false)) {
       if (entity is! File) continue;
-      final path = entity.path;
-      if (path.endsWith('.tmp')) {
+      final name = p.basename(entity.path);
+      if (name.endsWith('.tmp')) {
         try {
           final mtime = entity.lastModifiedSync().millisecondsSinceEpoch;
           if (mtime < staleTmpCutoff) entity.deleteSync();
         } catch (_) {}
         continue;
       }
-      if (!path.endsWith('.json')) continue;
+      if (!name.endsWith('.json')) continue;
       try {
-        final raw = entity.readAsStringSync();
-        if (_isRawExpired(raw, nowMs)) {
+        final probe = _readHeadTailSync(entity);
+        if (probe.sizeBytes == 0 || !probe.head.trimLeft().startsWith('{')) {
           entity.deleteSync();
           removed++;
           continue;
         }
-        final head = raw.length > 160 ? raw.substring(0, 160) : raw;
-        if (head.contains('"${prefix}comic_detail_')) {
+        if (_isRawEnvelopeExpired(probe.tail, nowMs)) {
+          entity.deleteSync();
+          removed++;
+          continue;
+        }
+        if (probe.head.contains('"$metaKey":"${keyPrefix}comic_detail_')) {
           detailFiles.add((file: entity, modified: entity.lastModifiedSync()));
         }
       } catch (_) {
@@ -665,124 +741,157 @@ class AppPersistentCache {
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return;
     final encodedPrefix = jsonEncode(fullPrefix);
-    final marker =
-        '"$keyMetaKey":${encodedPrefix.substring(0, encodedPrefix.length - 1)}';
+    final prefixContent = encodedPrefix.substring(0, encodedPrefix.length - 1);
+    final needle = '"$metaKey":$prefixContent';
     for (final entity in dir.listSync(followLinks: false)) {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
-        final raw = entity.readAsStringSync();
-        final head = raw.length > 256 ? raw.substring(0, 256) : raw;
-        if (head.contains(marker)) {
+        final probe = _readHeadTailSync(entity);
+        if (probe.head.contains(needle)) {
           entity.deleteSync();
         }
       } catch (_) {}
     }
   }
 
-  static List<PersistentCacheEntrySummary> _listFileEntriesSync(
-    String dirPath,
-  ) {
+  static List<PersistentCacheFileEntry> _listFileEntriesSync(
+    String dirPath, {
+    required bool includeRaw,
+  }) {
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return const [];
-    final results = <PersistentCacheEntrySummary>[];
-    final keyPattern = RegExp('"$keyMetaKey":("(?:[^"\\\\]|\\\\.)*")');
+    final entries = <PersistentCacheFileEntry>[];
     for (final entity in dir.listSync(followLinks: false)) {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
-        final bytes = entity.readAsBytesSync();
-        final raw = utf8.decode(bytes, allowMalformed: true);
-        final head = raw.length > 512 ? raw.substring(0, 512) : raw;
-        final match = keyPattern.firstMatch(head);
-        final literal = match?.group(1);
-        if (literal == null) continue;
-        final key = jsonDecode(literal);
-        if (key is! String || key.isEmpty) continue;
-        results.add((key: key, raw: raw, sizeBytes: bytes.length));
+        if (includeRaw) {
+          final bytes = entity.readAsBytesSync();
+          final raw = utf8.decode(bytes, allowMalformed: true);
+          final key =
+              _extractKeyFromHead(raw) ??
+              '$keyPrefix${p.basenameWithoutExtension(entity.path)}';
+          final tail = raw.length > _tailReadBytes
+              ? raw.substring(raw.length - _tailReadBytes)
+              : raw;
+          final expiresAt = _extractExpiresAtFromTail(tail);
+          final head = raw.length > _headReadBytes
+              ? raw.substring(0, _headReadBytes)
+              : raw;
+          entries.add(
+            PersistentCacheFileEntry(
+              key: key,
+              raw: raw,
+              sizeBytes: bytes.length,
+              filePath: entity.path,
+              expiresAt: expiresAt,
+              previewSnippet: _extractPreviewSnippet(head),
+            ),
+          );
+        } else {
+          final probe = _readHeadTailSync(entity);
+          final key =
+              _extractKeyFromHead(probe.head) ??
+              '$keyPrefix${p.basenameWithoutExtension(entity.path)}';
+          final expiresAt = _extractExpiresAtFromTail(probe.tail);
+          entries.add(
+            PersistentCacheFileEntry(
+              key: key,
+              raw: '',
+              sizeBytes: probe.sizeBytes,
+              filePath: entity.path,
+              expiresAt: expiresAt,
+              previewSnippet: _extractPreviewSnippet(probe.head),
+            ),
+          );
+        }
       } catch (_) {}
     }
-    return results;
+    return entries;
+  }
+
+  static String? _extractKeyFromHead(String head) {
+    const marker = '"$metaKey":';
+    final idx = head.indexOf(marker);
+    if (idx < 0) return null;
+    final start = head.indexOf('"', idx + marker.length);
+    if (start < 0) return null;
+    var end = start + 1;
+    var escaped = false;
+    while (end < head.length) {
+      final ch = head.codeUnitAt(end);
+      if (escaped) {
+        escaped = false;
+      } else if (ch == 0x5C) {
+        escaped = true;
+      } else if (ch == 0x22) {
+        final literal = head.substring(start, end + 1);
+        final key = jsonDecode(literal);
+        return key is String && key.isNotEmpty ? key : null;
+      }
+      end++;
+    }
+    return null;
+  }
+
+  static String _extractPreviewSnippet(String head) {
+    if (head.isEmpty) return '';
+    const dataMarker = '"$dataKey":';
+    final idx = head.indexOf(dataMarker);
+    final slice = idx >= 0 ? head.substring(idx + dataMarker.length) : head;
+    final compact = slice.replaceAll(_previewWhitespace, ' ').trim();
+    if (compact.length <= _previewMaxChars) return compact;
+    return '${compact.substring(0, _previewMaxChars)}...';
   }
 }
 
-/// Thin wrapper around SharedPreferences that preserves existing raw keys.
+/// Typed SharedPreferences wrapper for app settings and durable user state.
 class AppPreferences {
-  Future<Object?> get(String key) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.get(key);
-  }
+  Future<SharedPreferences> get _prefs => AppStorage.sharedPreferences();
 
-  Future<String?> getString(String key) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.getString(key);
-  }
+  Future<String?> getString(String key) async => (await _prefs).getString(key);
+  Future<bool> setString(String key, String value) async =>
+      (await _prefs).setString(key, value);
 
-  Future<bool?> getBool(String key) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.getBool(key);
-  }
+  Future<bool?> getBool(String key) async => (await _prefs).getBool(key);
+  Future<bool> setBool(String key, bool value) async =>
+      (await _prefs).setBool(key, value);
 
-  Future<int?> getInt(String key) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.getInt(key);
-  }
+  Future<int?> getInt(String key) async => (await _prefs).getInt(key);
+  Future<bool> setInt(String key, int value) async =>
+      (await _prefs).setInt(key, value);
 
-  Future<double?> getDouble(String key) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.getDouble(key);
-  }
+  Future<double?> getDouble(String key) async => (await _prefs).getDouble(key);
+  Future<bool> setDouble(String key, double value) async =>
+      (await _prefs).setDouble(key, value);
 
-  Future<List<String>?> getStringList(String key) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.getStringList(key);
-  }
+  Future<List<String>?> getStringList(String key) async =>
+      (await _prefs).getStringList(key);
+  Future<bool> setStringList(String key, List<String> value) async =>
+      (await _prefs).setStringList(key, value);
 
   Future<dynamic> getJson(String key) async {
     final raw = await getString(key);
-    if (raw == null || raw.isEmpty) return null;
+    if (raw == null) return null;
     return jsonDecode(raw);
   }
 
-  Future<bool> setString(String key, String value) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.setString(key, value);
+  Future<bool> setJson(String key, dynamic value) =>
+      setString(key, jsonEncode(value));
+
+  Future<bool> containsKey(String key) async => (await _prefs).containsKey(key);
+
+  Future<bool> remove(String key) async => (await _prefs).remove(key);
+
+  Future<Set<String>> keysWithPrefix(String prefix) async {
+    final prefs = await _prefs;
+    return prefs.getKeys().where((k) => k.startsWith(prefix)).toSet();
   }
 
-  Future<bool> setBool(String key, bool value) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.setBool(key, value);
-  }
-
-  Future<bool> setInt(String key, int value) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.setInt(key, value);
-  }
-
-  Future<bool> setDouble(String key, double value) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.setDouble(key, value);
-  }
-
-  Future<bool> setStringList(String key, List<String> value) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.setStringList(key, value);
-  }
-
-  Future<bool> setJson(String key, Object? value) async {
-    return setString(key, jsonEncode(value));
-  }
-
-  Future<bool> containsKey(String key) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.containsKey(key);
-  }
-
-  Future<bool> remove(String key) async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.remove(key);
-  }
-
-  Future<Set<String>> keys() async {
-    final prefs = await AppStorage.sharedPreferences();
-    return prefs.getKeys();
+  Future<void> removeByPrefix(String prefix) async {
+    final prefs = await _prefs;
+    final keys = prefs.getKeys().where((k) => k.startsWith(prefix)).toList();
+    for (final key in keys) {
+      await prefs.remove(key);
+    }
   }
 }

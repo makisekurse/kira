@@ -31,17 +31,14 @@ class ReaderChrome {
   /// Semi-transparent control chip over artwork.
   static const Color controlScrim = Color(0x6B000000);
 
-  /// Pull-to-refresh indicator disc.
-  static const Color indicatorScrim = Color(0xB8000000);
+  /// Outlined chapter-action fill (≈ white @ 8%).
+  static const Color actionFill = Color(0x14FFFFFF);
 
-  /// Outlined chapter-action fill.
-  static Color get actionFill => onSurface.withValues(alpha: 0.08);
+  /// Outlined chapter-action border (≈ white @ 28%).
+  static const Color actionBorder = Color(0x47FFFFFF);
 
-  /// Outlined chapter-action border.
-  static Color get actionBorder => onSurface.withValues(alpha: 0.28);
-
-  /// Primary chapter-action fill.
-  static Color get actionPrimaryFill => onSurface.withValues(alpha: 0.18);
+  /// Primary chapter-action fill (≈ white @ 18%).
+  static const Color actionPrimaryFill = Color(0x2EFFFFFF);
 
   /// Dim overlay for night-mode reading.
   static Color dimOverlay(double alpha) =>
@@ -65,7 +62,7 @@ class ReaderChrome {
 
   static ButtonStyle get outlinedActionStyle => OutlinedButton.styleFrom(
     foregroundColor: onSurface,
-    side: BorderSide(color: actionBorder),
+    side: const BorderSide(color: actionBorder),
     backgroundColor: actionFill,
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
   );

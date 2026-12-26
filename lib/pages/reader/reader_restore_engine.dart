@@ -2,13 +2,11 @@ import 'dart:async';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 
 import '../../models/reader_settings.dart';
 import 'native_image_worker.dart';
-import 'reader_ncnn_sr_engine.dart';
 
 /// 单张静态图 1× 画质修复像素预算：最大 4 MP、单边不超过 16384，不静默降采样。
 const int kReaderRestoreMaxPixels = 4 * 1024 * 1024;
@@ -17,21 +15,6 @@ const int kReaderRestoreMaxDimension = 16384;
 /// GPU 锐化表面像素预算：单边不超过 4096、总像素不超过 8 MP（约 32 MiB RGBA8）。
 const int kReaderSharpenMaxPixels = 8 * 1024 * 1024;
 const int kReaderSharpenMaxDimension = 4096;
-
-/// 已增强图像结果内存缓存上限：最多保留 3 份输出，总计不超过 96 MiB RGBA8。
-const int kReaderRestoreMaxCachedOutputs = 3;
-const int kReaderRestoreMaxCacheBytes = 96 * 1024 * 1024;
-
-bool isRestoreImageSizeAllowed(int width, int height, {int scale = 1}) {
-  if (scale > 1) {
-    return isUpscaleImageSizeAllowed(width, height, scale: scale);
-  }
-  return width >= 1 &&
-      height >= 1 &&
-      width <= kReaderRestoreMaxDimension &&
-      height <= kReaderRestoreMaxDimension &&
-      width * height <= kReaderRestoreMaxPixels;
-}
 
 bool isSharpenImageSizeAllowed(int width, int height) =>
     width >= 1 &&
@@ -133,18 +116,6 @@ class ReaderRestoreStatus {
   int get hashCode => Object.hash(stage, elapsedMs, cacheHit, detail);
 }
 
-class ReaderRestoreOutput {
-  final ui.Image image;
-  final int elapsedMs;
-  final bool cacheHit;
-
-  const ReaderRestoreOutput({
-    required this.image,
-    required this.elapsedMs,
-    required this.cacheHit,
-  });
-}
-
 class ReaderRestoreUnavailableException implements Exception {
   final String message;
   const ReaderRestoreUnavailableException(this.message);
@@ -207,61 +178,69 @@ abstract interface class ReaderRestoreFileBackend
 
 // ── Native C ABI FFI 签名 ──────────────────────────────────────────────
 
-typedef _CreateNative =
-    ffi.Pointer<ffi.Void> Function(ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Size);
-typedef _CreateDart =
-    ffi.Pointer<ffi.Void> Function(int, ffi.Pointer<ffi.Uint8>, int);
-typedef _SetCacheDirNative =
-    ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>);
-typedef _SetCacheDirDart =
-    int Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>);
-typedef _LoadModelNative =
-    ffi.Int32 Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-    );
-typedef _LoadModelDart =
-    int Function(
-      ffi.Pointer<ffi.Void>,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-    );
-typedef _GetModelScaleNative =
-    ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Int32);
+typedef _CreateNative = ffi.Pointer<ffi.Void> Function(
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _CreateDart = ffi.Pointer<ffi.Void> Function(
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
+typedef _SetCacheDirNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+);
+typedef _SetCacheDirDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+);
+typedef _LoadModelNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _LoadModelDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
+typedef _GetModelScaleNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Int32,
+);
 typedef _GetModelScaleDart = int Function(ffi.Pointer<ffi.Void>, int);
-typedef _RunNative =
-    ffi.Int32 Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-    );
-typedef _RunDart =
-    int Function(
-      ffi.Pointer<ffi.Void>,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-    );
+typedef _RunNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _RunDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
 
 /// 专职串行后台 Isolate：持有单个 Vulkan 设备/管线缓存与 2 组模型，整图单 FFI + 原子取消。
 class VulkanRestoreBackend implements ReaderRestoreFileBackend {
@@ -271,7 +250,6 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
   VulkanRestoreBackend({this.libraryPath, this.allowSoftware = false});
 
   String? _unavailableReason;
-  String? _activeDeviceName;
   final _worker = NativeWorkerHost();
   late final _hooks = NativeControlHooks(
     libraryPath: libraryPath ?? 'libkira_restore.so',
@@ -298,8 +276,6 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
     }
     return null;
   }
-
-  String? get activeDeviceName => _activeDeviceName;
 
   void setUiBusy(bool busy) =>
       _hooks.setUiBusy(busy, available: unavailableReason == null);
@@ -339,8 +315,7 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
     if (status == 'ok') {
       if (jobModelId != null) _recordUploadedModel(jobModelId);
       if (isFile) {
-        final dev = message['device'] as String? ?? _activeDeviceName ?? '';
-        if (dev.isNotEmpty) _activeDeviceName = dev;
+        final dev = message['device'] as String? ?? '';
         (job as Completer<ReaderRestoreFileOutput>).complete(
           ReaderRestoreFileOutput(
             width: message['width'] as int,
@@ -397,7 +372,6 @@ class VulkanRestoreBackend implements ReaderRestoreFileBackend {
         await _shutdownWorkerLocked();
         throw ReaderRestoreUnavailableException(reason);
       }
-      _activeDeviceName = ready['device'] as String?;
     });
   }
 
@@ -750,172 +724,4 @@ void _vulkanWorkerEntry(Map<String, Object?> args) {
           },
     );
   });
-}
-
-/// 协调模型资源加载、内存 LRU、持久化磁盘缓存、会话代次取消、预热与 GPU 资源回收。
-class ReaderRestoreController {
-  final ReaderRestoreBackend _backend;
-  final Future<Uint8List> Function(String assetPath) _packLoader;
-  late final ReaderImageProcessCoordinator _coordinator;
-
-  ReaderRestoreController({
-    ReaderRestoreBackend? backend,
-    Future<Uint8List> Function(String assetPath)? packLoader,
-  }) : _backend = backend ?? VulkanRestoreBackend(),
-       _packLoader = packLoader ?? _defaultAssetPackLoader {
-    _coordinator = ReaderImageProcessCoordinator(
-      maxOutputs: kReaderRestoreMaxCachedOutputs,
-      maxBytes: kReaderRestoreMaxCacheBytes,
-      onGenerationChanged: _backend.notifyGenerationChanged,
-    );
-  }
-
-  final Map<String, Uint8List> _packCache = {};
-
-  static Future<Uint8List> _defaultAssetPackLoader(String assetPath) async {
-    final data = await rootBundle.load(assetPath);
-    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-  }
-
-  String? get unavailableReason => _backend.unavailableReason;
-
-  String _cacheKey(
-    String sourceKey,
-    int width,
-    int height,
-    ReaderRestoreSelection selection,
-  ) => '$sourceKey|$width|$height|${selection.cacheVariantKey}';
-
-  /// 命中结果缓存时直接返回一个独立 `ui.Image.clone()` 句柄（调用方负责 dispose）。
-  ReaderRestoreOutput? peekCached({
-    required String sourceKey,
-    required int width,
-    required int height,
-    required ReaderRestoreSelection selection,
-  }) {
-    final entry = _coordinator.touchCached(
-      _cacheKey(sourceKey, width, height, selection),
-    );
-    if (entry == null) return null;
-    return ReaderRestoreOutput(
-      image: entry.image.clone(),
-      elapsedMs: 0,
-      cacheHit: true,
-    );
-  }
-
-  /// 供图片查看器按 sourceKey 取回最近一次命中的离线增强结果（调用方负责 dispose）。
-  ui.Image? peekCachedForViewer(String sourceKey) =>
-      _coordinator.peekCachedForViewer(sourceKey);
-
-  /// 递增会话代次，立即中断在途的旧分块任务。
-  int bumpGeneration() => _coordinator.bumpGeneration();
-
-  Future<({Uint8List rgba, int width, int height, String backendName})>
-  _runRestore(
-    Uint8List srcRgba,
-    int width,
-    int height,
-    ReaderRestoreSelection selection,
-    int reqGen,
-  ) async {
-    final packBytes = _packCache[selection.assetPath] ??= await _packLoader(
-      selection.assetPath,
-    );
-    final restoredRgba = await _backend.processRgba(
-      modelId: selection.modelId,
-      packBytes: packBytes,
-      srcRgba: srcRgba,
-      width: width,
-      height: height,
-      requestGeneration: reqGen,
-    );
-    final scale = selection.scale;
-    return (
-      rgba: restoredRgba,
-      width: width * scale,
-      height: height * scale,
-      backendName: '',
-    );
-  }
-
-  Future<ReaderRestoreOutput> restoreImage({
-    required String sourceKey,
-    required ui.Image sourceImage,
-    required ReaderRestoreSelection selection,
-    bool onlyLowRes = false,
-  }) async {
-    if (!selection.isActive) {
-      throw const ReaderRestoreCancelledException();
-    }
-    final width = sourceImage.width;
-    final height = sourceImage.height;
-    if (!isRestoreImageSizeAllowed(width, height, scale: selection.scale)) {
-      throw const ReaderRestoreUnavailableException('too_large');
-    }
-    if (onlyLowRes &&
-        selection.isUpscale2x &&
-        !isLowResForUpscale(width, height)) {
-      throw const ReaderRestoreUnavailableException('skipped_high_res');
-    }
-    final result = await _coordinator.processImage(
-      key: _cacheKey(sourceKey, width, height, selection),
-      sourceKey: sourceKey,
-      sourceImage: sourceImage,
-      unavailableReason: unavailableReason,
-      runBackend: (srcRgba, reqGen) =>
-          _runRestore(srcRgba, width, height, selection, reqGen),
-    );
-    return ReaderRestoreOutput(
-      image: result.image,
-      elapsedMs: result.elapsedMs,
-      cacheHit: result.cacheHit,
-    );
-  }
-
-  /// 后台预热（支持多页与「预热本话」），仅在空闲且未命中内存/磁盘缓存时运行。
-  Future<void> prefetchImage({
-    required String sourceKey,
-    required ui.Image sourceImage,
-    required ReaderRestoreSelection selection,
-    bool onlyLowRes = false,
-    bool forceDiskWarmup = false,
-  }) {
-    if (!selection.isActive) return Future<void>.value();
-    final width = sourceImage.width;
-    final height = sourceImage.height;
-    if (!isRestoreImageSizeAllowed(width, height, scale: selection.scale)) {
-      return Future<void>.value();
-    }
-    if (onlyLowRes &&
-        selection.isUpscale2x &&
-        !isLowResForUpscale(width, height)) {
-      return Future<void>.value();
-    }
-    return _coordinator.prefetchImage(
-      key: _cacheKey(sourceKey, width, height, selection),
-      sourceKey: sourceKey,
-      sourceImage: sourceImage,
-      unavailableReason: unavailableReason,
-      forceDiskWarmup: forceDiskWarmup,
-      runBackend: (srcRgba, reqGen) =>
-          _runRestore(srcRgba, width, height, selection, reqGen),
-    );
-  }
-
-  /// 清空修复结果缓存并释放 Vulkan GPU 资源与后台线程（不销毁控制器本身，可随时恢复）。
-  Future<void> releaseResources() async {
-    bumpGeneration();
-    clearCache();
-    await _backend.releaseGpuResources();
-  }
-
-  void clearCache() => _coordinator.clearCache();
-
-  Future<void> dispose() async {
-    bumpGeneration();
-    clearCache();
-    _packCache.clear();
-    await _backend.dispose();
-  }
 }

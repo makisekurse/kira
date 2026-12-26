@@ -4,9 +4,9 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography_flutter/cryptography_flutter.dart';
 import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../models/secure_credential_store.dart';
+import '../utils/app_storage.dart';
 import 'backup_codec.dart';
 import 'backup_document.dart';
 import 'backup_error.dart';
@@ -31,13 +31,15 @@ class EncryptedBackupJournal implements BackupJournal {
     Future<Directory> Function()? directory,
     SecureCredentialStore? secrets,
     BackupCodec? codec,
-  }) : _directory = directory ?? getApplicationSupportDirectory,
+  }) : _directory = directory ?? AppStorage.applicationSupportDirectory,
        _secrets = secrets ?? SecureCredentialStore(),
        _codec = codec ?? BackupCodec();
 
-  Future<File> _file() async {
+  Future<File> _file({bool createDir = false}) async {
     final directory = await _directory();
-    await directory.create(recursive: true);
+    if (createDir) {
+      await directory.create(recursive: true);
+    }
     return File('${directory.path}/backup-restore.pending');
   }
 
@@ -95,7 +97,7 @@ class EncryptedBackupJournal implements BackupJournal {
 
   @override
   Future<void> save(BackupDocument original) async {
-    final file = await _file();
+    final file = await _file(createDir: true);
     if (await file.exists()) {
       throw const SettingsBackupException(
         SettingsBackupErrorCode.recoveryRequired,

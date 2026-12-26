@@ -122,8 +122,9 @@ class _ReaderLongPressZoomSurfaceState extends State<ReaderLongPressZoomSurface>
   var _pointerCount = 0;
   var _multitouchDisqualified = false;
   var _focalPoint = Offset.zero;
-  var _dragOffset = Offset.zero;
+  final _dragOffsetNotifier = ValueNotifier<Offset>(Offset.zero);
   late final AnimationController _zoomAnimationController;
+  late final Listenable _transformListenable;
   Tween<double> _scaleTween = Tween(begin: 1.0, end: 1.0);
   Timer? _holdTimer;
   int? _trackedPointer;
@@ -138,6 +139,10 @@ class _ReaderLongPressZoomSurfaceState extends State<ReaderLongPressZoomSurface>
   void initState() {
     super.initState();
     _zoomAnimationController = AnimationController(vsync: this, value: 1.0);
+    _transformListenable = Listenable.merge([
+      _zoomAnimationController,
+      _dragOffsetNotifier,
+    ]);
   }
 
   @override
@@ -194,8 +199,8 @@ class _ReaderLongPressZoomSurfaceState extends State<ReaderLongPressZoomSurface>
       Axis.horizontal => Offset(0, offset.dy),
       null => offset,
     };
-    if (crossAxisOffset == _dragOffset) return;
-    setState(() => _dragOffset = crossAxisOffset);
+    if (crossAxisOffset == _dragOffsetNotifier.value) return;
+    _dragOffsetNotifier.value = crossAxisOffset;
   }
 
   void _handlePointerFinished(PointerEvent event) {
@@ -224,11 +229,9 @@ class _ReaderLongPressZoomSurfaceState extends State<ReaderLongPressZoomSurface>
       return;
     }
 
-    setState(() {
-      _active = true;
-      _focalPoint = focalPoint;
-      _dragOffset = Offset.zero;
-    });
+    _active = true;
+    _focalPoint = focalPoint;
+    _dragOffsetNotifier.value = Offset.zero;
     _animateScaleTo(widget.zoomScale);
     _blockTapOnRelease = _usesNativeContentScroll;
     widget.onZoomStarted?.call();
@@ -236,17 +239,14 @@ class _ReaderLongPressZoomSurfaceState extends State<ReaderLongPressZoomSurface>
 
   void _handleLongPressMove(LongPressMoveUpdateDetails details) {
     if (!_active || _pointerCount != 1) return;
-    setState(() {
-      _dragOffset = details.offsetFromOrigin;
-    });
+    if (_dragOffsetNotifier.value == details.offsetFromOrigin) return;
+    _dragOffsetNotifier.value = details.offsetFromOrigin;
   }
 
   void _finishZoom() {
     _holdTimer?.cancel();
     if (!_active) return;
-    setState(() {
-      _active = false;
-    });
+    _active = false;
     _animateScaleTo(1.0);
     widget.onZoomEnded?.call();
   }
@@ -265,6 +265,7 @@ class _ReaderLongPressZoomSurfaceState extends State<ReaderLongPressZoomSurface>
     if (_active) {
       widget.onZoomEnded?.call();
     }
+    _dragOffsetNotifier.dispose();
     _zoomAnimationController.dispose();
     super.dispose();
   }
@@ -312,14 +313,15 @@ class _ReaderLongPressZoomSurfaceState extends State<ReaderLongPressZoomSurface>
               },
         child: LayoutBuilder(
           builder: (context, constraints) => AnimatedBuilder(
-            animation: _zoomAnimationController,
+            animation: _transformListenable,
             child: widget.child,
             builder: (context, child) {
               final scale = _scale;
               final progress = widget.zoomScale == 1
                   ? 0.0
                   : ((scale - 1) / (widget.zoomScale - 1)).clamp(0.0, 1.0);
-              var pan = _dragOffset * widget.panSensitivity * progress;
+              var pan =
+                  _dragOffsetNotifier.value * widget.panSensitivity * progress;
               pan = _clampPanToViewport(
                 pan: pan,
                 scale: scale,

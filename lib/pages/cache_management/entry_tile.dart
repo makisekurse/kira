@@ -5,7 +5,7 @@ class _CacheEntryTile extends StatelessWidget {
     required this.entry,
     required this.preview,
     required this.sizeLabel,
-    required this.value,
+    required this.resolveValue,
     required this.revealed,
     required this.onToggleSensitive,
     required this.onDelete,
@@ -14,7 +14,7 @@ class _CacheEntryTile extends StatelessWidget {
   final _CacheEntry entry;
   final String preview;
   final String sizeLabel;
-  final String value;
+  final Future<String> Function() resolveValue;
   final bool revealed;
   final VoidCallback? onToggleSensitive;
   final VoidCallback onDelete;
@@ -27,7 +27,7 @@ class _CacheEntryTile extends StatelessWidget {
 
     return ListTile(
       contentPadding: const EdgeInsets.only(left: 16, right: 8),
-      onTap: () => _showDetailDialog(context),
+      onTap: () => unawaited(_showDetailDialog(context)),
       title: Text(
         entry.key,
         maxLines: 1,
@@ -64,6 +64,8 @@ class _CacheEntryTile extends StatelessWidget {
   }
 
   Future<void> _showDetailDialog(BuildContext context) async {
+    final resolvedValue = await resolveValue();
+    if (!context.mounted) return;
     final copied = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -90,7 +92,7 @@ class _CacheEntryTile extends StatelessWidget {
                   constraints: BoxConstraints(maxHeight: maxContentHeight),
                   child: SingleChildScrollView(
                     child: SelectableText(
-                      value,
+                      resolvedValue,
                       style: tt.bodySmall?.copyWith(fontFamily: 'monospace'),
                     ),
                   ),
@@ -105,7 +107,7 @@ class _CacheEntryTile extends StatelessWidget {
             ),
             FilledButton.icon(
               onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: value));
+                await Clipboard.setData(ClipboardData(text: resolvedValue));
                 if (dialogContext.mounted) {
                   Navigator.pop(dialogContext, true);
                 }

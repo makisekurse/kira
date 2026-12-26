@@ -339,9 +339,13 @@ class NovelReaderViewportState extends State<NovelReaderViewport> {
     _scheduleRestore(_desired);
   }
 
+  String? _cachedEmptyChapterText;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _cachedEmptyChapterText = AppLocalizations.of(context)
+        ?.novelReaderEmptyChapter;
     final scaler = MediaQuery.textScalerOf(context);
     final dialogueLayoutChanged = _updateDialogue();
     final textLayoutChanged = _updateTextStyles();
@@ -688,8 +692,8 @@ class NovelReaderViewportState extends State<NovelReaderViewport> {
   Widget _buildParagraph(BuildContext context, int index) {
     final paragraph = widget.document.paragraphAt(index);
     final entry = paragraph.entry;
-    final l10n = AppLocalizations.of(context)!;
-    final style = _bodyStyle(context);
+    final style = _layoutBodyStyle ?? _bodyStyle(context);
+    final titleStyle = _layoutTitleStyle ?? _titleStyle(context);
     final highlighted =
         widget.highlight != null &&
         widget.highlight!.entryIndex == entry.entryIndex &&
@@ -698,7 +702,8 @@ class NovelReaderViewportState extends State<NovelReaderViewport> {
             widget.highlight!.volumeId ==
                 widget.document.volumeIdForItem(index));
     final bodyText = entry.paragraphs.isEmpty
-        ? l10n.novelReaderEmptyChapter
+        ? (_cachedEmptyChapterText ??
+              AppLocalizations.of(context)!.novelReaderEmptyChapter)
         : (paragraph.text.isEmpty ? ' ' : paragraph.text);
     final styled = novelParagraphDialogue(paragraph, _dialogue);
     Widget body = styled == null || styled.ranges.isEmpty
@@ -763,7 +768,7 @@ class NovelReaderViewportState extends State<NovelReaderViewport> {
           if (paragraph.paragraphIndex == 0 && entry.name.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-              child: Text(entry.name, style: _titleStyle(context)),
+              child: Text(entry.name, style: titleStyle),
             ),
           // An empty source line is a real paragraph, not something to trim.
           body,

@@ -6,8 +6,11 @@ import 'package:flutter/services.dart';
 import '../utils/adaptive_motion.dart';
 
 /// [imageScale] applies to the image only; captions and the frame stay fixed.
-typedef CrossfadeCarouselItemBuilder =
-    Widget Function(BuildContext context, int index, double imageScale);
+typedef CrossfadeCarouselItemBuilder = Widget Function(
+  BuildContext context,
+  int index,
+  double imageScale,
+);
 
 /// An endless, fixed-frame carousel with interruptible, drag-driven crossfades.
 class CrossfadeCarousel extends StatefulWidget {
@@ -206,19 +209,23 @@ class _CrossfadeCarouselState extends State<CrossfadeCarousel>
     return KeyEventResult.handled;
   }
 
-  Widget _frame(BuildContext context, int index, double scale, bool active) {
+  Widget _wrapInteractive(Widget child, bool active) {
     return IgnorePointer(
       ignoring: !active,
       child: ExcludeFocus(
         excluding: !active,
-        child: ExcludeSemantics(
-          excluding: !active,
-          child: RepaintBoundary(
-            key: ValueKey(index),
-            child: widget.itemBuilder(context, index, scale),
-          ),
-        ),
+        child: ExcludeSemantics(excluding: !active, child: child),
       ),
+    );
+  }
+
+  Widget _frame(BuildContext context, int index, double scale, bool active) {
+    return _wrapInteractive(
+      RepaintBoundary(
+        key: ValueKey(index),
+        child: widget.itemBuilder(context, index, scale),
+      ),
+      active,
     );
   }
 
@@ -244,10 +251,15 @@ class _CrossfadeCarouselState extends State<CrossfadeCarousel>
               _width = constraints.maxWidth.isFinite
                   ? constraints.maxWidth.clamp(1.0, double.infinity)
                   : 1;
+              final baseChild = RepaintBoundary(
+                key: ValueKey(_page),
+                child: widget.itemBuilder(context, _page, 1),
+              );
               return ClipRect(
                 child: AnimatedBuilder(
                   animation: _transition,
-                  builder: (context, _) {
+                  child: baseChild,
+                  builder: (context, currentFrame) {
                     final offset = _transition.value;
                     final progress = offset.abs();
                     final next =
@@ -257,7 +269,7 @@ class _CrossfadeCarouselState extends State<CrossfadeCarousel>
                       children: [
                         // Keep the base opaque so the crossfade never exposes a
                         // dimmed background between two fully opaque pictures.
-                        _frame(context, _page, 1, progress < 0.5),
+                        _wrapInteractive(currentFrame!, progress < 0.5),
                         if (progress > 0)
                           Opacity(
                             opacity: progress,

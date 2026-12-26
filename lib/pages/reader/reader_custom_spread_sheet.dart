@@ -262,12 +262,16 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
         ),
       );
     }
+    final previewDecodeHeight = (220 * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(400, 900);
     if (widget.chapter.isDownloaded) {
       return Image.file(
         File(source),
         key: ValueKey(
           'custom-spread-preview-${widget.chapter.uuid}-$localIndex',
         ),
+        cacheHeight: previewDecodeHeight,
         fit: BoxFit.contain,
         alignment: alignment,
         gaplessPlayback: true,
@@ -286,7 +290,7 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
       cacheManager: widget.cacheManager,
       fit: BoxFit.contain,
       alignment: alignment,
-      memCacheHeight: 600,
+      memCacheHeight: previewDecodeHeight,
       placeholder: (_, _) => const Center(
         child: SizedBox.square(
           dimension: 20,
@@ -362,7 +366,7 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
                 ),
               ),
               if (canOpen)
-                Positioned(
+                const Positioned(
                   right: AppSpacing.sm,
                   bottom: AppSpacing.sm,
                   child: DecoratedBox(
@@ -370,7 +374,7 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
                       color: ReaderChrome.controlScrim,
                       borderRadius: AppRadius.smR,
                     ),
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.all(AppSpacing.xs + 2),
                       child: Icon(
                         Icons.open_in_full_rounded,
@@ -602,9 +606,8 @@ class _ReaderCustomSpreadSheetState extends State<ReaderCustomSpreadSheet> {
               Text(
                 l10n.readerCustomSpreadNonAdjacentHint,
                 textAlign: TextAlign.center,
-                style: AppTypography.meta(
-                  tt,
-                )?.copyWith(color: cs.onSurfaceVariant),
+                style: AppTypography.meta(tt)
+                    ?.copyWith(color: cs.onSurfaceVariant),
               ),
             ],
             const SizedBox(height: AppSpacing.md),
@@ -669,7 +672,7 @@ class _PreviewPageBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         color: ReaderChrome.controlScrim,
         borderRadius: AppRadius.smR,
       ),

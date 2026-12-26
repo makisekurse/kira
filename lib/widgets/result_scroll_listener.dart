@@ -5,14 +5,19 @@ class ResultScrollListener extends StatefulWidget {
   const ResultScrollListener({
     super.key,
     required this.child,
-    required this.canScrollUp,
-    required this.onCanScrollUpChanged,
+    this.canScrollUp = false,
+    this.onCanScrollUpChanged,
+    this.canScrollUpNotifier,
     this.onLoadMore,
-  });
+  }) : assert(
+         onCanScrollUpChanged != null || canScrollUpNotifier != null,
+         'Provide either onCanScrollUpChanged or canScrollUpNotifier.',
+       );
 
   final Widget child;
   final bool canScrollUp;
-  final ValueChanged<bool> onCanScrollUpChanged;
+  final ValueChanged<bool>? onCanScrollUpChanged;
+  final ValueNotifier<bool>? canScrollUpNotifier;
   final VoidCallback? onLoadMore;
 
   @override
@@ -20,22 +25,27 @@ class ResultScrollListener extends StatefulWidget {
 }
 
 class _ResultScrollListenerState extends State<ResultScrollListener> {
-  late bool _canScrollUp = widget.canScrollUp;
+  late bool _canScrollUp =
+      widget.canScrollUpNotifier?.value ?? widget.canScrollUp;
 
   @override
   void didUpdateWidget(covariant ResultScrollListener oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _canScrollUp = widget.canScrollUp;
+    _canScrollUp = widget.canScrollUpNotifier?.value ?? widget.canScrollUp;
   }
 
   void _updateScrollability(ScrollMetrics metrics) {
     final next =
         metrics.pixels > metrics.minScrollExtent &&
         metrics.maxScrollExtent > metrics.minScrollExtent;
-    if (next == _canScrollUp) return;
+    final current = widget.canScrollUpNotifier?.value ?? _canScrollUp;
+    if (next == current) return;
     // 同一帧可能往返滚动，按最近一次通知去重，不能用上次 build 的快照。
     _canScrollUp = next;
-    widget.onCanScrollUpChanged(next);
+    if (widget.canScrollUpNotifier != null) {
+      widget.canScrollUpNotifier!.value = next;
+    }
+    widget.onCanScrollUpChanged?.call(next);
   }
 
   @override

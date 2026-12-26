@@ -6,16 +6,19 @@ class CoverBrightnessFilter extends StatelessWidget {
   final Widget child;
   final bool enabled;
   final double? brightness;
+  final BorderRadiusGeometry? borderRadius;
 
   const CoverBrightnessFilter({
     super.key,
     required this.child,
     this.enabled = true,
     this.brightness,
+    this.borderRadius,
   });
 
   static double? _cachedBrightness;
-  static ColorFilter? _cachedFilter;
+  static BorderRadiusGeometry? _cachedBorderRadius;
+  static BoxDecoration? _cachedDecoration;
 
   @override
   Widget build(BuildContext context) {
@@ -44,44 +47,32 @@ class CoverBrightnessFilter extends StatelessWidget {
       return child;
     }
 
-    return ColorFiltered(
-      colorFilter: _colorFilterFor(effectiveBrightness),
+    // 对不透明封面而言，前置黑色透明叠层 srcOver(0, 0, 0, 1 - v) 与对角
+    // RGB 乘矩阵 [v, 0, 0, ..., 1] 像素级数学等价，且无需 GPU 离屏 saveLayer。
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: _decorationFor(effectiveBrightness, borderRadius),
       child: child,
     );
   }
 
-  static ColorFilter _colorFilterFor(double value) {
-    if (_cachedBrightness == value && _cachedFilter != null) {
-      return _cachedFilter!;
+  static BoxDecoration _decorationFor(
+    double value,
+    BorderRadiusGeometry? borderRadius,
+  ) {
+    if (_cachedBrightness == value &&
+        _cachedBorderRadius == borderRadius &&
+        _cachedDecoration != null) {
+      return _cachedDecoration!;
     }
-    final filter = ColorFilter.matrix(_brightnessMatrix(value));
+    final scrimAlpha = (1.0 - value).clamp(0.0, 1.0);
+    final decoration = BoxDecoration(
+      color: Colors.black.withValues(alpha: scrimAlpha),
+      borderRadius: borderRadius,
+    );
     _cachedBrightness = value;
-    _cachedFilter = filter;
-    return filter;
-  }
-
-  static List<double> _brightnessMatrix(double value) {
-    return <double>[
-      value,
-      0,
-      0,
-      0,
-      0,
-      0,
-      value,
-      0,
-      0,
-      0,
-      0,
-      0,
-      value,
-      0,
-      0,
-      0,
-      0,
-      0,
-      1,
-      0,
-    ];
+    _cachedBorderRadius = borderRadius;
+    _cachedDecoration = decoration;
+    return decoration;
   }
 }

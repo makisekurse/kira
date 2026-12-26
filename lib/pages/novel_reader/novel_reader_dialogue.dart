@@ -24,23 +24,29 @@ class NovelDialogueCache {
   @visibleForTesting
   int get parsedChapters => _parsedChapters;
 
+  /// 仅预热单个章节（进卷/跨卷时优先阻塞极短时间解析锚点章，其余章节后台分片预热）。
+  Future<void> prepareEntry(NovelReaderEntry entry) async {
+    if (entry.isImage || _chapters[entry] != null) return;
+    final pending = _pending[entry];
+    if (pending != null) {
+      await pending;
+      return;
+    }
+    final future = _prepareEntry(entry);
+    _pending[entry] = future;
+    try {
+      await future;
+    } finally {
+      _pending[entry] = null;
+    }
+  }
+
   Future<void> prepare(Iterable<NovelReaderEntry> entries) async {
     final clock = Stopwatch()..start();
     for (final entry in entries) {
       if (entry.isImage) continue;
       if (_chapters[entry] == null) {
-        final pending = _pending[entry];
-        if (pending != null) {
-          await pending;
-        } else {
-          final future = _prepareEntry(entry);
-          _pending[entry] = future;
-          try {
-            await future;
-          } finally {
-            _pending[entry] = null;
-          }
-        }
+        await prepareEntry(entry);
       }
       if (clock.elapsedMicroseconds >= 4000) {
         await Future<void>.delayed(Duration.zero);
@@ -312,9 +318,10 @@ NovelDialoguePresentation? resolveNovelDialoguePresentation(
 Color _automaticColor(int seed, Color background) {
   final dark =
       ThemeData.estimateBrightnessForColor(background) == Brightness.dark;
-  final initial = HSLColor.fromColor(
-    Color(seed),
-  ).withSaturation(0.3).withLightness(dark ? 0.72 : 0.36).toColor();
+  final initial = HSLColor.fromColor(Color(seed))
+      .withSaturation(0.3)
+      .withLightness(dark ? 0.72 : 0.36)
+      .toColor();
   final luminance = background.computeLuminance();
   final target = luminance > 0.179 ? Colors.black : Colors.white;
   for (var step = 0; step <= 20; step++) {
@@ -425,6 +432,7 @@ class NovelDialogueText extends StatelessWidget {
     return _DialogueBackground(
       color: fill,
       selections: paragraph.selections(start, stop),
+      plainLength: stop - start,
       child: text,
     );
   }
@@ -434,22 +442,24 @@ class _DialogueBackground extends SingleChildRenderObjectWidget {
   const _DialogueBackground({
     required this.color,
     required this.selections,
+    required this.plainLength,
     required super.child,
   });
 
   final Color color;
   final List<TextSelection> selections;
+  final int plainLength;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderDialogueBackground(color, selections);
+      _RenderDialogueBackground(color, selections, plainLength);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderDialogueBackground renderObject,
   ) {
-    renderObject.update(color, selections);
+    renderObject.update(color, selections, plainLength);
   }
 }
 
@@ -519,10 +529,14 @@ List<Rect> novelDialogueBackgroundRuns(Iterable<ui.TextBox> boxes) {
 }
 
 class _RenderDialogueBackground extends RenderProxyBox {
-  _RenderDialogueBackground(this._color, this._selections);
+  _RenderDialogueBackground(this._color, this._selections, this._plainLength) {
+    _fillPaint.color = _color;
+  }
 
   Color _color;
   List<TextSelection> _selections;
+  int _plainLength;
+  final Paint _fillPaint = Paint();
   Path? _backgroundPath;
   InlineSpan? _text;
   RenderParagraph? _paragraph;
@@ -530,18 +544,32 @@ class _RenderDialogueBackground extends RenderProxyBox {
   TextDirection? _direction;
   TextAlign? _align;
 
-  void update(Color color, List<TextSelection> selections) {
-    if (_color == color && listEquals(_selections, selections)) return;
+  void update(Color color, List<TextSelection> selections, int plainLength) {
+    final selectionsSame = listEquals(_selections, selections);
+    if (_color == color && selectionsSame && _plainLength == plainLength) {
+      return;
+    }
     _color = color;
-    if (!listEquals(_selections, selections)) _backgroundPath = null;
+    _fillPaint.color = color;
+    if (!selectionsSame || _plainLength != plainLength) {
+      _backgroundPath = null;
+    }
     _selections = selections;
+    _plainLength = plainLength;
     markNeedsPaint();
+  }
+
+  @override
+  void detach() {
+    _paragraph = null;
+    super.detach();
   }
 
   @override
   void performLayout() {
     super.performLayout();
     _backgroundPath = null;
+    _paragraph = null;
   }
 
   RenderParagraph? _findParagraph(RenderObject object) {
@@ -555,27 +583,34 @@ class _RenderDialogueBackground extends RenderProxyBox {
 
   Path _createBackgroundPath(RenderParagraph paragraph) {
     final path = Path();
-    final narrationBounds = <Rect>[];
-    void addNarration(int start, int end) {
-      if (start >= end) return;
-      narrationBounds.addAll(
-        paragraph
-            .getBoxesForSelection(
-              TextSelection(baseOffset: start, extentOffset: end),
-              boxHeightStyle: ui.BoxHeightStyle.max,
-            )
-            .map((box) => box.toRect())
-            .where((bounds) => !bounds.isEmpty),
-      );
-    }
+    // 整段都是对白（轻小说高频形态）时跳过非对白选区查询与 toPlainText 拼接。
+    final fullDialogue =
+        _selections.length == 1 &&
+        _selections.first.start == 0 &&
+        _selections.first.end >= _plainLength;
+    final narrationBounds = fullDialogue ? const <Rect>[] : <Rect>[];
+    if (!fullDialogue) {
+      void addNarration(int start, int end) {
+        if (start >= end) return;
+        narrationBounds.addAll(
+          paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: start, extentOffset: end),
+                boxHeightStyle: ui.BoxHeightStyle.max,
+              )
+              .map((box) => box.toRect())
+              .where((bounds) => !bounds.isEmpty),
+        );
+      }
 
-    // 一次收集当前片段的非对白选区，并随背景路径缓存，无额外文本测量。
-    var cursor = 0;
-    for (final selection in _selections) {
-      addNarration(cursor, selection.start);
-      cursor = selection.end;
+      // 一次收集当前片段的非对白选区，并随背景路径缓存，无额外文本测量。
+      var cursor = 0;
+      for (final selection in _selections) {
+        addNarration(cursor, selection.start);
+        cursor = selection.end;
+      }
+      addNarration(cursor, _plainLength);
     }
-    addNarration(cursor, paragraph.text.toPlainText().length);
     for (final selection in _selections) {
       final boxes = paragraph.getBoxesForSelection(
         selection,
@@ -602,10 +637,17 @@ class _RenderDialogueBackground extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
-    final paragraph = child == null ? null : _findParagraph(child);
+    final cachedParagraph = _paragraph;
+    final paragraph = child == null
+        ? null
+        : (cachedParagraph != null && cachedParagraph.attached
+              ? cachedParagraph
+              : _findParagraph(child));
     if (paragraph != null) {
+      // 使用结构相等（!=）而非对象引用 identical：Text.rich 每次 rebuild 都会创建
+      // 等价的 TextSpan，只有文本/布局样式真正改变时才重建背景路径。
       if (!identical(_paragraph, paragraph) ||
-          !identical(_text, paragraph.text) ||
+          _text != paragraph.text ||
           _scaler != paragraph.textScaler ||
           _direction != paragraph.textDirection ||
           _align != paragraph.textAlign) {
@@ -626,7 +668,7 @@ class _RenderDialogueBackground extends RenderProxyBox {
       canvas.save();
       canvas.translate(origin.dx, origin.dy);
       // 同段自动换行可以相连；合成路径只填充一次，交叠处不会加深底色。
-      canvas.drawPath(path, Paint()..color = _color);
+      canvas.drawPath(path, _fillPaint);
       canvas.restore();
     }
     super.paint(context, offset);

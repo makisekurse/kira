@@ -463,7 +463,9 @@ class _LoginPageState extends State<LoginPage> {
                         labelText: l10n.profileTokenLabel,
                         prefixIcon: const Icon(Icons.key),
                         hintText: l10n.profileTokenHint,
-                        border: OutlineInputBorder(borderRadius: AppRadius.mdR),
+                        border: const OutlineInputBorder(
+                          borderRadius: AppRadius.mdR,
+                        ),
                       ),
                       textInputAction: TextInputAction.done,
                       onSubmitted: (_) => submit(),
@@ -513,7 +515,7 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final contentWidth = screenWidth.clamp(0.0, 400.0);
     final hp = (screenWidth - contentWidth) / 2;
 
@@ -558,7 +560,9 @@ class _LoginPageState extends State<LoginPage> {
                   : (_useCopyLogin ? _loginCopy : _loginHot),
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: AppRadius.mdR),
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppRadius.mdR,
+                ),
               ),
               child: _loading
                   ? const SizedBox(
@@ -631,9 +635,8 @@ class _LoginPageState extends State<LoginPage> {
     if (widget.copyOnly) {
       return Text(
         l10n.copyAccountIndependentHint,
-        style: Theme.of(
-          context,
-        ).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: cs.onSurfaceVariant),
       );
     }
     return SegmentedButton<bool>(
@@ -698,7 +701,7 @@ class _LoginPageState extends State<LoginPage> {
         decoration: InputDecoration(
           labelText: l10n.backupWebDavUsername,
           prefixIcon: const Icon(Icons.person_outline),
-          border: OutlineInputBorder(borderRadius: AppRadius.mdR),
+          border: const OutlineInputBorder(borderRadius: AppRadius.mdR),
         ),
         textInputAction: TextInputAction.next,
         onSubmitted: (_) => _passwordFocus.requestFocus(),
@@ -716,7 +719,7 @@ class _LoginPageState extends State<LoginPage> {
             icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
             onPressed: () => setState(() => _obscure = !_obscure),
           ),
-          border: OutlineInputBorder(borderRadius: AppRadius.mdR),
+          border: const OutlineInputBorder(borderRadius: AppRadius.mdR),
         ),
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => onSubmit(),

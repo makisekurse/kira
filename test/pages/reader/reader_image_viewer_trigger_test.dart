@@ -286,7 +286,6 @@ void main() {
   testWidgets('ReaderImageViewer toggles between Enhanced and Original view', (
     tester,
   ) async {
-    final enhanced = await tester.runAsync(() => _solidImage(160, 240));
     await tester.pumpWidget(
       wrapWithApp(
         ReaderImageViewer(
@@ -294,7 +293,7 @@ void main() {
           isDownloaded: true,
           pageNumber: 1,
           pageCount: 3,
-          enhancedImage: enhanced,
+          enhancedFile: File(files[1]),
           enhancedLabel: 'AI 2×',
         ),
         wrapInScaffold: false,

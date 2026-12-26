@@ -16,6 +16,8 @@ class GeneralSettings extends PrefsStore {
   static const keyComicBlockedThemes = 'comic_filter_blocked_themes';
   static const keyComicBlockedKeywords = 'comic_filter_blocked_keywords';
 
+  static final RegExp _pureAsciiWord = RegExp(r'^[a-z0-9]+$');
+
   bool _autoCheckClipboardSharedLinks = false;
   bool _discoverListView = false;
   bool _comicFilterEnabled = true;
@@ -23,6 +25,8 @@ class GeneralSettings extends PrefsStore {
   Set<String> _comicBlockedThemeSet = const {};
   List<String> _comicBlockedKeywords = const [];
   List<String> _comicBlockedNormalizedKeywords = const [];
+  List<({String kw, bool isAscii, String display})>
+  _comicBlockedCompiledKeywords = const [];
   int _comicFilterRevision = 0;
 
   bool get autoCheckClipboardSharedLinks => _autoCheckClipboardSharedLinks;
@@ -33,6 +37,11 @@ class GeneralSettings extends PrefsStore {
   List<String> get comicBlockedKeywords => _comicBlockedKeywords;
   List<String> get comicBlockedNormalizedKeywords =>
       _comicBlockedNormalizedKeywords;
+
+  /// 随 [comicFilterRevision] 同步更新的已编译关键词元数据，供过滤引擎零分配直读。
+  List<({String kw, bool isAscii, String display})>
+  get comicBlockedCompiledKeywords => _comicBlockedCompiledKeywords;
+
   int get comicFilterRuleCount =>
       _comicBlockedThemes.length + _comicBlockedKeywords.length;
   bool get hasComicFilterRules => comicFilterRuleCount > 0;
@@ -83,9 +92,26 @@ class GeneralSettings extends PrefsStore {
 
   void _applyKeywords(List<String> sanitized) {
     _comicBlockedKeywords = sanitized;
-    _comicBlockedNormalizedKeywords = List.unmodifiable(
-      sanitized.map(ZhSearchNormalizer.normalize),
-    );
+    if (sanitized.isEmpty) {
+      _comicBlockedNormalizedKeywords = const [];
+      _comicBlockedCompiledKeywords = const [];
+      return;
+    }
+    final normalized = <String>[];
+    final compiled = <({String kw, bool isAscii, String display})>[];
+    for (final raw in sanitized) {
+      final kw = ZhSearchNormalizer.normalize(raw);
+      normalized.add(kw);
+      if (kw.isNotEmpty) {
+        compiled.add((
+          kw: kw,
+          isAscii: _pureAsciiWord.hasMatch(kw),
+          display: raw,
+        ));
+      }
+    }
+    _comicBlockedNormalizedKeywords = List.unmodifiable(normalized);
+    _comicBlockedCompiledKeywords = List.unmodifiable(compiled);
   }
 
   Future<void> initFromPrefs(SharedPreferences prefs) async {

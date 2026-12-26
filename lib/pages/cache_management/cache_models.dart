@@ -35,6 +35,8 @@ class _CacheEntry {
     required this.category,
     required this.sensitive,
     required this.sizeBytes,
+    this.filePath,
+    this.previewSnippet,
   });
 
   final String key;
@@ -42,6 +44,8 @@ class _CacheEntry {
   final _CacheCategory category;
   final bool sensitive;
   final int sizeBytes;
+  final String? filePath;
+  final String? previewSnippet;
 
   String get typeLabel {
     final value = this.value;

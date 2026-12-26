@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -118,6 +119,8 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   final TextEditingController _kvSearchController = TextEditingController();
   String _kvQuery = '';
   _KvSortMode _kvSortMode = _KvSortMode.name;
+  Object? _filteredSectionsCacheKey;
+  List<_CacheSection> _cachedFilteredSections = const [];
 
   /// extension part 文件里的成员不是 State 子类成员，不能直接调用受保护的
   /// [setState]，统一经由这个转发方法。
@@ -150,8 +153,10 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
     try {
       // 先落盘再统计，避免刚产生的记录缺席或在删除后被延迟写回。
       await ReadingHistory.flush();
-      final prefs = await AppStorage.sharedPreferences();
-      final fileCacheEntries = await AppStorage.cache.listEntries();
+      final (prefs, fileCacheEntries) = await (
+        AppStorage.sharedPreferences(),
+        AppStorage.cache.listFileEntries(includeRaw: false),
+      ).wait;
       final fileCacheKeys = <String>{for (final e in fileCacheEntries) e.key};
       final entries =
           <_CacheEntry>[
@@ -176,6 +181,8 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                 category: _CacheCategory.persistentCache,
                 sensitive: false,
                 sizeBytes: fileEntry.sizeBytes,
+                filePath: fileEntry.filePath,
+                previewSnippet: fileEntry.previewSnippet,
               ),
           ]..sort((a, b) {
             final category = a.category.order.compareTo(b.category.order);
@@ -212,14 +219,25 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
         );
       }
 
-      final imageCacheSections = await _loadImageCacheSections();
-      final novelTextSection = await _loadNovelTextSection();
-      final srDiskInventory = await _loadSrDiskInventory();
-      final downloadedChapterScopes = await _loadDownloadedChapterScopes();
-      final otherTempItems = await _loadOtherTempItems();
-      final offlineDownloads = await _loadOfflineDownloadsSummary();
-      final fontSection = await _loadFontSection();
-      final srModelSection = await _loadSrModelSection();
+      final (
+        imageCacheSections,
+        novelTextSection,
+        srDiskInventory,
+        downloadedChapterScopes,
+        otherTempItems,
+        offlineDownloads,
+        fontSection,
+        srModelSection,
+      ) = await (
+        _loadImageCacheSections(),
+        _loadNovelTextSection(),
+        _loadSrDiskInventory(),
+        _loadDownloadedChapterScopes(),
+        _loadOtherTempItems(),
+        _loadOfflineDownloadsSummary(),
+        _loadFontSection(),
+        _loadSrModelSection(),
+      ).wait;
 
       if (!mounted) return;
       setState(() {
@@ -343,6 +361,10 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
   }
 
   List<_CacheSection> _filteredAndSortedSections() {
+    final cacheKey = (_sections, _kvQuery, _kvSortMode);
+    if (_filteredSectionsCacheKey == cacheKey) {
+      return _cachedFilteredSections;
+    }
     final query = _kvQuery.trim().toLowerCase();
     final result = <_CacheSection>[];
     for (final section in _sections) {
@@ -351,8 +373,6 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
         items = items
             .where((entry) => entry.key.toLowerCase().contains(query))
             .toList(growable: false);
-      } else {
-        items = List<_CacheEntry>.of(items);
       }
       if (items.isEmpty) continue;
       if (_kvSortMode == _KvSortMode.size) {
@@ -373,7 +393,8 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
     if (_kvSortMode == _KvSortMode.size) {
       result.sort((a, b) => b.sizeBytes.compareTo(a.sizeBytes));
     }
-    return result;
+    _filteredSectionsCacheKey = cacheKey;
+    return _cachedFilteredSections = result;
   }
 
   Set<String> get _protectedSrChapterScopes => <String>{
@@ -778,7 +799,7 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                                         setState(() => _kvQuery = '');
                                       },
                                     ),
-                              border: OutlineInputBorder(
+                              border: const OutlineInputBorder(
                                 borderRadius: AppRadius.mdR,
                               ),
                             ),
@@ -860,37 +881,51 @@ class _CacheManagementPageState extends State<CacheManagementPage> {
                                 ),
                                 children: [
                                   const Divider(height: 1),
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxHeight: maxSectionEntriesHeight,
-                                    ),
-                                    child: ListView.builder(
-                                      key: PageStorageKey<String>(
-                                        'cache-kv-list-${section.id}',
-                                      ),
-                                      primary: false,
-                                      shrinkWrap: true,
-                                      padding: EdgeInsets.zero,
-                                      itemCount: section.entries.length,
-                                      itemBuilder: (context, index) {
-                                        final entry = section.entries[index];
-                                        return _CacheEntryTile(
-                                          entry: entry,
-                                          preview: _preview(entry),
-                                          sizeLabel: _formatBytes(
-                                            entry.sizeBytes,
+                                  Builder(
+                                    builder: (context) {
+                                      final textScale = MediaQuery.textScalerOf(
+                                        context,
+                                      ).scale(1).clamp(1.0, 1.8);
+                                      final estHeight =
+                                          section.entries.length *
+                                          (76.0 * textScale);
+                                      return SizedBox(
+                                        height: math.min(
+                                          maxSectionEntriesHeight,
+                                          estHeight,
+                                        ),
+                                        child: ListView.builder(
+                                          key: PageStorageKey<String>(
+                                            'cache-kv-list-${section.id}',
                                           ),
-                                          value: _formatValue(entry),
-                                          revealed: _revealedSensitiveKeys
-                                              .contains(entry.key),
-                                          onToggleSensitive: entry.sensitive
-                                              ? () =>
-                                                    _toggleSensitive(entry.key)
-                                              : null,
-                                          onDelete: () => _deleteEntry(entry),
-                                        );
-                                      },
-                                    ),
+                                          primary: false,
+                                          padding: EdgeInsets.zero,
+                                          itemCount: section.entries.length,
+                                          itemBuilder: (context, index) {
+                                            final entry =
+                                                section.entries[index];
+                                            return _CacheEntryTile(
+                                              entry: entry,
+                                              preview: _preview(entry),
+                                              sizeLabel: _formatBytes(
+                                                entry.sizeBytes,
+                                              ),
+                                              resolveValue: () =>
+                                                  _resolveEntryValue(entry),
+                                              revealed: _revealedSensitiveKeys
+                                                  .contains(entry.key),
+                                              onToggleSensitive: entry.sensitive
+                                                  ? () => _toggleSensitive(
+                                                      entry.key,
+                                                    )
+                                                  : null,
+                                              onDelete: () =>
+                                                  _deleteEntry(entry),
+                                            );
+                                          },
+                                        ),
+                                      );
+                                    },
                                   ),
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(

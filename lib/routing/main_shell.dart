@@ -34,6 +34,22 @@ const _navKeyToBranchIndex = {
   'novel': 4,
 };
 
+const _navKeyToPath = {
+  'comic': '/',
+  'search': '/search',
+  'bookshelf': '/bookshelf',
+  'profile': '/profile',
+  'novel': '/novels',
+};
+
+/// 启动时直接推算上次停靠的可见分支路由，免去首帧先挂载首页再跳走的 300ms 动画。
+String resolveInitialShellLocation(UserManager user) {
+  if (!user.disclaimerAccepted) return '/';
+  final lastKey = user.lastNavKey;
+  if (!_visibleNavKeys(user).contains(lastKey)) return '/';
+  return _navKeyToPath[lastKey] ?? '/';
+}
+
 List<String> _visibleNavKeys(UserManager user) {
   final showNovel = user.showNovel;
   final keys = user.navOrder
@@ -126,6 +142,7 @@ class _MainShellState extends State<MainShell>
     await _ensureDisclaimerAccepted();
     if (!mounted) return;
     _restoreLastBranch();
+    _branchContainerKey.currentState?.markStartupSettled();
     _maybeCheckRemoteNotice();
     if (!mounted) return;
     await _maybeAutoCheckUpdate();
@@ -337,29 +354,29 @@ class _MainShellState extends State<MainShell>
         extendBody: floatingNav,
         body: ValueListenableBuilder<double>(
           valueListenable: _navBarHeight,
-          builder: (_, barHeight, _) => _BottomInsetForNestedFab(
+          child: useSideNav
+              ? Row(
+                  children: [
+                    _buildSideNavRail(
+                      orderedKeys: orderedKeys,
+                      selectedIndex: selectedIndex,
+                      l10n: l10n,
+                    ),
+                    VerticalDivider(
+                      width: 1,
+                      thickness: 1,
+                      color: Theme.of(context).colorScheme.outlineVariant
+                          .withValues(alpha: 0.6),
+                    ),
+                    Expanded(child: _buildBranchArea(orderedKeys)),
+                  ],
+                )
+              : _buildBranchArea(orderedKeys),
+          builder: (_, barHeight, child) => _BottomInsetForNestedFab(
             // 只在悬浮模式下让位：固定模式底栏不覆盖内容，页面 Scaffold 的
             // contentBottom 已减掉底栏高度，再补一次会让 FAB 抬高两次。
             barHeight: floatingNav ? barHeight : 0,
-            child: useSideNav
-                ? Row(
-                    children: [
-                      _buildSideNavRail(
-                        orderedKeys: orderedKeys,
-                        selectedIndex: selectedIndex,
-                        l10n: l10n,
-                      ),
-                      VerticalDivider(
-                        width: 1,
-                        thickness: 1,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.outlineVariant.withValues(alpha: 0.6),
-                      ),
-                      Expanded(child: _buildBranchArea(orderedKeys)),
-                    ],
-                  )
-                : _buildBranchArea(orderedKeys),
+            child: child!,
           ),
         ),
         bottomNavigationBar: bar == null
@@ -494,9 +511,9 @@ class _MainShellState extends State<MainShell>
     final cs = Theme.of(context).colorScheme;
     // icon scales with text size; padding caps at 1.2 so large-text users
     // don't blow up capsule height past SafeArea.
-    final textScale = MediaQuery.textScalerOf(
-      context,
-    ).scale(1).clamp(1.0, 1.35);
+    final textScale = MediaQuery.textScalerOf(context)
+        .scale(1)
+        .clamp(1.0, 1.35);
     final cappedScale = textScale > 1.2 ? 1.2 : textScale;
     final iconSize = 24.0 * textScale;
     final hPad = (showSelectedLabel ? 10.0 : 14.0) * cappedScale;

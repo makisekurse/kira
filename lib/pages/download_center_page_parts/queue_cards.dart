@@ -254,10 +254,12 @@ class _NovelTaskCover extends StatelessWidget {
         height: 64,
         child: task.book.cover.isEmpty
             ? placeholder
-            : Image.network(
-                task.book.cover,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => placeholder,
+            : CoverImage(
+                url: task.book.cover,
+                width: 48,
+                height: 64,
+                placeholder: placeholder,
+                errorWidget: placeholder,
               ),
       ),
     );

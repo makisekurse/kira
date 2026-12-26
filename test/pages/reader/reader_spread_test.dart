@@ -177,146 +177,34 @@ void main() {
     });
   });
 
-  group('quick pairing adjustment', () {
-    test('splits a paired spread and toggles back cleanly', () {
-      final pages = flattenChainPages([_chapter('c1', 5)]);
-      final sizes = {for (final p in pages) p.source: const Size(800, 1200)};
-      var restarts = <String, List<int>>{};
-
-      final initial = buildReaderSpreads(
-        pages: pages,
-        spreadEnabled: true,
-        naturalSizes: sizes,
-        pairingRestarts: restarts,
-      );
-      // initial[1] is [1, 2]
-      final target = readerQuickPairingTarget(
-        pages: pages,
-        spread: initial[1],
-        pairingRestarts: restarts,
-        naturalSizes: sizes,
-      );
-      expect(target, 2);
-
-      final toggledOn = toggleChapterPairingRestart(const [], target!);
-      expect(toggledOn.added, isTrue);
-      restarts = {'c1': toggledOn.updated};
-
-      final adjusted = buildReaderSpreads(
-        pages: pages,
-        spreadEnabled: true,
-        naturalSizes: sizes,
-        pairingRestarts: restarts,
-      );
-      expect(adjusted.map((s) => s.globalIndices).toList(), [
-        [0],
-        [1],
-        [2, 3],
-        [4],
-      ]);
-
-      // Anchor page 1 is now spread index 1 ([1]), and quick target still points to 2 for undo.
-      final undoTarget = readerQuickPairingTarget(
-        pages: pages,
-        spread: adjusted[1],
-        pairingRestarts: restarts,
-        naturalSizes: sizes,
-      );
-      expect(undoTarget, 2);
-      final toggledOff = toggleChapterPairingRestart(
-        restarts['c1']!,
-        undoTarget!,
-      );
-      expect(toggledOff.added, isFalse);
-      expect(toggledOff.updated, isEmpty);
-    });
-
-    test('toggles single cover into paired (0, 1) and back', () {
-      final pages = flattenChainPages([_chapter('c1', 4)]);
-      final sizes = {for (final p in pages) p.source: const Size(800, 1200)};
-      final initial = buildReaderSpreads(
-        pages: pages,
-        spreadEnabled: true,
-        naturalSizes: sizes,
-      );
-      final target = readerQuickPairingTarget(
-        pages: pages,
-        spread: initial[0],
-        pairingRestarts: const {},
-        naturalSizes: sizes,
-      );
-      expect(target, 0);
-
-      final paired = buildReaderSpreads(
-        pages: pages,
-        spreadEnabled: true,
-        naturalSizes: sizes,
-        pairingRestarts: const {
-          'c1': [0],
-        },
-      );
-      expect(paired.map((s) => s.globalIndices).toList(), [
-        [0, 1],
-        [2, 3],
-      ]);
-    });
-
-    test('wide page returns null quick pairing target', () {
-      final pages = flattenChainPages([_chapter('c1', 3)]);
+  group('custom spread pairs', () {
+    test('forces adjacent pairing over firstPageSingle and wide detection without letting preceding page steal it', () {
+      final pages = flattenChainPages([_chapter('c1', 6)]);
       final sizes = {
-        'img://c1/0': const Size(1600, 1000),
-        'img://c1/1': const Size(800, 1200),
-        'img://c1/2': const Size(800, 1200),
+        for (final p in pages) p.source: const Size(800, 1200),
+        'img://c1/2': const Size(1500, 1000), // slightly wide page
       };
+
       final spreads = buildReaderSpreads(
         pages: pages,
         spreadEnabled: true,
         naturalSizes: sizes,
-        firstPageSingle: false,
+        customPairs: const {
+          'c1': [
+            ReaderCustomSpreadPair(firstLocalIndex: 2, secondLocalIndex: 3),
+          ],
+        },
       );
-      expect(
-        readerQuickPairingTarget(
-          pages: pages,
-          spread: spreads[0],
-          pairingRestarts: const {},
-          naturalSizes: sizes,
-        ),
-        isNull,
-      );
+
+      expect(spreads.map((s) => s.globalIndices).toList(), [
+        [0],
+        [1],
+        [2, 3],
+        [4, 5],
+      ]);
+      expect(spreads[2].isCustomPaired, isTrue);
+      expect(spreads[2].reversed, isFalse);
     });
-  });
-
-  group('custom spread pairs', () {
-    test(
-      'forces adjacent pairing over firstPageSingle and wide detection without letting preceding page steal it',
-      () {
-        final pages = flattenChainPages([_chapter('c1', 6)]);
-        final sizes = {
-          for (final p in pages) p.source: const Size(800, 1200),
-          'img://c1/2': const Size(1500, 1000), // slightly wide page
-        };
-
-        final spreads = buildReaderSpreads(
-          pages: pages,
-          spreadEnabled: true,
-          naturalSizes: sizes,
-          customPairs: const {
-            'c1': [
-              ReaderCustomSpreadPair(firstLocalIndex: 2, secondLocalIndex: 3),
-            ],
-          },
-        );
-
-        expect(spreads.map((s) => s.globalIndices).toList(), [
-          [0],
-          [1],
-          [2, 3],
-          [4, 5],
-        ]);
-        expect(spreads[2].isCustomPaired, isTrue);
-        expect(spreads[2].reversed, isFalse);
-      },
-    );
 
     test('reversed custom pair flips visual order in both LTR and RTL', () {
       final pages = flattenChainPages([_chapter('c1', 3)]);

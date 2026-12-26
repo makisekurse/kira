@@ -135,10 +135,21 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
     _cachedGroupedEntries = null;
   }
 
+  Object? _userSnapshot;
+
+  Object _captureUserSnapshot() => (
+    _user.copyToken,
+    _user.isCopyLoggedIn,
+    _user.commentBlockGroupSpam,
+    Object.hashAll(_user.commentBlockedUsers),
+    Object.hashAll(_user.commentBlockwords),
+  );
+
   @override
   void initState() {
     super.initState();
     _token = _user.copyToken;
+    _userSnapshot = _captureUserSnapshot();
     _comments = NovelPagedController<NovelComment>(
       loadPage: (offset) => ref
           .read(novelApiProvider)
@@ -191,6 +202,9 @@ class _NovelCommentsSheetState extends ConsumerState<NovelCommentsSheet> {
 
   void _onUserChanged() {
     if (!mounted) return;
+    final nextSnapshot = _captureUserSnapshot();
+    if (nextSnapshot == _userSnapshot) return;
+    _userSnapshot = nextSnapshot;
     _invalidateCommentCache();
     if (_token != _user.copyToken) {
       _token = _user.copyToken;

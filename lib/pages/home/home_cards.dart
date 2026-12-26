@@ -226,7 +226,6 @@ class ComicCard extends StatelessWidget {
                     url: comic.cover,
                     width: double.infinity,
                     height: double.infinity,
-                    memCacheWidth: 480,
                   ),
                 ),
               ),

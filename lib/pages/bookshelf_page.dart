@@ -38,6 +38,7 @@ import '../widgets/back_to_top_button.dart';
 import '../widgets/branch_bottom_slack.dart';
 import '../widgets/comic_card_skeleton.dart';
 import '../widgets/comic_card_surface.dart';
+import '../widgets/comic_detailed_list_card.dart';
 import '../widgets/comic_hero_tags.dart';
 import '../widgets/cover_image.dart';
 import '../widgets/error_retry_view.dart';
@@ -246,12 +247,13 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
   late String _ordering = _user.bookshelfOrdering;
 
   final _picaSettings = PicaSettings();
+  bool _lastHidePicaEntry = false;
   _BookshelfFilter _filter = _BookshelfFilter.all;
   BookshelfViewMode _viewMode = BookshelfViewMode.grid3;
   bool _pinUpdates = false;
   String _searchQuery = '';
   String _normalizedSearchQuery = '';
-  bool _showBackToTop = false;
+  final ValueNotifier<bool> _showBackToTop = ValueNotifier<bool>(false);
   bool _showPicaShelf = false;
   int _picaTotal = 0;
 
@@ -265,24 +267,13 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
 
   void _markDataDirty() => _dataRevision++;
 
-  int _computeDownloadedSignature() {
-    final downloads = DownloadManager();
-    var hash = 0;
-    for (final item in _items) {
-      if (!downloads.hasDownloadedChapters(item.comic.pathWord)) continue;
-      final count = downloads.downloadedChapterIds(item.comic.pathWord).length;
-      if (count > 0) {
-        hash = Object.hash(hash, item.comic.pathWord, count);
-      }
-    }
-    return hash;
-  }
-
   @override
   void initState() {
     super.initState();
     _lastIsLoggedIn = _user.isLoggedIn;
     _lastToken = _user.token;
+    _lastHidePicaEntry = _picaSettings.hideEntry;
+    _lastDownloadedSignature = DownloadManager().completedRevision;
     WidgetsBinding.instance.addObserver(this);
     _user.addListener(_onUserChanged);
     _picaSettings.addListener(_onPicaSettingsChanged);
@@ -321,6 +312,7 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
     _searchController.dispose();
+    _showBackToTop.dispose();
     _user.removeListener(_onUserChanged);
     _picaSettings.removeListener(_onPicaSettingsChanged);
     ReadingHistory.changes.removeListener(_onReadingHistoryChanged);
@@ -336,11 +328,15 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
 
   void _onPicaSettingsChanged() {
     if (!mounted) return;
-    if (_picaSettings.hideEntry && _showPicaShelf) {
+    final hideEntry = _picaSettings.hideEntry;
+    if (hideEntry && _showPicaShelf) {
+      _lastHidePicaEntry = hideEntry;
       setState(() => _showPicaShelf = false);
       _notifyTotalChanged();
       return;
     }
+    if (hideEntry == _lastHidePicaEntry) return;
+    _lastHidePicaEntry = hideEntry;
     setState(() {});
   }
 
@@ -378,9 +374,9 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
 
   void _onDownloadsChanged() {
     if (!mounted || _items.isEmpty) return;
-    final signature = _computeDownloadedSignature();
-    if (signature == _lastDownloadedSignature) return;
-    _lastDownloadedSignature = signature;
+    final revision = DownloadManager().completedRevision;
+    if (revision == _lastDownloadedSignature) return;
+    _lastDownloadedSignature = revision;
     setState(() {});
   }
 
@@ -776,9 +772,12 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
         (_syncingAll || _offset < _total);
 
     return Scaffold(
-      floatingActionButton: _showBackToTop
-          ? BackToTopButton(onPressed: _scrollToTop)
-          : null,
+      floatingActionButton: ValueListenableBuilder<bool>(
+        valueListenable: _showBackToTop,
+        builder: (context, show, _) => show
+            ? BackToTopButton(onPressed: _scrollToTop)
+            : const SizedBox.shrink(),
+      ),
       body: RefreshIndicator(
         onRefresh: () => _load(force: true),
         edgeOffset: MediaQuery.paddingOf(context).top,
@@ -786,8 +785,8 @@ class _BookshelfPageState extends ConsumerState<_ComicBookshelfPage>
           onNotification: (n) {
             if (n.metrics.axis == Axis.vertical) {
               final shouldShow = n.metrics.pixels > 400;
-              if (shouldShow != _showBackToTop) {
-                setState(() => _showBackToTop = shouldShow);
+              if (shouldShow != _showBackToTop.value) {
+                _showBackToTop.value = shouldShow;
               }
               if (!_loading &&
                   !_syncingAll &&

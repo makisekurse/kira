@@ -151,9 +151,8 @@ class _PicaAccountPageState extends State<PicaAccountPage> {
     final routesToProbe = <PicaApiRoute>[
       PicaApiRoute.go2778,
       PicaApiRoute.picacomic,
-      if (PicaSettings.normalizeCustomBaseUrl(
-        _customHostController.text,
-      ).isNotEmpty)
+      if (PicaSettings.normalizeCustomBaseUrl(_customHostController.text)
+          .isNotEmpty)
         PicaApiRoute.custom,
     ];
     await Future.wait([
@@ -376,7 +375,7 @@ class _PicaAccountPageState extends State<PicaAccountPage> {
       return ListTile(
         selected: selected,
         selectedTileColor: cs.primaryContainer.withValues(alpha: 0.35),
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.mdR),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.mdR),
         leading: Icon(
           selected ? Icons.radio_button_checked : Icons.radio_button_off,
           color: selected ? cs.primary : cs.onSurfaceVariant,

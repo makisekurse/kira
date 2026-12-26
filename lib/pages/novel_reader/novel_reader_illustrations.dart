@@ -83,7 +83,10 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
   final _user = UserManager();
   final _favoriteImages = FavoriteImageStore();
   final _systemUi = ReaderSystemUi();
-  bool _toolbarVisible = true;
+  final _toolbarVisibleNotifier = ValueNotifier<bool>(true);
+  bool get _toolbarVisible => _toolbarVisibleNotifier.value;
+  final _favoriteRevision = ValueNotifier<int>(0);
+  int _lastPreloadCenter = 0;
   bool _closed = false;
   bool _userScrolling = false;
   bool _paged = false;
@@ -134,7 +137,7 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
   }
 
   void _onFavoriteImagesChanged() {
-    if (mounted) setState(() {});
+    if (mounted) ++_favoriteRevision.value;
   }
 
   @override
@@ -142,6 +145,8 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
     _restoreHostUi();
     _favoriteImages.removeListener(_onFavoriteImagesChanged);
     _user.reader.removeListener(_onSettingsChanged);
+    _toolbarVisibleNotifier.dispose();
+    _favoriteRevision.dispose();
     _scrollZoomController.dispose();
     _scrollController.dispose();
     _pageController?.dispose();
@@ -163,7 +168,7 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
 
   void _setToolbarVisible(bool visible) {
     if (_closed || !mounted || _toolbarVisible == visible) return;
-    setState(() => _toolbarVisible = visible);
+    _toolbarVisibleNotifier.value = visible;
     _systemUi.setToolbarVisible(visible);
   }
 
@@ -412,6 +417,15 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
         (_userScrolling || notification.dragDetails != null)) {
       _setToolbarVisible(false);
     }
+    if (!_paged &&
+        (notification is ScrollUpdateNotification ||
+            notification is ScrollEndNotification)) {
+      final visible = _visibleIllustration();
+      if (visible != _lastPreloadCenter) {
+        _lastPreloadCenter = visible;
+        _preloadAround(visible);
+      }
+    }
     return false;
   }
 
@@ -430,7 +444,8 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
       );
     }
     try {
-      final bytes = Uint8List.fromList(await widget.loadBytes(url));
+      final raw = await widget.loadBytes(url);
+      final bytes = raw is Uint8List ? raw : Uint8List.fromList(raw);
       // Read encoded dimensions without retaining decoded pixels. The row then
       // keeps its real height even if Flutter evicts its decoded image cache.
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
@@ -487,13 +502,34 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
     });
   }
 
-  /// Fetch neighbours ahead of time; failures are rendered by their own row.
+  /// Fetch and pre-decode neighbours ahead of time using the exact display
+  /// cache dimensions so scroll and paged transitions render without jank.
   void _preloadAround(int index) {
     for (var i = index - _preloadRadius; i <= index + _preloadRadius; i++) {
       if (i < 0 || i >= widget.illustrations.length) continue;
       final url = widget.illustrations[i].content ?? '';
       if (url.isEmpty) continue;
-      unawaited(_imageFor(url));
+      unawaited(
+        _imageFor(url).then((result) {
+          final bytes = result.bytes;
+          if (!mounted || _closed || bytes == null) return;
+          final viewport = MediaQuery.sizeOf(context);
+          final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 4.0);
+          final horizontalScroll = !_paged && !_vertical;
+          final int? cacheW = horizontalScroll
+              ? null
+              : (viewport.width * dpr * 1.5).round().clamp(1080, 2600);
+          final int? cacheH = _paged || horizontalScroll
+              ? (viewport.height * dpr * 1.5).round().clamp(1080, 2600)
+              : null;
+          final provider = ResizeImage.resizeIfNeeded(
+            cacheW,
+            cacheH,
+            MemoryImage(bytes),
+          );
+          unawaited(precacheImage(provider, context, onError: (_, _) {}));
+        }),
+      );
     }
   }
 
@@ -525,7 +561,8 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
     final index = _activeIllustrationIndex();
     final ctx = _favoriteContextFor(index);
     if (ctx == null) return;
-    setState(() => _favoritingImage = true);
+    _favoritingImage = true;
+    ++_favoriteRevision.value;
     final l10n = AppLocalizations.of(context)!;
     try {
       await _favoriteImages.ensureLoaded();
@@ -558,7 +595,8 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
         );
       }
     } finally {
-      if (mounted) setState(() => _favoritingImage = false);
+      _favoritingImage = false;
+      if (mounted) ++_favoriteRevision.value;
     }
   }
 
@@ -685,10 +723,8 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) _restoreHostUi();
         },
-        child: AnnotatedRegion<SystemUiOverlayStyle>(
-          value: _toolbarVisible
-              ? ReaderChrome.systemUiToolbar
-              : ReaderChrome.systemUiImmersive,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _toolbarVisibleNotifier,
           child: Dialog.fullscreen(
             backgroundColor: ReaderChrome.surface,
             child: Stack(
@@ -696,122 +732,133 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
               children: [
                 // Chrome overlays a fixed viewport; showing/hiding it must not
                 // resize the list or change the current image's scroll offset.
-                if (_paged)
-                  _buildPages(context)
-                else
-                  ReaderLongPressZoomSurface(
-                    enabled: _user.reader.longPressZoomEnabled,
-                    panSensitivity: _user.reader.longPressZoomPanSensitivity,
-                    contentScrollAxis: _vertical
-                        ? Axis.vertical
-                        : Axis.horizontal,
-                    canStart: () => !_scrollZoomController.zoomed,
-                    child: _buildGallery(context),
-                  ),
+                RepaintBoundary(
+                  child: _paged
+                      ? _buildPages(context)
+                      : ReaderLongPressZoomSurface(
+                          enabled: _user.reader.longPressZoomEnabled,
+                          panSensitivity:
+                              _user.reader.longPressZoomPanSensitivity,
+                          contentScrollAxis: _vertical
+                              ? Axis.vertical
+                              : Axis.horizontal,
+                          canStart: () => !_scrollZoomController.zoomed,
+                          child: _buildGallery(context),
+                        ),
+                ),
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: IgnorePointer(
-                    ignoring: !_toolbarVisible,
-                    child: ExcludeSemantics(
-                      excluding: !_toolbarVisible,
-                      child: AnimatedSlide(
-                        duration: adaptiveDuration(
-                          context,
-                          const Duration(milliseconds: 200),
-                        ),
-                        curve: adaptiveCurve(context, Curves.easeOutCubic),
-                        offset: Offset(0, _toolbarVisible ? 0 : -1),
-                        child: ColoredBox(
-                          color: ReaderChrome.surface,
-                          child: SafeArea(
-                            bottom: false,
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                AppSpacing.lg,
-                                AppSpacing.sm,
-                                AppSpacing.sm,
-                                AppSpacing.sm,
-                              ),
-                              child: Row(
-                                children: [
-                                  IconButton(
-                                    key: const ValueKey(
-                                      'novel-illustrations-back',
-                                    ),
-                                    tooltip: MaterialLocalizations.of(
-                                      context,
-                                    ).backButtonTooltip,
-                                    color: ReaderChrome.onSurface,
-                                    onPressed: () =>
-                                        Navigator.of(context).pop(),
-                                    icon: const Icon(Icons.arrow_back),
+                  child: RepaintBoundary(
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _toolbarVisibleNotifier,
+                      builder: (context, toolbarVisible, _) => IgnorePointer(
+                        ignoring: !toolbarVisible,
+                        child: ExcludeSemantics(
+                          excluding: !toolbarVisible,
+                          child: AnimatedSlide(
+                            duration: adaptiveDuration(
+                              context,
+                              const Duration(milliseconds: 200),
+                            ),
+                            curve: adaptiveCurve(context, Curves.easeOutCubic),
+                            offset: Offset(0, toolbarVisible ? 0 : -1),
+                            child: ColoredBox(
+                              color: ReaderChrome.surface,
+                              child: SafeArea(
+                                bottom: false,
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    AppSpacing.lg,
+                                    AppSpacing.sm,
+                                    AppSpacing.sm,
+                                    AppSpacing.sm,
                                   ),
-                                  const SizedBox(width: AppSpacing.sm),
-                                  Expanded(
-                                    child: Text(
-                                      widget.volumeName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.labelMedium?.copyWith(
-                                        color: ReaderChrome.onSurfaceMuted,
+                                  child: Row(
+                                    children: [
+                                      IconButton(
+                                        key: const ValueKey(
+                                          'novel-illustrations-back',
+                                        ),
+                                        tooltip: MaterialLocalizations.of(
+                                          context,
+                                        ).backButtonTooltip,
+                                        color: ReaderChrome.onSurface,
+                                        onPressed: () =>
+                                            Navigator.of(context).pop(),
+                                        icon: const Icon(Icons.arrow_back),
                                       ),
-                                    ),
+                                      const SizedBox(width: AppSpacing.sm),
+                                      Expanded(
+                                        child: Text(
+                                          widget.volumeName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.labelMedium
+                                              ?.copyWith(
+                                                color:
+                                                    ReaderChrome.onSurfaceMuted,
+                                              ),
+                                        ),
+                                      ),
+                                      ValueListenableBuilder<int>(
+                                        valueListenable: _favoriteRevision,
+                                        builder: (context, _, _) {
+                                          final ctx = _favoriteContextFor(
+                                            _activeIllustrationIndex(),
+                                          );
+                                          if (ctx == null) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          final collected = _favoriteImages
+                                              .isCollected(ctx.sourceKey);
+                                          return IconButton(
+                                            key: const ValueKey(
+                                              'novel-illustrations-favorite',
+                                            ),
+                                            tooltip: collected
+                                                ? l10n.readerFavoriteImageRemove
+                                                : l10n.readerFavoriteImageAdd,
+                                            color: collected
+                                                ? const Color(0xFFFF6B8B)
+                                                : ReaderChrome.onSurface,
+                                            onPressed: _favoritingImage
+                                                ? null
+                                                : _toggleFavoriteCurrentIllustration,
+                                            icon: _favoritingImage
+                                                ? const SizedBox(
+                                                    width: 18,
+                                                    height: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          color: ReaderChrome
+                                                              .onSurface,
+                                                        ),
+                                                  )
+                                                : Icon(
+                                                    collected
+                                                        ? Icons.favorite
+                                                        : Icons.favorite_border,
+                                                  ),
+                                          );
+                                        },
+                                      ),
+                                      IconButton(
+                                        key: const ValueKey(
+                                          'novel-illustrations-settings',
+                                        ),
+                                        tooltip: l10n.readerSettingsTitle,
+                                        color: ReaderChrome.onSurface,
+                                        onPressed: _showSettings,
+                                        icon: const Icon(
+                                          Icons.settings_outlined,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  if (_favoriteContextFor(
-                                        _activeIllustrationIndex(),
-                                      ) !=
-                                      null)
-                                    Builder(
-                                      builder: (context) {
-                                        final ctx = _favoriteContextFor(
-                                          _activeIllustrationIndex(),
-                                        )!;
-                                        final collected = _favoriteImages
-                                            .isCollected(ctx.sourceKey);
-                                        return IconButton(
-                                          key: const ValueKey(
-                                            'novel-illustrations-favorite',
-                                          ),
-                                          tooltip: collected
-                                              ? l10n.readerFavoriteImageRemove
-                                              : l10n.readerFavoriteImageAdd,
-                                          color: collected
-                                              ? const Color(0xFFFF6B8B)
-                                              : ReaderChrome.onSurface,
-                                          onPressed: _favoritingImage
-                                              ? null
-                                              : _toggleFavoriteCurrentIllustration,
-                                          icon: _favoritingImage
-                                              ? const SizedBox(
-                                                  width: 18,
-                                                  height: 18,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                        color: ReaderChrome
-                                                            .onSurface,
-                                                      ),
-                                                )
-                                              : Icon(
-                                                  collected
-                                                      ? Icons.favorite
-                                                      : Icons.favorite_border,
-                                                ),
-                                        );
-                                      },
-                                    ),
-                                  IconButton(
-                                    key: const ValueKey(
-                                      'novel-illustrations-settings',
-                                    ),
-                                    tooltip: l10n.readerSettingsTitle,
-                                    color: ReaderChrome.onSurface,
-                                    onPressed: _showSettings,
-                                    icon: const Icon(Icons.settings_outlined),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -823,6 +870,13 @@ class _NovelReaderIllustrationsState extends State<NovelReaderIllustrations> {
               ],
             ),
           ),
+          builder: (context, toolbarVisible, child) =>
+              AnnotatedRegion<SystemUiOverlayStyle>(
+                value: toolbarVisible
+                    ? ReaderChrome.systemUiToolbar
+                    : ReaderChrome.systemUiImmersive,
+                child: child!,
+              ),
         ),
       ),
     );

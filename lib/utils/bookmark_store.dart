@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'json_helpers.dart';
+import 'serial_async_queue.dart';
+
 /// 漫画书签：记录阅读器中用户手动标记的位置（漫画 + 章节 + 页码）。
 ///
 /// 与 `ReadingHistory`（自动记录阅读进度）不同，书签由用户主动添加。
@@ -126,8 +129,9 @@ class BookmarkStore extends ChangeNotifier {
   final Set<String> _bookmarkIds = {};
   final Set<String> _groupPathWords = {};
   bool _loaded = false;
+  Future<void>? _loadFuture;
   bool _restoring = false;
-  final Set<Future<void>> _writes = {};
+  final SerialAsyncQueue _writeQueue = SerialAsyncQueue();
 
   List<ComicBookmark> get bookmarks => List.unmodifiable(_bookmarks);
 
@@ -143,9 +147,14 @@ class BookmarkStore extends ChangeNotifier {
       ..addAll(_groups.map((g) => g.pathWord));
   }
 
-  Future<void> ensureLoaded() async {
-    if (_loaded) return;
-    _loaded = true;
+  Future<void> ensureLoaded() {
+    if (_loaded) return Future<void>.value();
+    return _loadFuture ??= _loadFromPrefs().whenComplete(() {
+      _loadFuture = null;
+    });
+  }
+
+  Future<void> _loadFromPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
     if (raw != null) {
@@ -156,10 +165,9 @@ class BookmarkStore extends ChangeNotifier {
             ..clear()
             ..addAll(
               list
-                  .whereType<Map>()
-                  .map(
-                    (e) => ComicBookmark.fromJson(Map<String, dynamic>.from(e)),
-                  )
+                  .map(asJsonMap)
+                  .whereType<Map<String, dynamic>>()
+                  .map(ComicBookmark.fromJson)
                   .where(
                     (b) => b.pathWord.isNotEmpty && b.chapterUuid.isNotEmpty,
                   ),
@@ -178,12 +186,9 @@ class BookmarkStore extends ChangeNotifier {
             ..clear()
             ..addAll(
               list
-                  .whereType<Map>()
-                  .map(
-                    (e) => ComicBookmarkGroup.fromJson(
-                      Map<String, dynamic>.from(e),
-                    ),
-                  )
+                  .map(asJsonMap)
+                  .whereType<Map<String, dynamic>>()
+                  .map(ComicBookmarkGroup.fromJson)
                   .where((g) => g.pathWord.isNotEmpty),
             );
         }
@@ -193,6 +198,7 @@ class BookmarkStore extends ChangeNotifier {
     }
     _rebuildIndices();
     _syncGroupsFromBookmarks();
+    _loaded = true;
   }
 
   /// 补上「有书签但还没有组元数据」的作品：组元数据是后加的功能，
@@ -391,28 +397,18 @@ class BookmarkStore extends ChangeNotifier {
     return bt.compareTo(at);
   }
 
-  Future<void> _persist() async {
+  Future<void> _persist() {
     _rebuildIndices();
     notifyListeners();
-    final writing = _write();
-    _writes.add(writing);
-    try {
-      await writing;
-    } finally {
-      _writes.remove(writing);
-    }
-  }
-
-  Future<void> _write() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _key,
-      jsonEncode(_bookmarks.map((b) => b.toJson()).toList()),
+    final bookmarksJson = jsonEncode(
+      _bookmarks.map((b) => b.toJson()).toList(),
     );
-    await prefs.setString(
-      groupsStorageKey,
-      jsonEncode(_groups.map((g) => g.toJson()).toList()),
-    );
+    final groupsJson = jsonEncode(_groups.map((g) => g.toJson()).toList());
+    return _writeQueue.enqueue(() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_key, bookmarksJson);
+      await prefs.setString(groupsStorageKey, groupsJson);
+    });
   }
 
   Future<void> pauseForRestore() async {
@@ -420,14 +416,16 @@ class BookmarkStore extends ChangeNotifier {
     await flush();
   }
 
-  Future<void> flush() => Future.wait(_writes.toList());
+  Future<void> flush() => _writeQueue.drain();
 
   void resumeAfterRestore() => _restoring = false;
 
   /// 从磁盘重新加载。导入备份或重置应用覆写了 SharedPreferences 后调用，
   /// 使内存副本与磁盘一致。
   Future<void> reload() async {
+    await flush();
     _loaded = false;
+    _loadFuture = null;
     _bookmarks.clear();
     _groups.clear();
     _bookmarkIds.clear();
@@ -444,5 +442,6 @@ class BookmarkStore extends ChangeNotifier {
     _bookmarkIds.clear();
     _groupPathWords.clear();
     _loaded = false;
+    _loadFuture = null;
   }
 }

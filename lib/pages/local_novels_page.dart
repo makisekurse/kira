@@ -133,9 +133,29 @@ class _LocalNovelDetailPageState extends ConsumerState<LocalNovelDetailPage> {
   bool _didPopAfterDeletion = false;
   NovelReadingProgress? _progress;
 
+  int _lastVolumeSignature = -1;
+
+  int _computeVolumeSignature(Set<String> validIds) {
+    var hash = Object.hashAllUnordered(validIds);
+    for (final task in _downloads.tasks) {
+      if (task.pathWord != widget.pathWord) continue;
+      hash = Object.hash(
+        hash,
+        task.volumeId,
+        task.status,
+        task.completed,
+        task.total,
+      );
+    }
+    return hash;
+  }
+
   @override
   void initState() {
     super.initState();
+    _lastVolumeSignature = _computeVolumeSignature(
+      _downloads.localVolumeIds(widget.pathWord),
+    );
     _downloads.addListener(_handleChanged);
     unawaited(_loadProgress());
   }
@@ -156,13 +176,16 @@ class _LocalNovelDetailPageState extends ConsumerState<LocalNovelDetailPage> {
 
   void _handleChanged() {
     if (!mounted) return;
-    if (_downloads.localVolumeIds(widget.pathWord).isEmpty) {
+    final valid = _downloads.localVolumeIds(widget.pathWord);
+    if (valid.isEmpty) {
       if (_didPopAfterDeletion) return;
       _didPopAfterDeletion = true;
       Navigator.pop(context);
       return;
     }
-    final valid = _downloads.localVolumeIds(widget.pathWord);
+    final nextSig = _computeVolumeSignature(valid);
+    if (nextSig == _lastVolumeSignature) return;
+    _lastVolumeSignature = nextSig;
     _selectedVolumeIds.removeWhere((id) => !valid.contains(id));
     if (_selectedVolumeIds.isEmpty) _selectionMode = false;
     setState(() {});

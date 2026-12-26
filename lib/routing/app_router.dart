@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../models/comic.dart' hide Theme;
 import '../models/novel.dart';
 import '../models/pica_models.dart';
+import '../models/user_manager.dart';
 import '../pages/about_page.dart' show AboutPage;
 import '../pages/account_center_page.dart';
 import '../pages/app_log_page.dart';
@@ -242,7 +243,7 @@ class PicaSearchExtra {
 
 GoRouter createAppRouter() {
   return GoRouter(
-    initialLocation: '/',
+    initialLocation: resolveInitialShellLocation(UserManager()),
     observers: [DismissKeyboardObserver()],
     routes: [
       StatefulShellRoute(

@@ -27,6 +27,7 @@ import '../../utils/toast.dart';
 import '../../utils/volume_key_channel.dart';
 import '../../widgets/app_confirm_dialog.dart';
 import '../../widgets/app_hero.dart';
+import '../reader/reader_image_viewer.dart' show readerViewerBaseDecodeCap;
 import 'favorite_album_sheets.dart';
 
 /// 收藏图片的黑底沉浸式全屏画廊欣赏器。
@@ -58,9 +59,16 @@ class _FavoriteImageGalleryViewerState
   final _user = UserManager();
   late final PageController _pageController;
   late List<String> _imageIds;
-  late int _currentIndex;
-  bool _showChrome = true;
-  bool _currentZoomed = false;
+  final _currentIndexNotifier = ValueNotifier<int>(0);
+  final _showChromeNotifier = ValueNotifier<bool>(true);
+  final _currentZoomedNotifier = ValueNotifier<bool>(false);
+  final _chromeRevision = ValueNotifier<int>(0);
+  int get _currentIndex => _currentIndexNotifier.value;
+  set _currentIndex(int value) => _currentIndexNotifier.value = value;
+  bool get _showChrome => _showChromeNotifier.value;
+  set _showChrome(bool value) => _showChromeNotifier.value = value;
+  bool get _currentZoomed => _currentZoomedNotifier.value;
+  set _currentZoomed(bool value) => _currentZoomedNotifier.value = value;
   bool _exporting = false;
   bool _upgradingSr = false;
   int _resetSignal = 0;
@@ -90,6 +98,9 @@ class _FavoriteImageGalleryViewerState
       source: 'favorite_gallery.volume_keys',
       enabled: _shouldInterceptVolume,
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _precacheAround(_currentIndex);
+    });
   }
 
   @override
@@ -110,9 +121,33 @@ class _FavoriteImageGalleryViewerState
     _releaseVolumeKeyLease();
     _user.reader.removeListener(_onUserSettingsChanged);
     widget.store.removeListener(_onStoreChanged);
+    _currentIndexNotifier.dispose();
+    _showChromeNotifier.dispose();
+    _currentZoomedNotifier.dispose();
+    _chromeRevision.dispose();
     _pageController.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
+  }
+
+  void _precacheAround(int index) {
+    if (!mounted || _imageIds.isEmpty) return;
+    final cap = readerViewerBaseDecodeCap(context);
+    for (final delta in const [1, -1, 2, -2]) {
+      final target = index + delta;
+      if (target < 0 || target >= _imageIds.length) continue;
+      final img = widget.store.findById(_imageIds[target]);
+      if (img == null) continue;
+      final file = widget.store.resolveFile(img);
+      if (file == null) continue;
+      final provider = ResizeImage(
+        FileImage(file),
+        width: cap,
+        height: cap,
+        policy: ResizeImagePolicy.fit,
+      );
+      unawaited(precacheImage(provider, context, onError: (_, _) {}));
+    }
   }
 
   bool get _shouldInterceptVolume =>
@@ -593,12 +628,16 @@ class _FavoriteImageGalleryViewerState
 
   @override
   Widget build(BuildContext context) {
-    final current = _currentImage;
     final l10n = AppLocalizations.of(context)!;
     final animDuration = adaptiveDuration(
       context,
       const Duration(milliseconds: 200),
     );
+    final chromeListenable = Listenable.merge([
+      _showChromeNotifier,
+      _currentIndexNotifier,
+      _chromeRevision,
+    ]);
 
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
@@ -611,67 +650,87 @@ class _FavoriteImageGalleryViewerState
         body: Stack(
           fit: StackFit.expand,
           children: [
-            PageView.builder(
-              controller: _pageController,
-              physics: _currentZoomed
-                  ? const NeverScrollableScrollPhysics()
-                  : null,
-              itemCount: _imageIds.length,
-              onPageChanged: (index) {
-                setState(() {
-                  _currentIndex = index;
-                  _currentZoomed = false;
-                });
-              },
-              itemBuilder: (context, index) {
-                final img = widget.store.findById(_imageIds[index]);
-                if (img == null) return const SizedBox.shrink();
-                return _ZoomableGallerySlide(
-                  key: ValueKey('gallery-slide-${img.id}'),
-                  image: img,
-                  file: widget.store.resolveFile(img),
-                  quarterTurns: _quarterTurnsFor(img),
-                  resetSignal: index == _currentIndex ? _resetSignal : 0,
-                  onSingleTap: () => setState(() => _showChrome = !_showChrome),
-                  onZoomChanged: (zoomed) {
-                    if (index == _currentIndex &&
-                        mounted &&
-                        _currentZoomed != zoomed) {
-                      setState(() => _currentZoomed = zoomed);
-                    }
+            RepaintBoundary(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _currentZoomedNotifier,
+                builder: (context, zoomed, _) => PageView.builder(
+                  controller: _pageController,
+                  allowImplicitScrolling: true,
+                  physics: zoomed ? const NeverScrollableScrollPhysics() : null,
+                  itemCount: _imageIds.length,
+                  onPageChanged: (index) {
+                    _currentIndex = index;
+                    _currentZoomed = false;
+                    _precacheAround(index);
                   },
-                );
-              },
+                  itemBuilder: (context, index) {
+                    final img = widget.store.findById(_imageIds[index]);
+                    if (img == null) return const SizedBox.shrink();
+                    return _ZoomableGallerySlide(
+                      key: ValueKey('gallery-slide-${img.id}'),
+                      image: img,
+                      file: widget.store.resolveFile(img),
+                      quarterTurns: _quarterTurnsFor(img),
+                      resetSignal: index == _currentIndex ? _resetSignal : 0,
+                      onSingleTap: () => _showChrome = !_showChrome,
+                      onZoomChanged: (isZoomed) {
+                        if (index == _currentIndex &&
+                            mounted &&
+                            _currentZoomed != isZoomed) {
+                          _currentZoomed = isZoomed;
+                        }
+                      },
+                    );
+                  },
+                ),
+              ),
             ),
             // 顶部悬浮栏
             Positioned(
               top: 0,
               left: 0,
               right: 0,
-              child: IgnorePointer(
-                ignoring: !_showChrome,
-                child: AnimatedOpacity(
-                  duration: animDuration,
-                  opacity: _showChrome ? 1 : 0,
-                  child: _buildTopBar(context, current, l10n),
+              child: RepaintBoundary(
+                child: ListenableBuilder(
+                  listenable: chromeListenable,
+                  builder: (context, _) {
+                    final showChrome = _showChrome;
+                    return IgnorePointer(
+                      ignoring: !showChrome,
+                      child: AnimatedOpacity(
+                        duration: animDuration,
+                        opacity: showChrome ? 1 : 0,
+                        child: _buildTopBar(context, _currentImage, l10n),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
             // 底部出处信息与操作条
-            if (current != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  ignoring: !_showChrome,
-                  child: AnimatedOpacity(
-                    duration: animDuration,
-                    opacity: _showChrome ? 1 : 0,
-                    child: _buildBottomOverlay(context, current, l10n),
-                  ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: RepaintBoundary(
+                child: ListenableBuilder(
+                  listenable: chromeListenable,
+                  builder: (context, _) {
+                    final current = _currentImage;
+                    if (current == null) return const SizedBox.shrink();
+                    final showChrome = _showChrome;
+                    return IgnorePointer(
+                      ignoring: !showChrome,
+                      child: AnimatedOpacity(
+                        duration: animDuration,
+                        opacity: showChrome ? 1 : 0,
+                        child: _buildBottomOverlay(context, current, l10n),
+                      ),
+                    );
+                  },
                 ),
               ),
+            ),
           ],
         ),
       ),
@@ -821,11 +880,10 @@ class _FavoriteImageGalleryViewerState
       if (img.chapterOrVolumeName.isNotEmpty) img.chapterOrVolumeName,
       formatFavoritePageLabel(img, l10n),
     ];
-    final albumNames = [
-      for (final aid in img.albumIds)
-        for (final a in widget.store.albums)
-          if (a.id == aid) a.name,
-    ];
+    final albumNameById = <String, String>{
+      for (final a in widget.store.albums) a.id: a.name,
+    };
+    final albumNames = [for (final aid in img.albumIds) ?albumNameById[aid]];
     final canOpenDetail = img.workPathWord.trim().isNotEmpty;
 
     return DecoratedBox(
@@ -1081,8 +1139,11 @@ class _ZoomableGallerySlide extends StatefulWidget {
 
 class _ZoomableGallerySlideState extends State<_ZoomableGallerySlide> {
   static const _doubleTapScale = 2.5;
+  static const _fullResScaleThreshold = 1.35;
   final _transform = TransformationController();
+  final _useFullResNotifier = ValueNotifier<bool>(false);
   Offset? _doubleTapPosition;
+  bool _lastZoomed = false;
 
   @override
   void initState() {
@@ -1093,6 +1154,9 @@ class _ZoomableGallerySlideState extends State<_ZoomableGallerySlide> {
   @override
   void didUpdateWidget(covariant _ZoomableGallerySlide oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.image.fileName != widget.image.fileName) {
+      _useFullResNotifier.value = false;
+    }
     if (oldWidget.quarterTurns != widget.quarterTurns ||
         oldWidget.resetSignal != widget.resetSignal) {
       _transform.value = Matrix4.identity();
@@ -1103,12 +1167,20 @@ class _ZoomableGallerySlideState extends State<_ZoomableGallerySlide> {
   void dispose() {
     _transform.removeListener(_handleTransformChanged);
     _transform.dispose();
+    _useFullResNotifier.dispose();
     super.dispose();
   }
 
   void _handleTransformChanged() {
-    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.02;
-    widget.onZoomChanged(zoomed);
+    final scale = _transform.value.getMaxScaleOnAxis();
+    if (!_useFullResNotifier.value && scale > _fullResScaleThreshold) {
+      _useFullResNotifier.value = true;
+    }
+    final zoomed = scale > 1.02;
+    if (zoomed != _lastZoomed) {
+      _lastZoomed = zoomed;
+      widget.onZoomChanged(zoomed);
+    }
   }
 
   void _handleDoubleTap() {
@@ -1131,6 +1203,7 @@ class _ZoomableGallerySlideState extends State<_ZoomableGallerySlide> {
   @override
   Widget build(BuildContext context) {
     final file = widget.file;
+    final baseCap = readerViewerBaseDecodeCap(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         return GestureDetector(
@@ -1151,18 +1224,31 @@ class _ZoomableGallerySlideState extends State<_ZoomableGallerySlide> {
                   child: file != null
                       ? AppHero(
                           tag: 'favorite-image-${widget.image.id}',
-                          child: Image.file(
-                            file,
-                            key: ValueKey(
-                              'gallery-file-${widget.image.fileName}',
-                            ),
-                            fit: BoxFit.contain,
-                            gaplessPlayback: true,
-                            errorBuilder: (_, _, _) => const Icon(
-                              Icons.broken_image_outlined,
-                              color: ReaderChrome.onSurfaceSubtle,
-                              size: 56,
-                            ),
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _useFullResNotifier,
+                            builder: (context, fullRes, _) {
+                              final ImageProvider provider = fullRes
+                                  ? FileImage(file)
+                                  : ResizeImage(
+                                      FileImage(file),
+                                      width: baseCap,
+                                      height: baseCap,
+                                      policy: ResizeImagePolicy.fit,
+                                    );
+                              return Image(
+                                image: provider,
+                                key: ValueKey(
+                                  'gallery-file-${widget.image.fileName}',
+                                ),
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) => const Icon(
+                                  Icons.broken_image_outlined,
+                                  color: ReaderChrome.onSurfaceSubtle,
+                                  size: 56,
+                                ),
+                              );
+                            },
                           ),
                         )
                       : const Icon(

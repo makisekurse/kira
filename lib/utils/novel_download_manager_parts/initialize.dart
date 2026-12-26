@@ -34,18 +34,26 @@ extension NovelDownloadManagerInitializePart on NovelDownloadManager {
     var queueReconciled = false;
     if (raw != null) {
       try {
-        final json = jsonMap({'v': jsonDecode(raw)}, 'v');
+        final json = asJsonMap(jsonDecode(raw));
         if (json == null ||
             jsonInt(json, 'version') != 1 ||
             json['tasks'] is! List) {
           throw const FormatException('小说下载队列无效');
         }
         _paused = jsonBool(json, 'paused');
+        final bookVolumes = jsonMap(json, 'book_volumes');
         for (final rawTask in jsonList(json, 'tasks')) {
           try {
-            final json = jsonMap({'v': rawTask}, 'v');
-            if (json == null) throw const FormatException('小说下载任务无效');
-            final task = NovelDownloadTask.fromJson(json);
+            var taskJson = asJsonMap(rawTask);
+            if (taskJson == null) throw const FormatException('小说下载任务无效');
+            if (taskJson['volumes'] == null && bookVolumes != null) {
+              final ref = jsonString(taskJson, 'volumes_ref');
+              final shared = ref.isNotEmpty ? bookVolumes[ref] : null;
+              if (shared is List) {
+                taskJson = <String, dynamic>{...taskJson, 'volumes': shared};
+              }
+            }
+            final task = NovelDownloadTask.fromJson(taskJson);
             final local = store
                 .getLocalNovelInfo(task.pathWord)
                 ?.downloaded[task.volumeId];

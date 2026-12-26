@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 
@@ -77,6 +78,16 @@ class ComicThemeIndex extends ChangeNotifier {
   static const maxComicEntries = 2500;
   static const maxThemeNameEntries = 500;
   static const maxPerSourceBlockedComics = 5000;
+  static const defaultSaveDebounce = Duration(milliseconds: 1500);
+
+  @visibleForTesting
+  static Duration? debugSaveDebounceOverride;
+
+  static Duration get _effectiveSaveDebounce =>
+      debugSaveDebounceOverride ??
+      (Platform.environment.containsKey('FLUTTER_TEST')
+          ? Duration.zero
+          : defaultSaveDebounce);
 
   final LinkedHashMap<String, List<String>> _themesByComic =
       LinkedHashMap<String, List<String>>();
@@ -88,6 +99,7 @@ class ComicThemeIndex extends ChangeNotifier {
   bool _loaded = false;
   Future<void>? _loadFuture;
   bool _writeScheduled = false;
+  Timer? _saveTimer;
   bool _flushing = false;
   bool _dirty = false;
   int _revision = 0;
@@ -501,10 +513,19 @@ class ComicThemeIndex extends ChangeNotifier {
 
   void _scheduleSave({bool core = true}) {
     if (core) _dirty = true;
-    if (_writeScheduled) return;
-    _writeScheduled = true;
-    scheduleMicrotask(() {
-      _writeScheduled = false;
+    final delay = _effectiveSaveDebounce;
+    if (delay <= Duration.zero) {
+      if (_writeScheduled) return;
+      _writeScheduled = true;
+      scheduleMicrotask(() {
+        _writeScheduled = false;
+        unawaited(flush());
+      });
+      return;
+    }
+    _saveTimer?.cancel();
+    _saveTimer = Timer(delay, () {
+      _saveTimer = null;
       unawaited(flush());
     });
   }
@@ -513,6 +534,8 @@ class ComicThemeIndex extends ChangeNotifier {
   ///
   /// 写盘前强制等待初始磁盘读取完成，彻底杜绝冷启动竞态用空内存覆盖旧缓存。
   Future<void> flush() async {
+    _saveTimer?.cancel();
+    _saveTimer = null;
     if (_flushing || (!_dirty && _dirtyBuckets.isEmpty)) return;
     _flushing = true;
     try {
@@ -617,6 +640,8 @@ class ComicThemeIndex extends ChangeNotifier {
 
   @visibleForTesting
   void resetForTest() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
     _themesByComic.clear();
     _themeNames.clear();
     _blockedBuckets.clear();

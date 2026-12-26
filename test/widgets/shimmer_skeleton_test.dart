@@ -73,33 +73,4 @@ void main() {
       expect(find.byType(Card), findsNWidgets(3));
     });
   });
-
-  // ── ComicRowSkeletonList ──────────────────────────────────────────────
-
-  group('ComicRowSkeletonList', () {
-    testWidgets('builds without error inside CustomScrollView', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: CustomScrollView(slivers: [ComicRowSkeletonList()]),
-          ),
-        ),
-      );
-
-      expect(find.byType(ComicRowSkeletonList), findsOneWidget);
-    });
-
-    testWidgets('renders specified count of skeleton cards', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: CustomScrollView(slivers: [ComicRowSkeletonList(count: 3)]),
-          ),
-        ),
-      );
-
-      // Each row item contains a Card
-      expect(find.byType(Card), findsNWidgets(3));
-    });
-  });
 }

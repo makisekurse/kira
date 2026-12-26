@@ -73,7 +73,6 @@ extension _ReaderChain on _ReaderPageState {
     for (final chapter in prunedChapters) {
       _commentCache.remove(chapter.uuid);
       _commentTotalCache.remove(chapter.uuid);
-      _pairingRestarts.remove(chapter.uuid);
       _customSpreadPairs.remove(chapter.uuid);
       final retryPrefix = '${chapter.uuid}:';
       _imageReloadVersions.removeWhere((k, _) => k.startsWith(retryPrefix));

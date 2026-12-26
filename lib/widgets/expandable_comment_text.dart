@@ -27,26 +27,35 @@ class _ExpandableCommentTextState extends State<ExpandableCommentText> {
   static const _maxLines = 3;
   bool _expanded = false;
 
+  Object? _overflowCacheKey;
+  bool _cachedOverflowing = false;
+
   @override
   void didUpdateWidget(covariant ExpandableCommentText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) _expanded = false;
+    if (oldWidget.text != widget.text) {
+      _expanded = false;
+      _overflowCacheKey = null;
+    }
   }
 
   bool _isTextOverflowing(BuildContext context, double maxWidth) {
     if (maxWidth <= 0 || !maxWidth.isFinite) return false;
+    final style = DefaultTextStyle.of(context).style.merge(widget.style);
+    final direction = Directionality.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final key = (widget.text, style, maxWidth, textScaler, direction);
+    if (_overflowCacheKey == key) return _cachedOverflowing;
     final painter = TextPainter(
-      text: TextSpan(
-        text: widget.text,
-        style: DefaultTextStyle.of(context).style.merge(widget.style),
-      ),
-      textDirection: Directionality.of(context),
+      text: TextSpan(text: widget.text, style: style),
+      textDirection: direction,
       maxLines: _maxLines,
-      textScaler: MediaQuery.textScalerOf(context),
+      textScaler: textScaler,
     )..layout(maxWidth: maxWidth);
     final overflowing = painter.didExceedMaxLines;
     painter.dispose();
-    return overflowing;
+    _overflowCacheKey = key;
+    return _cachedOverflowing = overflowing;
   }
 
   @override

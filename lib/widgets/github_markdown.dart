@@ -22,7 +22,7 @@ class GitHubMarkdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blocks = _parseBlocks(data);
+    final blocks = _parseBlocksCached(data);
     if (blocks.isEmpty) return const SizedBox.shrink();
 
     final style = styleSheet ?? githubMarkdownStyleSheet(context);
@@ -39,7 +39,7 @@ class GitHubMarkdown extends StatelessWidget {
               data: text,
               onTapLink: onTapLink ?? _openMarkdownLink,
               styleSheet: style,
-              inlineSyntaxes: [_HighlightSyntax()],
+              inlineSyntaxes: _highlightSyntaxes,
               builders: {_HighlightSyntax.tag: highlightBuilder},
             ),
             _MarkdownAlertBlock(:final type, :final content) => _GitHubAlertBox(
@@ -60,10 +60,8 @@ MarkdownStyleSheet githubMarkdownStyleSheet(
   Color? foreground,
 }) {
   final cs = Theme.of(context).colorScheme;
-  final base = Theme.of(context).textTheme.bodyMedium?.copyWith(
-    color: foreground ?? cs.onSurface,
-    height: 1.48,
-  );
+  final base = Theme.of(context).textTheme.bodyMedium
+      ?.copyWith(color: foreground ?? cs.onSurface, height: 1.48);
 
   return MarkdownStyleSheet(
     p: base,
@@ -107,6 +105,10 @@ class _HighlightSyntax extends md.InlineSyntax {
     return true;
   }
 }
+
+final List<md.InlineSyntax> _highlightSyntaxes = <md.InlineSyntax>[
+  _HighlightSyntax(),
+];
 
 /// 把 [_HighlightSyntax.tag] 元素渲染成实色背景、白色前景的小高亮块。
 /// 背景色取所在警告框的主题色（框外回退值由调用方决定）。
@@ -191,6 +193,18 @@ final _alertStartRegex = RegExp(
   r'^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$',
   caseSensitive: false,
 );
+final _blockquotePrefixRegex = RegExp(r'^\s*>\s?');
+
+String? _cachedBlocksSource;
+List<_MarkdownBlock> _cachedBlocks = const [];
+
+List<_MarkdownBlock> _parseBlocksCached(String data) {
+  if (_cachedBlocksSource == data) return _cachedBlocks;
+  final parsed = _parseBlocks(data);
+  _cachedBlocksSource = data;
+  _cachedBlocks = parsed;
+  return parsed;
+}
 
 List<_MarkdownBlock> _parseBlocks(String data) {
   final lines = data.replaceAll('\r\n', '\n').split('\n');
@@ -227,7 +241,7 @@ List<_MarkdownBlock> _parseBlocks(String data) {
         continue;
       }
       if (!lineTrimmed.startsWith('>')) break;
-      content.add(line.replaceFirst(RegExp(r'^\s*>\s?'), ''));
+      content.add(line.replaceFirst(_blockquotePrefixRegex, ''));
       i++;
     }
     blocks.add(_MarkdownAlertBlock(type: type, content: content.join('\n')));
@@ -295,7 +309,7 @@ class _GitHubAlertBox extends StatelessWidget {
                 strong: styleSheet.p?.copyWith(color: meta.color),
                 a: styleSheet.a?.copyWith(color: meta.color),
               ),
-              inlineSyntaxes: [_HighlightSyntax()],
+              inlineSyntaxes: _highlightSyntaxes,
               builders: {_HighlightSyntax.tag: _HighlightBuilder(meta.color)},
             ),
           ],

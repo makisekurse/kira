@@ -33,14 +33,16 @@ extension DownloadManagerContentDownloadPart on DownloadManager {
     }
   }
 
-  /// 下载章节评论：按用户设置取前 1–5 页，不重新下载已有评论。
+  /// 下载章节评论：按用户设置取前 1–5 页，通过独立串行队列严守页间防限流节奏，不阻塞图片并发。
   Future<({List<ChapterComment> list, int total})> _downloadComments(
     String chapterUuid,
   ) async {
     final loader = _chapterCommentsLoader;
     if (loader != null) return loader(chapterUuid);
-    final data = await _api.manga.getChapterCommentsPages(chapterUuid);
-    return (list: data.list, total: data.total);
+    return _commentFetchQueue.enqueue(() async {
+      final data = await _api.manga.getChapterCommentsPages(chapterUuid);
+      return (list: data.list, total: data.total);
+    });
   }
 
   Future<File> _downloadImage(
@@ -90,18 +92,20 @@ extension DownloadManagerContentDownloadPart on DownloadManager {
     throw HttpException('Image download failed after retries: $lastError');
   }
 
-  String _guessExtensionFromUrl(String imageUrl) {
-    final uri = Uri.parse(imageUrl);
+  String? _extractUrlExtension(Uri uri) {
     final lastSegment = uri.pathSegments.isNotEmpty
         ? uri.pathSegments.last
         : uri.path;
     final dotIndex = lastSegment.lastIndexOf('.');
     if (dotIndex > 0) {
       final ext = lastSegment.substring(dotIndex).toLowerCase();
-      if (RegExp(r'^\.[a-z0-9]{1,5}$').hasMatch(ext)) return ext;
+      if (DownloadManager._urlExtensionPattern.hasMatch(ext)) return ext;
     }
-    return '.jpg';
+    return null;
   }
+
+  String _guessExtensionFromUrl(String imageUrl) =>
+      _extractUrlExtension(Uri.parse(imageUrl)) ?? '.jpg';
 
   Future<File> _downloadImageOnce(
     String imageUrl,
@@ -115,6 +119,10 @@ extension DownloadManagerContentDownloadPart on DownloadManager {
     final response = await request.close().timeout(DownloadManager._timeout);
 
     if (response.statusCode != HttpStatus.ok) {
+      // 排空非 200 响应体，使底层 socket 可归还 Keep-Alive 连接池，避免 429/503 泄漏连接。
+      try {
+        await response.drain<void>().timeout(const Duration(seconds: 3));
+      } catch (_) {}
       throw _ImageStatusException(response.statusCode, uri);
     }
 
@@ -127,7 +135,7 @@ extension DownloadManagerContentDownloadPart on DownloadManager {
     );
     final sink = file.openWrite();
     try {
-      await sink.addStream(response);
+      await sink.addStream(response.timeout(DownloadManager._timeout));
     } finally {
       await sink.close();
     }
@@ -140,19 +148,7 @@ extension DownloadManagerContentDownloadPart on DownloadManager {
         DownloadManager._imageExtensions.containsKey(mimeType)) {
       return DownloadManager._imageExtensions[mimeType]!;
     }
-
-    final lastSegment = uri.pathSegments.isNotEmpty
-        ? uri.pathSegments.last
-        : uri.path;
-    final dotIndex = lastSegment.lastIndexOf('.');
-    if (dotIndex > 0) {
-      final ext = lastSegment.substring(dotIndex).toLowerCase();
-      if (RegExp(r'^\.[a-z0-9]{1,5}$').hasMatch(ext)) {
-        return ext;
-      }
-    }
-
-    return '.jpg';
+    return _extractUrlExtension(uri) ?? '.jpg';
   }
 }
 

@@ -28,10 +28,14 @@ extension DownloadManagerImagePipelinePart on DownloadManager {
 
   /// 取出下一个可领取的页任务；全局暂停或所属章节被暂停时返回 null。
   _ImageJob? _nextImageJob() {
-    if (_paused) return null;
-    for (var i = 0; i < _imageJobs.length; i++) {
-      if (_pausedTaskKeys.contains(_imageJobs[i].run.key)) continue;
-      return _imageJobs.removeAt(i);
+    if (_paused || _imageJobs.isEmpty) return null;
+    if (!_pausedTaskKeys.contains(_imageJobs.first.run.key)) {
+      return _imageJobs.removeFirst();
+    }
+    for (final job in _imageJobs) {
+      if (_pausedTaskKeys.contains(job.run.key)) continue;
+      _imageJobs.remove(job);
+      return job;
     }
     return null;
   }
@@ -42,7 +46,7 @@ extension DownloadManagerImagePipelinePart on DownloadManager {
     _jobWake = null;
   }
 
-  /// 处理单个页任务：下载并记录结果与进度；章节最后一页完成时触发收尾。
+  /// 处理单个页任务：下载并记录结果与进度；章节最后一页完成时释放图片槽位并异步收尾。
   /// 任务被删除（取消）时跳过收尾，由删除流程清理文件。
   Future<void> _processImageJob(_ImageJob job) async {
     final run = job.run;
@@ -84,9 +88,11 @@ extension DownloadManagerImagePipelinePart on DownloadManager {
       total: run.total,
       failed: run.failed,
     );
-    _notifyListeners();
+    _notifyProgressThrottled();
     if (run.remaining <= 0) {
-      await _finalizeChapter(run);
+      run.imagesCompleted = true;
+      _signalScheduler();
+      unawaited(_finalizeChapter(run));
     }
   }
 

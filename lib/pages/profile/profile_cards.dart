@@ -224,11 +224,10 @@ extension _ProfileCards on _ProfilePageState {
               ? Text(
                   l10n.favoriteImagesSubtitleCount(
                     _favoriteImages.imageCount,
-                    _ProfilePageState._formatBytes(_favoriteImages.totalBytes),
+                    formatStorageBytes(_favoriteImages.totalBytes),
                   ),
-                  style: AppTypography.meta(
-                    tt,
-                  )?.copyWith(color: cs.onSurfaceVariant),
+                  style: AppTypography.meta(tt)
+                      ?.copyWith(color: cs.onSurfaceVariant),
                 )
               : null,
           trailing: const Icon(Icons.chevron_right),
@@ -240,10 +239,9 @@ extension _ProfileCards on _ProfilePageState {
           title: Text(l10n.cacheManagementTitle),
           subtitle: cacheBytes != null && cacheBytes > 0
               ? Text(
-                  _ProfilePageState._formatBytes(cacheBytes),
-                  style: AppTypography.meta(
-                    tt,
-                  )?.copyWith(color: cs.onSurfaceVariant),
+                  formatStorageBytes(cacheBytes),
+                  style: AppTypography.meta(tt)
+                      ?.copyWith(color: cs.onSurfaceVariant),
                 )
               : null,
           trailing: const Icon(Icons.chevron_right),

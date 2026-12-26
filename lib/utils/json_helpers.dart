@@ -52,14 +52,20 @@ bool jsonBool(Map<String, dynamic>? json, String key, {bool fallback = false}) {
   return fallback;
 }
 
+/// Coerce a decoded JSON value into `Map<String, dynamic>`, returning `null`
+/// if it is not a `Map`. Zero-copy when [value] is already `Map<String, dynamic>`.
+Map<String, dynamic>? asJsonMap(Object? value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is! Map) return null;
+  return <String, dynamic>{
+    for (final entry in value.entries) entry.key.toString(): entry.value,
+  };
+}
+
 /// Extract a `Map<String, dynamic>` from a JSON map, returning null on failure.
 Map<String, dynamic>? jsonMap(Map<String, dynamic>? json, String key) {
   if (json == null) return null;
-  final value = json[key];
-  if (value is! Map) return null;
-  return Map<String, dynamic>.from(
-    value.map((k, v) => MapEntry(k.toString(), v)),
-  );
+  return asJsonMap(json[key]);
 }
 
 /// Extension to convert an empty string to `null`.

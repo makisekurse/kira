@@ -92,31 +92,84 @@ extension NovelDownloadManagerRunLoopPart on NovelDownloadManager {
                   ?.downloaded[task.volumeId]
                   ?.completed ??
               1;
-          _changed();
+          _progressChanged();
+
+          // 1. 按 stat 长度快速筛选缺失插图，避免对已落盘插图整图重读并算 SHA-256。
+          final pendingUrls = <String>[];
           for (final url in snapshot.imageUrls) {
             _assertCurrent(task, run);
-            final existing = await store.readImageBytes(
+            if (!await store.hasIntactImage(
               task.pathWord,
               task.volumeId,
               url,
-            );
+            )) {
+              pendingUrls.add(url);
+            }
+          }
+
+          // 2. 卷内 4 并发拉取并落盘插图，结束后统一原子刷盘一次卷清单（异常/取消时同样落盘已完成部分）。
+          if (pendingUrls.isNotEmpty) {
+            var cursor = 0;
+            var savedAny = false;
+            Object? firstError;
+            StackTrace? firstStack;
+            final workerCount =
+                pendingUrls.length <
+                    NovelDownloadManager._illustrationConcurrency
+                ? pendingUrls.length
+                : NovelDownloadManager._illustrationConcurrency;
+            try {
+              await Future.wait([
+                for (var w = 0; w < workerCount; w++)
+                  () async {
+                    while (firstError == null) {
+                      if (!_isCurrent(task, run)) return;
+                      final idx = cursor++;
+                      if (idx >= pendingUrls.length) return;
+                      final url = pendingUrls[idx];
+                      try {
+                        final bytes = await _owned(
+                          _loadImage(url, run.cancelToken),
+                          run,
+                        );
+                        _assertCurrent(task, run);
+                        await store.saveImage(
+                          task.pathWord,
+                          task.volumeId,
+                          url,
+                          bytes,
+                          isCurrent: () => _isCurrent(task, run),
+                          flushManifest: false,
+                        );
+                        savedAny = true;
+                        _assertCurrent(task, run);
+                        task.completed = store
+                            .getLocalNovelInfo(task.pathWord)!
+                            .downloaded[task.volumeId]!
+                            .completed;
+                        _progressChanged();
+                      } catch (error, stack) {
+                        firstError ??= error;
+                        firstStack ??= stack;
+                        return;
+                      }
+                    }
+                  }(),
+              ]);
+            } finally {
+              if (savedAny) {
+                try {
+                  await store.flushVolumeManifest(task.pathWord, task.volumeId);
+                } catch (error, stack) {
+                  firstError ??= error;
+                  firstStack ??= stack;
+                }
+              }
+            }
             _assertCurrent(task, run);
-            if (existing != null) continue;
-            final bytes = await _owned(_loadImage(url, run.cancelToken), run);
-            _assertCurrent(task, run);
-            await store.saveImage(
-              task.pathWord,
-              task.volumeId,
-              url,
-              bytes,
-              isCurrent: () => _isCurrent(task, run),
-            );
-            _assertCurrent(task, run);
-            task.completed = store
-                .getLocalNovelInfo(task.pathWord)!
-                .downloaded[task.volumeId]!
-                .completed;
-            _changed();
+            if (firstError != null) {
+              Error.throwWithStackTrace(firstError!, firstStack!);
+            }
           }
           if (task.book.cover.isNotEmpty &&
               store.coverPath(task.pathWord) == null) {

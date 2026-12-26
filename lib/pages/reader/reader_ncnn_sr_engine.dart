@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 
@@ -17,25 +15,6 @@ const int kReaderUpscaleMaxOutputPixels = 12 * 1024 * 1024;
 
 /// 「仅对低清图启用 2×」短边阈值：短边 >= 1200px 视为已高清并跳过超分。
 const int kReaderSrLowResShortEdgeThreshold = 1200;
-
-/// 已超分图像内存 LRU 缓存上限：最多保留 3 张输出，总计不超过 96 MiB RGBA8。
-const int kReaderSrMaxCachedOutputs = 3;
-const int kReaderSrMaxCacheBytes = 96 * 1024 * 1024;
-
-bool isUpscaleImageSizeAllowed(int width, int height, {int scale = 2}) {
-  if (width < 16 || height < 16 || scale < 1 || scale > 4) return false;
-  final outW = width * scale;
-  final outH = height * scale;
-  if (outW > kReaderRestoreMaxDimension || outH > kReaderRestoreMaxDimension) {
-    return false;
-  }
-  if (width * height > kReaderUpscaleMaxInputPixels) return false;
-  if (outW * outH > kReaderUpscaleMaxOutputPixels) return false;
-  return true;
-}
-
-bool isLowResForUpscale(int width, int height) =>
-    math.min(width, height) < kReaderSrLowResShortEdgeThreshold;
 
 class ReaderSuperResRawOutput {
   final Uint8List rgba;
@@ -66,20 +45,6 @@ class ReaderSuperResFileOutput {
     this.tileSize = 0,
     this.heapBudgetMb = 0,
     this.hasAlpha,
-  });
-}
-
-class ReaderSuperResOutput {
-  final ui.Image image;
-  final int elapsedMs;
-  final bool cacheHit;
-  final String backendName;
-
-  const ReaderSuperResOutput({
-    required this.image,
-    required this.elapsedMs,
-    required this.cacheHit,
-    required this.backendName,
   });
 }
 
@@ -123,76 +88,70 @@ abstract interface class ReaderSuperResFileBackend
 
 // ── Native C ABI FFI 签名 ──────────────────────────────────────────────
 
-typedef _NcnnCreateNative =
-    ffi.Pointer<ffi.Void> Function(
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-    );
-typedef _NcnnCreateDart =
-    ffi.Pointer<ffi.Void> Function(
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-    );
+typedef _NcnnCreateNative = ffi.Pointer<ffi.Void> Function(
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _NcnnCreateDart = ffi.Pointer<ffi.Void> Function(
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
 typedef _NcnnIntQueryNative = ffi.Int32 Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnIntQueryDart = int Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnTrimNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
 typedef _NcnnTrimDart = void Function(ffi.Pointer<ffi.Void>);
-typedef _NcnnLoadModelNative =
-    ffi.Int32 Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-    );
-typedef _NcnnLoadModelDart =
-    int Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      int,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-    );
-typedef _NcnnUpscaleNative =
-    ffi.Int32 Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Int32,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Int32,
-      ffi.Pointer<ffi.Int32>,
-      ffi.Int32,
-      ffi.Pointer<ffi.Uint8>,
-      ffi.Size,
-    );
-typedef _NcnnUpscaleDart =
-    int Function(
-      ffi.Pointer<ffi.Void>,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-      ffi.Pointer<ffi.Int32>,
-      int,
-      ffi.Pointer<ffi.Uint8>,
-      int,
-    );
+typedef _NcnnLoadModelNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _NcnnLoadModelDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  int,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
+typedef _NcnnUpscaleNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+  ffi.Pointer<ffi.Int32>,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Size,
+);
+typedef _NcnnUpscaleDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+  ffi.Pointer<ffi.Int32>,
+  int,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
 
 /// 专职串行后台 Isolate：托管 `libkira_ncnn_sr.so`（Vulkan FP16 存储 + 池化显存分配器 + 原子取消 + CPU 回退）。
 class NcnnSuperResBackend implements ReaderSuperResFileBackend {
@@ -681,148 +640,4 @@ void _ncnnWorkerEntry(Map<String, Object?> args) {
       },
     );
   });
-}
-
-/// 协调 ncnn AI 2× 超分推理、内存 LRU、持久化磁盘缓存、低清过滤与多页预热。
-class ReaderSuperResController {
-  final ReaderSuperResBackend _backend;
-  late final ReaderImageProcessCoordinator _coordinator;
-
-  ReaderSuperResController({ReaderSuperResBackend? backend})
-    : _backend = backend ?? NcnnSuperResBackend() {
-    _coordinator = ReaderImageProcessCoordinator(
-      maxOutputs: kReaderSrMaxCachedOutputs,
-      maxBytes: kReaderSrMaxCacheBytes,
-      onGenerationChanged: _backend.notifyGenerationChanged,
-    );
-  }
-
-  String? get unavailableReason => _backend.unavailableReason;
-  String? get activeBackendName => _backend.activeBackendName;
-
-  String _cacheKey(String sourceKey, int width, int height, String modelId) =>
-      '$sourceKey|$width|$height|$modelId';
-
-  ReaderSuperResOutput? peekCached({
-    required String sourceKey,
-    required int width,
-    required int height,
-    required String modelId,
-  }) {
-    final entry = _coordinator.touchCached(
-      _cacheKey(sourceKey, width, height, modelId),
-    );
-    if (entry == null) return null;
-    return ReaderSuperResOutput(
-      image: entry.image.clone(),
-      elapsedMs: 0,
-      cacheHit: true,
-      backendName: entry.backendName,
-    );
-  }
-
-  /// 供图片查看器按 sourceKey 取回已缓存的 AI 超分图（调用方负责 dispose）。
-  ui.Image? peekCachedForViewer(String sourceKey) =>
-      _coordinator.peekCachedForViewer(sourceKey);
-
-  int bumpGeneration() => _coordinator.bumpGeneration();
-
-  Future<ReaderSuperResOutput> upscaleImage({
-    required String sourceKey,
-    required ui.Image sourceImage,
-    required InstalledSrModel model,
-    required bool onlyLowRes,
-  }) async {
-    final width = sourceImage.width;
-    final height = sourceImage.height;
-    if (!isUpscaleImageSizeAllowed(width, height, scale: model.spec.scale)) {
-      throw const ReaderRestoreUnavailableException('too_large');
-    }
-    if (onlyLowRes && !isLowResForUpscale(width, height)) {
-      throw const ReaderRestoreUnavailableException('skipped_high_res');
-    }
-    final result = await _coordinator.processImage(
-      key: _cacheKey(sourceKey, width, height, model.spec.id),
-      sourceKey: sourceKey,
-      sourceImage: sourceImage,
-      unavailableReason: unavailableReason,
-      diskBackendName: () => _backend.activeBackendName ?? 'AI 2×',
-      runBackend: (srcRgba, reqGen) async {
-        final raw = await _backend.upscaleRgba(
-          model: model,
-          srcRgba: srcRgba,
-          width: width,
-          height: height,
-          requestGeneration: reqGen,
-        );
-        return (
-          rgba: raw.rgba,
-          width: raw.width,
-          height: raw.height,
-          backendName: raw.backendName,
-        );
-      },
-    );
-    return ReaderSuperResOutput(
-      image: result.image,
-      elapsedMs: result.elapsedMs,
-      cacheHit: result.cacheHit,
-      backendName: result.backendName,
-    );
-  }
-
-  /// 后台预热（支持多页与「预热本话」）：仅在空闲且未命中内存/磁盘缓存时运行。
-  Future<void> prefetchImage({
-    required String sourceKey,
-    required ui.Image sourceImage,
-    required InstalledSrModel model,
-    required bool onlyLowRes,
-    bool forceDiskWarmup = false,
-  }) {
-    final width = sourceImage.width;
-    final height = sourceImage.height;
-    if (!isUpscaleImageSizeAllowed(width, height, scale: model.spec.scale)) {
-      return Future<void>.value();
-    }
-    if (onlyLowRes && !isLowResForUpscale(width, height)) {
-      return Future<void>.value();
-    }
-    return _coordinator.prefetchImage(
-      key: _cacheKey(sourceKey, width, height, model.spec.id),
-      sourceKey: sourceKey,
-      sourceImage: sourceImage,
-      unavailableReason: unavailableReason,
-      forceDiskWarmup: forceDiskWarmup,
-      diskBackendName: () => _backend.activeBackendName ?? 'AI 2×',
-      runBackend: (srcRgba, reqGen) async {
-        final raw = await _backend.upscaleRgba(
-          model: model,
-          srcRgba: srcRgba,
-          width: width,
-          height: height,
-          requestGeneration: reqGen,
-        );
-        return (
-          rgba: raw.rgba,
-          width: raw.width,
-          height: raw.height,
-          backendName: raw.backendName,
-        );
-      },
-    );
-  }
-
-  Future<void> releaseResources() async {
-    bumpGeneration();
-    clearCache();
-    await _backend.releaseResources();
-  }
-
-  void clearCache() => _coordinator.clearCache();
-
-  Future<void> dispose() async {
-    bumpGeneration();
-    clearCache();
-    await _backend.dispose();
-  }
 }

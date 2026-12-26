@@ -141,10 +141,14 @@ class NovelReaderDocument implements NovelTextDocument {
         ignoreBlankParagraphs: ignoreBlankParagraphs,
       );
 
+  List<double>? _cachedChapterStarts;
+
   /// 章节起点按整卷进度条的 0..1 坐标表示；插图不占正文进度。
   @override
-  List<double> get chapterStarts => itemCount > 1
-      ? [for (final offset in _offsets) offset / (itemCount - 1)]
+  List<double> get chapterStarts => _cachedChapterStarts ??= itemCount > 1
+      ? List.unmodifiable([
+          for (final offset in _offsets) offset / (itemCount - 1),
+        ])
       : const [];
 
   /// 章节起点的原始 item 下标（卷栈换算绝对坐标用）。
@@ -300,14 +304,7 @@ class NovelReaderStack implements NovelTextDocument {
     return low;
   }
 
-  /// 某卷第一个 item 在栈里的下标。
-  int startOfSlot(int slot) => _starts[slot.clamp(0, _starts.length - 1)];
-
-  /// 某卷最后一个 item 在栈里的下标。
-  int endOfSlot(int slot) =>
-      (slot + 1 < _starts.length ? _starts[slot + 1] : itemCount) - 1;
-
-  NovelReaderDocument documentAt(int slot) => volumes[slot].document;
+  List<double>? _cachedChapterStarts;
 
   @override
   int localItemFor(int itemIndex) => itemCount == 0
@@ -323,14 +320,13 @@ class NovelReaderStack implements NovelTextDocument {
       volumes[slotForItem(itemIndex)].document.chapterStarts;
 
   @override
-  List<double> get chapterStarts {
-    if (itemCount <= 1) return const [];
-    return [
-      for (var slot = 0; slot < volumes.length; slot++)
-        for (final offset in volumes[slot].document.chapterOffsets)
-          (_starts[slot] + offset) / (itemCount - 1),
-    ];
-  }
+  List<double> get chapterStarts => _cachedChapterStarts ??= itemCount <= 1
+      ? const []
+      : List.unmodifiable([
+          for (var slot = 0; slot < volumes.length; slot++)
+            for (final offset in volumes[slot].document.chapterOffsets)
+              (_starts[slot] + offset) / (itemCount - 1),
+        ]);
 
   @override
   String volumeIdForItem(int itemIndex) =>

@@ -4,11 +4,19 @@ import '../l10n/app_localizations.dart';
 class TimeFormat {
   TimeFormat._();
 
+  /// Parses a date string (normalizing a space separator to `T`), returning
+  /// `null` on empty or malformed input.
+  static DateTime? tryParse(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    return DateTime.tryParse(trimmed.replaceFirst(' ', 'T'));
+  }
+
   /// Parses a date string and returns relative time; returns input on failure.
   static String relativeOf(String dateStr, AppLocalizations l10n) {
     if (dateStr.isEmpty) return dateStr;
-    final normalized = dateStr.replaceFirst(' ', 'T');
-    final parsed = DateTime.tryParse(normalized);
+    final parsed = tryParse(dateStr);
     if (parsed == null) return dateStr;
     return relative(parsed, l10n);
   }
@@ -27,20 +35,5 @@ class TimeFormat {
       return l10n.relativeTimeMonthsAgo((diff.inDays / 30).floor());
     }
     return l10n.relativeTimeYearsAgo((diff.inDays / 365).floor());
-  }
-
-  /// Locale-agnostic fallback that mirrors [relative] with neutral English
-  /// labels. Used only by places without a context (e.g. background jobs).
-  static String relativeFallback(DateTime time) {
-    final local = time.isUtc ? time.toLocal() : time;
-    final diff = DateTime.now().difference(local);
-    if (diff.isNegative || diff.inSeconds < 60) return 'just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-    if (diff.inHours < 24) return '${diff.inHours} h ago';
-    if (diff.inDays < 30) return '${diff.inDays} d ago';
-    if (diff.inDays < 365) {
-      return '${(diff.inDays / 30).floor()} mo ago';
-    }
-    return '${(diff.inDays / 365).floor()} y ago';
   }
 }

@@ -78,7 +78,7 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
   String? _moreError;
   bool _unauthorized = false;
   bool _showingLoginPrompt = false;
-  bool _showBackToTop = false;
+  final ValueNotifier<bool> _showBackToTop = ValueNotifier<bool>(false);
   bool _showUpdateOnly = false;
   String _ordering = ApiOrdering.datetimeModifier;
   final Set<String> _removing = {};
@@ -113,6 +113,7 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
+    _showBackToTop.dispose();
     _user.removeListener(_onAccountChanged);
     _repo.removeListener(_onShelfInvalidated);
     NovelReadingStore.changes.removeListener(_onReadingHistoryChanged);
@@ -251,7 +252,8 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
     _cacheTime = null;
     _loading = _user.isCopyLoggedIn && !_unauthorized;
     _loadingMore = _refreshing = _forceLoading = false;
-    _failed = _moreFailed = _showBackToTop = false;
+    _failed = _moreFailed = false;
+    _showBackToTop.value = false;
     _loadFuture = null;
     _notifyTotalChanged();
   }
@@ -799,9 +801,12 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
     return Scaffold(
-      floatingActionButton: _showBackToTop
-          ? BackToTopButton(onPressed: _scrollToTop)
-          : null,
+      floatingActionButton: ValueListenableBuilder<bool>(
+        valueListenable: _showBackToTop,
+        builder: (context, show, _) => show
+            ? BackToTopButton(onPressed: _scrollToTop)
+            : const SizedBox.shrink(),
+      ),
       body: !_user.isCopyLoggedIn || _unauthorized
           ? SafeArea(
               child: NovelEmptyView(
@@ -820,8 +825,8 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
                 onNotification: (notification) {
                   if (notification.metrics.axis == Axis.vertical) {
                     final show = notification.metrics.pixels > 400;
-                    if (show != _showBackToTop) {
-                      setState(() => _showBackToTop = show);
+                    if (show != _showBackToTop.value) {
+                      _showBackToTop.value = show;
                     }
                     if (notification.metrics.pixels > 0 &&
                         notification.metrics.pixels >
@@ -860,15 +865,16 @@ class _NovelBookshelfPageState extends ConsumerState<NovelBookshelfPage>
                         ),
                       ),
                     if (_loading)
-                      SliverPadding(
-                        padding: EdgeInsets.symmetric(horizontal: hp),
-                        sliver: SliverGrid(
-                          delegate: SliverChildBuilderDelegate(
-                            (_, _) =>
-                                const ShimmerShell(child: ComicCardSkeleton()),
-                            childCount: 12,
+                      ShimmerShell(
+                        child: SliverPadding(
+                          padding: EdgeInsets.symmetric(horizontal: hp),
+                          sliver: SliverGrid(
+                            delegate: SliverChildBuilderDelegate(
+                              (_, _) => const ComicCardSkeleton(),
+                              childCount: 12,
+                            ),
+                            gridDelegate: _gridDelegate(cardExtent),
                           ),
-                          gridDelegate: _gridDelegate(cardExtent),
                         ),
                       )
                     else if (_failed && _items.isEmpty)

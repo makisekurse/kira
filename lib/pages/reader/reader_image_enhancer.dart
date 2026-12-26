@@ -663,16 +663,18 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
                   ? constraints.maxHeight
                   : image.height.toDouble()),
         );
-        return SizedBox(
-          width: resolvedSize.width,
-          height: resolvedSize.height,
-          child: CustomPaint(
-            painter: _SharpenedImagePainter(
-              image: image,
-              shader: shader,
-              strength: widget.sharpness,
-              fit: widget.fit,
-              alignment: widget.alignment,
+        return RepaintBoundary(
+          child: SizedBox(
+            width: resolvedSize.width,
+            height: resolvedSize.height,
+            child: CustomPaint(
+              painter: _SharpenedImagePainter(
+                image: image,
+                shader: shader,
+                strength: widget.sharpness,
+                fit: widget.fit,
+                alignment: widget.alignment,
+              ),
             ),
           ),
         );
@@ -717,6 +719,8 @@ class _ReaderEnhancedImageState extends State<ReaderEnhancedImage> {
 }
 
 class _SharpenedImagePainter extends CustomPainter {
+  static final Paint _sharedPaint = Paint();
+
   final ui.Image image;
   final ui.FragmentShader shader;
   final double strength;
@@ -736,7 +740,8 @@ class _SharpenedImagePainter extends CustomPainter {
     if (size.isEmpty || image.width <= 0 || image.height <= 0) return;
     final imageSize = Size(image.width.toDouble(), image.height.toDouble());
     final fitted = applyBoxFit(fit, imageSize, size);
-    final dstRect = alignment.inscribe(fitted.destination, Offset.zero & size);
+    final bounds = Offset.zero & size;
+    final dstRect = alignment.inscribe(fitted.destination, bounds);
     if (dstRect.isEmpty) return;
 
     shader.setFloat(0, dstRect.left);
@@ -748,10 +753,21 @@ class _SharpenedImagePainter extends CustomPainter {
     shader.setFloat(6, strength);
     shader.setImageSampler(0, image, filterQuality: FilterQuality.medium);
 
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    canvas.drawRect(dstRect, Paint()..shader = shader);
-    canvas.restore();
+    _sharedPaint.shader = shader;
+    final overflows =
+        dstRect.left < -0.5 ||
+        dstRect.top < -0.5 ||
+        dstRect.right > size.width + 0.5 ||
+        dstRect.bottom > size.height + 0.5;
+    if (overflows) {
+      canvas.save();
+      canvas.clipRect(bounds);
+      canvas.drawRect(dstRect, _sharedPaint);
+      canvas.restore();
+    } else {
+      canvas.drawRect(dstRect, _sharedPaint);
+    }
+    _sharedPaint.shader = null;
   }
 
   @override

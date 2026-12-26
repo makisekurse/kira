@@ -27,14 +27,15 @@ export '../models/novel_download.dart';
 part 'novel_download_manager_parts/initialize.dart';
 part 'novel_download_manager_parts/run_loop.dart';
 
-typedef NovelSnapshotLoader =
-    Future<NovelVolumeSnapshot> Function(
-      String pathWord,
-      String volumeId, {
-      required CancelToken cancelToken,
-    });
-typedef NovelImageLoader =
-    Future<List<int>> Function(String url, {required CancelToken cancelToken});
+typedef NovelSnapshotLoader = Future<NovelVolumeSnapshot> Function(
+  String pathWord,
+  String volumeId, {
+  required CancelToken cancelToken,
+});
+typedef NovelImageLoader = Future<List<int>> Function(
+  String url, {
+  required CancelToken cancelToken,
+});
 
 /// One queue for both provider and legacy callers. Reader access goes straight to
 /// [store]; task cancellation never cancels a shared repository/reader request.
@@ -101,6 +102,10 @@ class NovelDownloadManager extends ChangeNotifier {
   static const queueStateKey = 'download_novel_queue_state_v1';
   static const concurrencyKey = 'download_novel_concurrency';
   static const saveDirectoryKey = 'download_novel_save_directory';
+  static const int _illustrationConcurrency = 4;
+  static const Duration _progressNotifyInterval = Duration(milliseconds: 100);
+  static const Duration _persistDebounceDelay = Duration(milliseconds: 300);
+
   final NovelDownloadStore store;
   final NovelSnapshotLoader? _snapshotLoader;
   final NovelImageLoader? _imageLoader;
@@ -122,6 +127,10 @@ class NovelDownloadManager extends ChangeNotifier {
   final _deleting = <String>{};
   final _deletingBooks = <String>{};
   Future<void> _queueTail = Future.value();
+  Timer? _persistDebounceTimer;
+  bool _persistDirty = false;
+  Timer? _progressNotifyTimer;
+  DateTime _lastProgressNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
   Future<void>? _initializing;
   SharedPreferences? _prefs;
   Listenable? _listeningTo;
@@ -139,7 +148,6 @@ class NovelDownloadManager extends ChangeNotifier {
   /// Unfinished work only; completed downloads remain in [store].
   List<NovelDownloadTask> get tasks => List.unmodifiable(_tasks.values);
   bool get paused => _paused;
-  bool get isInitialized => _initialized;
   bool get isMigrating => _relocating || store.isMigrating;
   bool get isDownloading => _runs.isNotEmpty;
   int get activeCount => _runs.length;
@@ -229,13 +237,6 @@ class NovelDownloadManager extends ChangeNotifier {
     ];
   }
 
-  /// Default and effective roots for the comic directory's reciprocal protection.
-  Future<List<String>> protectedRootPaths() async => [
-    await _defaultRoot(),
-    ?rootPath,
-    ?_customSaveDirectory,
-  ];
-
   Future<void> init() {
     if (_initialized) return Future.value();
     return _initializing ??= _initialize().whenComplete(
@@ -257,8 +258,6 @@ class NovelDownloadManager extends ChangeNotifier {
         NovelDownloadStatus.paused => true,
         _ => false,
       };
-  bool isVolumePaused(String pathWord, String volumeId) =>
-      taskFor(pathWord, volumeId)?.status == NovelDownloadStatus.paused;
 
   /// 本机已保存（含待修复）的卷 id；本地详情页据此判断是否已被整体删除。
   Set<String> localVolumeIds(String pathWord) =>
@@ -323,6 +322,7 @@ class NovelDownloadManager extends ChangeNotifier {
     final source = _identityProvider();
     final sourceEpoch = _readEpoch();
     final selectedIds = selected.map((v) => v.id).toSet();
+    final sharedVolumes = List<NovelVolume>.unmodifiable(volumes);
     for (final volume in volumes) {
       if (!selectedIds.contains(volume.id) ||
           _deletingBooks.contains(book.pathWord)) {
@@ -348,7 +348,7 @@ class NovelDownloadManager extends ChangeNotifier {
       _tasks[key] = NovelDownloadTask(
         book: book,
         volume: volume,
-        volumes: List.unmodifiable(volumes),
+        volumes: sharedVolumes,
         source: _identityProvider(),
         status: _paused
             ? NovelDownloadStatus.paused
@@ -395,6 +395,13 @@ class NovelDownloadManager extends ChangeNotifier {
     refreshIdentity();
     final task = taskFor(pathWord, volumeId);
     if (task == null || task.isComplete || task.isActive) return;
+    _applyResumeToTask(task);
+    await _persist();
+    _notify();
+    _pump();
+  }
+
+  void _applyResumeToTask(NovelDownloadTask task) {
     if (!_matchesSource(task.source)) {
       task.status = NovelDownloadStatus.paused;
       task.error = '请切回此任务的拷贝账号及线路';
@@ -403,22 +410,26 @@ class NovelDownloadManager extends ChangeNotifier {
       task.attempts = 0;
       task.error = null;
     }
-    await _persist();
-    _notify();
-    _pump();
-  }
-
-  Future<void> pauseVolumes(String pathWord, Iterable<String> volumeIds) async {
-    await Future.wait([for (final id in volumeIds) pauseVolume(pathWord, id)]);
   }
 
   Future<void> resumeVolumes(
     String pathWord,
     Iterable<String> volumeIds,
   ) async {
+    await init();
+    _checkAvailable();
+    refreshIdentity();
+    var touched = false;
     for (final id in volumeIds) {
-      await resumeVolume(pathWord, id);
+      final task = taskFor(pathWord, id);
+      if (task == null || task.isComplete || task.isActive) continue;
+      _applyResumeToTask(task);
+      touched = true;
     }
+    if (!touched) return;
+    await _persist();
+    _notify();
+    _pump();
   }
 
   Future<void> pauseDownloads() async {
@@ -454,19 +465,6 @@ class NovelDownloadManager extends ChangeNotifier {
 
   Future<void> retry(String pathWord, String volumeId) =>
       resumeVolume(pathWord, volumeId);
-  Future<void> retryFailed() async {
-    for (final task in tasks) {
-      if ({
-        NovelDownloadStatus.failed,
-        NovelDownloadStatus.partial,
-        NovelDownloadStatus.needsRepair,
-        NovelDownloadStatus.unauthorized,
-        NovelDownloadStatus.locked,
-      }.contains(task.status)) {
-        await retry(task.pathWord, task.volumeId);
-      }
-    }
-  }
 
   Future<void> deleteVolume(String pathWord, String volumeId) async {
     await init();
@@ -502,8 +500,41 @@ class NovelDownloadManager extends ChangeNotifier {
     String pathWord,
     Iterable<String> volumeIds,
   ) async {
-    for (final id in volumeIds.toList()) {
-      await deleteVolume(pathWord, id);
+    await init();
+    _checkAvailable();
+    final targets = <String>[];
+    final lockedKeys = <String>[];
+    for (final id in volumeIds.toSet()) {
+      final key = _key(pathWord, id);
+      if (_deleting.add(key)) {
+        lockedKeys.add(key);
+        targets.add(id);
+      }
+    }
+    if (targets.isEmpty) return;
+    try {
+      for (final key in lockedKeys) {
+        _invalidate(key);
+        _tasks.remove(key);
+      }
+      _notify();
+      await store.waitForWrites();
+      await store.deleteVolumes(pathWord, targets);
+      await _persist();
+      final hasLocalVolumes =
+          store.getLocalNovelInfo(pathWord)?.downloaded.isNotEmpty ?? false;
+      final hasBookTasks = _tasks.values.any(
+        (task) => task.pathWord == pathWord,
+      );
+      if (!hasLocalVolumes && !hasBookTasks) {
+        await store.deleteNovel(pathWord);
+      }
+    } finally {
+      for (final key in lockedKeys) {
+        _deleting.remove(key);
+      }
+      _notify();
+      _pump();
     }
   }
 
@@ -511,17 +542,29 @@ class NovelDownloadManager extends ChangeNotifier {
     await init();
     _checkAvailable();
     if (!_deletingBooks.add(pathWord)) return;
+    final lockedKeys = <String>[];
     try {
-      final ids = <String>{
-        ...?store.getLocalNovelInfo(pathWord)?.downloaded.keys,
-        for (final task in tasks)
-          if (task.pathWord == pathWord) task.volumeId,
-      };
-      await deleteVolumes(pathWord, ids);
+      final taskKeys = [
+        for (final task in _tasks.values)
+          if (task.pathWord == pathWord) task.id,
+      ];
+      for (final key in taskKeys) {
+        if (_deleting.add(key)) lockedKeys.add(key);
+        _invalidate(key);
+        _tasks.remove(key);
+      }
+      _notify();
+      await store.waitForWrites();
+      // 直接整本删除，仅触发 1 次根清单 fsync，彻底消除按卷 N 次写盘。
       await store.deleteNovel(pathWord);
+      await _persist();
     } finally {
+      for (final key in lockedKeys) {
+        _deleting.remove(key);
+      }
       _deletingBooks.remove(pathWord);
       _notify();
+      _pump();
     }
   }
 
@@ -636,18 +679,91 @@ class NovelDownloadManager extends ChangeNotifier {
         (!_disposed && !_paused && queuedCount > 0 && !isMigrating)) {
       await Future<void>.delayed(const Duration(milliseconds: 1));
     }
+    if (_persistDebounceTimer != null) {
+      _persistDebounceTimer!.cancel();
+      _persistDebounceTimer = null;
+      if (_persistDirty) {
+        await _persist().catchError((Object error, StackTrace stack) {
+          _log(error, stack);
+        });
+      }
+    }
     await store.waitForWrites();
     await _queueTail;
   }
 
-  Future<void> _persist() {
+  Map<String, dynamic> _encodeQueuePayload() {
+    final taskList = _tasks.values.toList(growable: false);
+    // 同一本书多个任务共享同一份 ≥2 卷目录时，在根级 book_volumes 去重存储，
+    // 消除 N 卷队列 O(N²) 体积膨胀，同时保持单卷/异构目录完全无损兼容。
+    final sharedVolumesByBook = <String, List<NovelVolume>>{};
+    final sharedCounts = <String, int>{};
+    for (final task in taskList) {
+      if (task.volumes.length < 2) continue;
+      final existing = sharedVolumesByBook[task.pathWord];
+      if (existing == null) {
+        sharedVolumesByBook[task.pathWord] = task.volumes;
+        sharedCounts[task.pathWord] = 1;
+      } else if (_sameVolumeList(existing, task.volumes)) {
+        sharedCounts[task.pathWord] = (sharedCounts[task.pathWord] ?? 1) + 1;
+      } else {
+        sharedCounts[task.pathWord] = -1;
+      }
+    }
+    final dedupedBooks = <String, List<Map<String, dynamic>>>{
+      for (final entry in sharedVolumesByBook.entries)
+        if ((sharedCounts[entry.key] ?? 0) >= 2)
+          entry.key: [for (final v in entry.value) v.toJson()],
+    };
+    final serializedTasks = <Map<String, dynamic>>[];
+    for (final task in taskList) {
+      final json = task.toJson();
+      if (dedupedBooks.containsKey(task.pathWord)) {
+        json.remove('volumes');
+        json['volumes_ref'] = task.pathWord;
+      }
+      serializedTasks.add(json);
+    }
+    return {
+      'version': 1,
+      'paused': _paused,
+      if (dedupedBooks.isNotEmpty) 'book_volumes': dedupedBooks,
+      'tasks': serializedTasks,
+    };
+  }
+
+  static bool _sameVolumeList(List<NovelVolume> a, List<NovelVolume> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) return false;
+    }
+    return true;
+  }
+
+  Future<void> _persist({bool immediate = true}) {
+    if (!immediate) {
+      _persistDirty = true;
+      _persistDebounceTimer ??= Timer(_persistDebounceDelay, () {
+        _persistDebounceTimer = null;
+        if (_persistDirty && !_disposed) {
+          unawaited(
+            _persist().catchError((Object error, StackTrace st) {
+              _log(error, st);
+            }),
+          );
+        }
+      });
+      return _queueTail;
+    }
+
+    _persistDebounceTimer?.cancel();
+    _persistDebounceTimer = null;
+    _persistDirty = false;
+
     final next = _queueTail.then((_) async {
       if (_prefs == null) return;
-      final data = jsonEncode({
-        'version': 1,
-        'paused': _paused,
-        'tasks': _tasks.values.map((t) => t.toJson()).toList(),
-      });
+      final data = jsonEncode(_encodeQueuePayload());
       if (!await _prefs!.setString(queueStateKey, data)) {
         throw StateError('小说下载队列保存失败');
       }
@@ -671,8 +787,35 @@ class NovelDownloadManager extends ChangeNotifier {
     );
   }
 
+  void _progressChanged() {
+    _notifyProgressThrottled();
+    unawaited(
+      _persist(immediate: false).catchError((Object error, StackTrace stack) {
+        _log(error, stack);
+      }),
+    );
+  }
+
   void _notify() {
+    _progressNotifyTimer?.cancel();
+    _progressNotifyTimer = null;
+    _lastProgressNotifyAt = DateTime.now();
     if (!_disposed) notifyListeners();
+  }
+
+  void _notifyProgressThrottled() {
+    if (_disposed) return;
+    final now = DateTime.now();
+    final elapsed = now.difference(_lastProgressNotifyAt);
+    if (elapsed >= _progressNotifyInterval) {
+      _notify();
+      return;
+    }
+    _progressNotifyTimer ??= Timer(_progressNotifyInterval - elapsed, () {
+      _progressNotifyTimer = null;
+      _lastProgressNotifyAt = DateTime.now();
+      if (!_disposed) notifyListeners();
+    });
   }
 
   void _checkAvailable() {
@@ -695,6 +838,19 @@ class NovelDownloadManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    _progressNotifyTimer?.cancel();
+    _progressNotifyTimer = null;
+    if (_persistDebounceTimer != null) {
+      _persistDebounceTimer!.cancel();
+      _persistDebounceTimer = null;
+      if (_persistDirty) {
+        unawaited(
+          _persist().catchError((Object error, StackTrace st) {
+            _log(error, st);
+          }),
+        );
+      }
+    }
     _disposed = true;
     _listeningTo?.removeListener(refreshIdentity);
     for (final run in _runs.values) {

@@ -108,9 +108,6 @@ class ComicDetailPage extends StatefulWidget {
 }
 
 class _ComicDetailPageState extends State<ComicDetailPage> {
-  static const _continueReadingNameMaxLength = 10;
-  static const _nextChapterNameMaxLength = 10;
-
   final _api = ApiClient();
   late final _repo = ComicDetailRepository(widget.pathWord);
   final _downloads = DownloadManager();
@@ -180,6 +177,55 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   /// 这部漫画在「图片收藏」中的图片数量。
   int _favoriteImageCount = 0;
 
+  Object? _lastDownloadSignature;
+  Object? _lastSrQueueSignature;
+  Object? _lastFilterSettingsSignature;
+
+  Object _captureDownloadSignature() {
+    final pathWord = widget.pathWord;
+    var tasksHash = 0;
+    for (final task in _downloads.tasks) {
+      if (task.pathWord != pathWord) continue;
+      tasksHash = Object.hash(
+        tasksHash,
+        task.chapterUuid,
+        task.status,
+        task.progress?.completed,
+        task.progress?.total,
+      );
+    }
+    return (
+      _downloads.completedRevision,
+      _downloads.pendingCountForComic(pathWord),
+      tasksHash,
+    );
+  }
+
+  Object _captureSrQueueSignature() {
+    final pathWord = widget.pathWord;
+    var tasksHash = 0;
+    for (final task in _srQueue.batchTasks) {
+      if (task.comicPathWord != pathWord) continue;
+      tasksHash = Object.hash(
+        tasksHash,
+        task.chapterUuid,
+        task.status,
+        task.computedPages,
+        task.cacheHitPages,
+        task.skippedHighResPages,
+        task.failedPages,
+        task.totalPages,
+      );
+    }
+    return (_srQueue.activeTaskCountForComic(pathWord), tasksHash);
+  }
+
+  Object _captureFilterSettingsSignature() => (
+    _generalSettings.comicFilterRevision,
+    _picaSettings.hideEntry,
+    _picaSettings.effectiveImageRoute,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -193,6 +239,9 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
     _officialLastBrowseName = widget.lastBrowseName;
     _lastBrowseId = widget.lastBrowseId;
     _lastBrowseName = widget.lastBrowseName;
+    _lastDownloadSignature = _captureDownloadSignature();
+    _lastSrQueueSignature = _captureSrQueueSignature();
+    _lastFilterSettingsSignature = _captureFilterSettingsSignature();
     _downloads.addListener(_handleDownloadChanged);
     _bookmarkStore.addListener(_handleBookmarkChanged);
     _favoriteImageStore.addListener(_handleFavoriteImagesChanged);
@@ -219,22 +268,44 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   }
 
   void _handleFilterSettingsChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final next = _captureFilterSettingsSignature();
+    if (next == _lastFilterSettingsSignature) return;
+    _lastFilterSettingsSignature = next;
+    setState(() {});
   }
 
   void _handleSrQueueChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final next = _captureSrQueueSignature();
+    if (next == _lastSrQueueSignature) return;
+    _lastSrQueueSignature = next;
+    setState(() {});
   }
 
   void _handleSrCacheChanged() {
     unawaited(_loadSrCachedCounts());
   }
 
+  bool _sameSrCacheInfo(
+    Map<String, SrChapterCacheInfo> a,
+    Map<String, SrChapterCacheInfo> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      final other = b[entry.key];
+      if (other == null || other.maxPages != entry.value.maxPages) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Future<void> _loadSrCachedCounts() async {
     final info = await _srQueue.diskCache.scanComicChapterCacheInfo(
       widget.pathWord,
     );
-    if (!mounted) return;
+    if (!mounted || _sameSrCacheInfo(_srChapterCacheInfo, info)) return;
     setState(() => _srChapterCacheInfo = info);
   }
 
@@ -245,7 +316,9 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
 
   void _handleBookmarkChanged() {
     if (!mounted) return;
-    setState(() => _bookmarkGrouped = _bookmarkStore.hasGroup(widget.pathWord));
+    final next = _bookmarkStore.hasGroup(widget.pathWord);
+    if (next == _bookmarkGrouped) return;
+    setState(() => _bookmarkGrouped = next);
   }
 
   Future<void> _loadFavoriteImageCount() async {
@@ -319,7 +392,11 @@ class _ComicDetailPageState extends State<ComicDetailPage> {
   }
 
   void _handleDownloadChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final next = _captureDownloadSignature();
+    if (next == _lastDownloadSignature) return;
+    _lastDownloadSignature = next;
+    setState(() {});
   }
 
   Future<void> _loadLocalHistory({String? group}) async {

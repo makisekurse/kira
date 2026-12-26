@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -204,10 +205,17 @@ class ReadingHistory {
       group: group,
       fallbackToLegacy: group == defaultGroup,
     );
-    final readChapterUuids = <String>{
-      ...?existing?.readChapterUuids,
-      ...entry.readChapterUuids,
-    }.toList()..sort();
+    final existingUuids = existing?.readChapterUuids;
+    final List<String> readChapterUuids;
+    if (existingUuids != null &&
+        entry.readChapterUuids.every(existingUuids.contains)) {
+      readChapterUuids = existingUuids.toList(growable: false);
+    } else {
+      readChapterUuids = <String>{
+        ...?existingUuids,
+        ...entry.readChapterUuids,
+      }.toList()..sort();
+    }
     final data = jsonEncode({
       if (group != null && group.isNotEmpty) 'group': group,
       if (entry.comicName.isNotEmpty)
@@ -321,34 +329,52 @@ class ReadingHistory {
   >
   readBookshelfSummariesForComics(Iterable<String> pathWords) async {
     final wanted = pathWords.toSet();
+    if (wanted.isEmpty) {
+      return (
+        readChapterIds: const <String, Set<String>>{},
+        latestChapterNames: const <String, String>{},
+      );
+    }
+    if (_pending.isEmpty && _serialQueue.isIdle) {
+      final prefs = await SharedPreferences.getInstance();
+      if (_pending.isEmpty && _serialQueue.isIdle) {
+        return _readBookshelfSummariesSync(prefs, wanted);
+      }
+    }
     await flush();
-    return _enqueue((prefs) {
-      _ensureKeyIndex(prefs);
-      final chapters = <String, Set<String>>{};
-      final latestRecords = <String, ReadingRecord>{};
-      for (final pathWord in wanted) {
-        final keys = _cachedKeysByComic[pathWord];
-        if (keys == null) continue;
-        for (final key in keys) {
-          final record = _readKey(prefs, key);
-          if (record == null) continue;
-          chapters
-              .putIfAbsent(pathWord, () => <String>{})
-              .addAll(record.readChapterUuids);
-          if (record.chapterName.trim().isNotEmpty) {
-            final current = latestRecords[pathWord];
-            if (current == null || _isRecordNewer(record, current)) {
-              latestRecords[pathWord] = record;
-            }
+    return _enqueue((prefs) => _readBookshelfSummariesSync(prefs, wanted));
+  }
+
+  static ({
+    Map<String, Set<String>> readChapterIds,
+    Map<String, String> latestChapterNames,
+  })
+  _readBookshelfSummariesSync(SharedPreferences prefs, Set<String> wanted) {
+    _ensureKeyIndex(prefs);
+    final chapters = <String, Set<String>>{};
+    final latestRecords = <String, ReadingRecord>{};
+    for (final pathWord in wanted) {
+      final keys = _cachedKeysByComic[pathWord];
+      if (keys == null) continue;
+      for (final key in keys) {
+        final record = _readKey(prefs, key);
+        if (record == null) continue;
+        chapters
+            .putIfAbsent(pathWord, () => <String>{})
+            .addAll(record.readChapterUuids);
+        if (record.chapterName.trim().isNotEmpty) {
+          final current = latestRecords[pathWord];
+          if (current == null || _isRecordNewer(record, current)) {
+            latestRecords[pathWord] = record;
           }
         }
       }
-      final latestChapterNames = <String, String>{
-        for (final entry in latestRecords.entries)
-          entry.key: entry.value.chapterName.trim(),
-      };
-      return (readChapterIds: chapters, latestChapterNames: latestChapterNames);
-    });
+    }
+    final latestChapterNames = <String, String>{
+      for (final entry in latestRecords.entries)
+        entry.key: entry.value.chapterName.trim(),
+    };
+    return (readChapterIds: chapters, latestChapterNames: latestChapterNames);
   }
 
   /// 获取全库最近更新的阅读记录,用于「继续阅读」入口。

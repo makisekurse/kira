@@ -595,13 +595,6 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
     // 宽屏（横屏 / 桌面窗口）每组书签卡片两列并排，窄屏保持单列。
     final twoColumn =
         ScreenLayout.contentWidth(screenWidth) >= ScreenLayout.wideBreakpoint;
-    // 两列各自堆叠：组卡片高度随书签条数变化，按行配对会在矮的一侧留白。
-    final (leftColumn, rightColumn) = twoColumn
-        ? ScreenLayout.splitTwoColumns(
-            groups.length,
-            (index) => groups[index].value.length + 1,
-          )
-        : (const <int>[], const <int>[]);
     // 「搜不到」和「一条书签都没有」要分开：否则搜索无结果会被误读成书签丢了。
     final searching = widget.query.trim().isNotEmpty;
 
@@ -646,18 +639,6 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
       );
     }
 
-    /// 一列内的组卡片，纵向堆叠，卡片间距与单列一致。
-    Widget bookmarkColumn(List<int> indices) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final index in indices)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: groupCard(index),
-          ),
-      ],
-    );
-
     Widget swipeHint() => Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Center(
@@ -688,20 +669,31 @@ class _ComicBookmarksPageState extends State<_ComicBookmarksPage>
                     ),
                   )
                 : twoColumn
-                ? ListView(
+                ? ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(hp, 8, hp, 24),
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: bookmarkColumn(leftColumn)),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(child: bookmarkColumn(rightColumn)),
-                        ],
-                      ),
-                      swipeHint(),
-                    ],
+                    itemCount: (groups.length + 1) ~/ 2 + 1,
+                    itemBuilder: (context, rowIndex) {
+                      final rowCount = (groups.length + 1) ~/ 2;
+                      if (rowIndex == rowCount) return swipeHint();
+                      final leftIdx = rowIndex * 2;
+                      final rightIdx = leftIdx + 1;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: groupCard(leftIdx)),
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(
+                              child: rightIdx < groups.length
+                                  ? groupCard(rightIdx)
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   )
                 : ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -742,6 +734,7 @@ class _BookmarkCover extends StatelessWidget {
         child: coverUrl.isNotEmpty
             ? CoverImage(
                 url: coverUrl,
+                width: 56,
                 placeholder: _placeholder(cs),
                 errorWidget: _placeholder(cs, error: true),
               )

@@ -133,15 +133,21 @@ extension UserManagerAccountReconciliation on UserManager {
   Future<void> _initCopyAccounts({
     required bool persistMigrations,
     required int revision,
+    SharedPreferences? prefs,
+    ({List<SavedCredential> credentials, bool hasRecord})? initialCredentials,
   }) async {
     final secure = SecureCredentialStore();
-    final prefs = await SharedPreferences.getInstance();
-    final previousRecord = await secure.readCredentialsRecord();
-    final previousCredentials = await secure.readCredentials();
-    final credentialsCleared =
-        previousCredentials.isEmpty && await secure.hasCredentialsRecord();
+    final storage = prefs ?? await SharedPreferences.getInstance();
+    String? previousRecord;
+    Future<String?> ensurePreviousRecord() async =>
+        previousRecord ??= await secure.readCredentialsRecord();
+    final previousCredentials =
+        initialCredentials?.credentials ?? await secure.readCredentials();
+    final hasRecord =
+        initialCredentials?.hasRecord ?? await secure.hasCredentialsRecord();
+    final credentialsCleared = previousCredentials.isEmpty && hasRecord;
     final previousProfile = {
-      for (final key in UserManager._profileKeys) key: prefs.getString(key),
+      for (final key in UserManager._profileKeys) key: storage.getString(key),
     };
     final active = currentCredential;
     final currentWithPassword = _currentWithPassword;
@@ -165,8 +171,8 @@ extension UserManagerAccountReconciliation on UserManager {
         for (final entry in previousProfile.entries) {
           await _requireAccountWrite(
             entry.value == null
-                ? prefs.remove(entry.key)
-                : prefs.setString(entry.key, entry.value!),
+                ? storage.remove(entry.key)
+                : storage.setString(entry.key, entry.value!),
           );
         }
       }
@@ -215,6 +221,7 @@ extension UserManagerAccountReconciliation on UserManager {
                 jsonEncode(
                   savedMerge.accounts.map((c) => c.toJson()).toList(),
                 )) {
+          await ensurePreviousRecord();
           credentialsTouched = true;
           await secure.writeCredentials(savedMerge.accounts);
         }

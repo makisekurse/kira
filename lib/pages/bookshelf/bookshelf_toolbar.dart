@@ -131,7 +131,7 @@ extension _BookshelfToolbar on _BookshelfPageState {
                         horizontal: AppSpacing.sm,
                         vertical: AppSpacing.sm,
                       ),
-                      border: OutlineInputBorder(
+                      border: const OutlineInputBorder(
                         borderRadius: AppRadius.fullR,
                         borderSide: BorderSide.none,
                       ),
@@ -197,9 +197,8 @@ extension _BookshelfToolbar on _BookshelfPageState {
                         height: 32,
                         child: Text(
                           _cacheTimeLabel,
-                          style: AppTypography.meta(
-                            tt,
-                          )?.copyWith(color: cs.onSurfaceVariant),
+                          style: AppTypography.meta(tt)
+                              ?.copyWith(color: cs.onSurfaceVariant),
                         ),
                       ),
                     PopupMenuItem<_BookshelfMenuAction>(

@@ -6,9 +6,12 @@ part of '../user_manager.dart';
 
 extension UserManagerCommentPart on UserManager {
   Future<void> unblockCommentUser(String rawKey) async {
-    _commentBlockedUsers = _commentBlockedUsers
+    final next = _commentBlockedUsers
         .where((e) => e != rawKey)
         .toList(growable: true);
+    if (next.length == _commentBlockedUsers.length) return;
+    _commentBlockedUsers = next;
+    _rebuildCommentBlockedUsersIndex();
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
@@ -18,7 +21,9 @@ extension UserManagerCommentPart on UserManager {
   }
 
   Future<void> clearCommentBlockedUsers() async {
+    if (_commentBlockedUsers.isEmpty) return;
     _commentBlockedUsers = const [];
+    _rebuildCommentBlockedUsersIndex();
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(UserManager._keyCommentBlockedUsers);
@@ -26,6 +31,7 @@ extension UserManagerCommentPart on UserManager {
 
   Future<void> setCommentBlockwords(List<String> list) async {
     _commentBlockwords = List.from(list);
+    _rebuildCommentBlockwordsIndex();
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
@@ -38,6 +44,7 @@ extension UserManagerCommentPart on UserManager {
     final trimmed = word.trim();
     if (trimmed.isEmpty || _commentBlockwords.contains(trimmed)) return;
     _commentBlockwords = [..._commentBlockwords, trimmed];
+    _rebuildCommentBlockwordsIndex();
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
@@ -47,9 +54,12 @@ extension UserManagerCommentPart on UserManager {
   }
 
   Future<void> removeCommentBlockword(String word) async {
-    _commentBlockwords = _commentBlockwords
+    final next = _commentBlockwords
         .where((e) => e != word)
         .toList(growable: true);
+    if (next.length == _commentBlockwords.length) return;
+    _commentBlockwords = next;
+    _rebuildCommentBlockwordsIndex();
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
@@ -59,13 +69,16 @@ extension UserManagerCommentPart on UserManager {
   }
 
   Future<void> clearCommentBlockwords() async {
+    if (_commentBlockwords.isEmpty) return;
     _commentBlockwords = const [];
+    _rebuildCommentBlockwordsIndex();
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(UserManager._keyCommentBlockwords);
   }
 
   Future<void> setCommentBlockGroupSpam(bool value) async {
+    if (_commentBlockGroupSpam == value) return;
     _commentBlockGroupSpam = value;
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();

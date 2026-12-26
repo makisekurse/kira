@@ -116,7 +116,7 @@ class _CopyMangaListPageState extends State<CopyMangaListPage>
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final gridDelegate = comicGridDelegate(
       ScreenLayout.cardExtent(screenWidth),
@@ -188,9 +188,8 @@ class _CopyMangaListPageState extends State<CopyMangaListPage>
                   child: LoadMoreFooter(
                     loading: loadingMore,
                     onPressed: loadMoreComicPage,
-                    label: AppLocalizations.of(
-                      context,
-                    )!.loadMoreProgress(listOffset, listTotal),
+                    label: AppLocalizations.of(context)!
+                        .loadMoreProgress(listOffset, listTotal),
                     detail: loadMoreError,
                     horizontalPadding: hp,
                   ),

@@ -79,7 +79,7 @@ class PicaLoginPromptView extends StatelessWidget {
           padding: const EdgeInsets.all(AppSpacing.xl),
           child: Card(
             color: cs.surfaceBright,
-            shape: RoundedRectangleBorder(borderRadius: AppRadius.lgR),
+            shape: const RoundedRectangleBorder(borderRadius: AppRadius.lgR),
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.xl),
               child: Column(

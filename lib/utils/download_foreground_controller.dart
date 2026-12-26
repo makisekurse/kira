@@ -188,15 +188,24 @@ class DownloadForegroundController extends ChangeNotifier {
       ? composeActivityText(l10n, activity)
       : _composeComicText(l10n, activity);
 
-  void attach() {
+  void attach({bool deferInitialSync = false}) {
     if (_attached || !_supported) return;
     _attached = true;
     activeInstance = this;
     final diag = _diagnosticsGateway;
     diag?.setTaskDataCallback(_handleTaskData);
     _listenable.addListener(_onChanged);
-    unawaited(refreshDiagnostics());
-    unawaited(sync());
+    void runInitial() {
+      if (!_attached) return;
+      unawaited(refreshDiagnostics());
+      unawaited(sync());
+    }
+
+    if (deferInitialSync) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => runInitial());
+    } else {
+      runInitial();
+    }
   }
 
   @visibleForTesting

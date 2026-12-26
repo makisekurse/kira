@@ -13,7 +13,6 @@ import 'app_dio.dart';
 import 'app_logger.dart';
 import 'app_platform.dart';
 import 'json_helpers.dart';
-import 'time_format.dart';
 import 'toast.dart';
 
 enum AssetPlatform {
@@ -79,13 +78,6 @@ class ReleaseAsset {
     if (size >= mb) return '${(size / mb).toStringAsFixed(1)} MB';
     if (size >= kb) return '${(size / kb).toStringAsFixed(1)} KB';
     return '$size B';
-  }
-
-  /// Relative description of build time. Falls back to "just now" when
-  /// no [AppLocalizations] is provided (e.g. tests).
-  String relativeCreatedLabel(AppLocalizations? l10n) {
-    if (l10n == null) return TimeFormat.relativeFallback(createdAt);
-    return TimeFormat.relative(createdAt, l10n);
   }
 
   /// 文件名是否带 [abi] 标识（如 arm64-v8a / x86_64）。
@@ -434,9 +426,8 @@ class AppUpdateService {
 
   /// Parses internal version like `1.1.3+205` into [major, minor, patch, build].
   static List<int> _parseVersionFromName(String name) {
-    final match = RegExp(
-      r'(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?\+(\d+)',
-    ).firstMatch(name);
+    final match = RegExp(r'(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?\+(\d+)')
+        .firstMatch(name);
     if (match == null) return const [];
     return [
       int.tryParse(match.group(1)!) ?? 0,

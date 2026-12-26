@@ -70,7 +70,7 @@ class _FontPickerDialogState extends State<_FontPickerDialog> {
                 decoration: InputDecoration(
                   hintText: l10n.appearanceSearchFont,
                   prefixIcon: const Icon(Icons.search),
-                  border: OutlineInputBorder(borderRadius: AppRadius.mdR),
+                  border: const OutlineInputBorder(borderRadius: AppRadius.mdR),
                   isDense: true,
                 ),
                 onChanged: (v) => setState(() => _query = v.trim()),
@@ -119,9 +119,9 @@ class _FontPickerDialogState extends State<_FontPickerDialog> {
                               color: selected ? cs.primary : null,
                             ),
                             title: Text(l10n.appearanceSystemDefault),
-                            onTap: () => Navigator.of(
-                              context,
-                            ).pop(const _FontPickResult.defaultFont()),
+                            onTap: () =>
+                                Navigator.of(context)
+                                    .pop(const _FontPickResult.defaultFont()),
                           );
                         }
                         final name = filtered[i - 1];
@@ -134,9 +134,9 @@ class _FontPickerDialogState extends State<_FontPickerDialog> {
                             color: selected ? cs.primary : null,
                           ),
                           title: Text(name),
-                          onTap: () => Navigator.of(
-                            context,
-                          ).pop(_FontPickResult.named(name)),
+                          onTap: () =>
+                              Navigator.of(context)
+                                  .pop(_FontPickResult.named(name)),
                         );
                       },
                     );

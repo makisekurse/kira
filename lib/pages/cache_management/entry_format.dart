@@ -97,9 +97,26 @@ extension _CacheEntryFormat on _CacheManagementPageState {
     });
   }
 
-  String _formatValue(_CacheEntry entry) {
+  static final _whitespaceRe = RegExp(r'\s+');
+
+  Future<String> _resolveEntryValue(_CacheEntry entry) async {
+    final path = entry.filePath;
+    if (path != null && path.isNotEmpty) {
+      final raw = await AppStorage.cache.readFileEntryRaw(path);
+      return _formatRawValue(entry, raw ?? entry.value);
+    }
+    return _formatValue(entry);
+  }
+
+  String _formatValue(_CacheEntry entry) => _formatRawValue(entry, entry.value);
+
+  String _formatRawValue(_CacheEntry entry, Object? rawValue) {
     final revealSensitive = _revealedSensitiveKeys.contains(entry.key);
-    final displayValue = _displayValue(entry, revealSensitive: revealSensitive);
+    final displayValue = _displayValue(
+      entry,
+      rawValue: rawValue,
+      revealSensitive: revealSensitive,
+    );
     const encoder = JsonEncoder.withIndent('  ');
     if (displayValue is String) return displayValue;
     if (displayValue is num || displayValue is bool || displayValue == null) {
@@ -108,8 +125,12 @@ extension _CacheEntryFormat on _CacheManagementPageState {
     return encoder.convert(displayValue);
   }
 
-  Object? _displayValue(_CacheEntry entry, {required bool revealSensitive}) {
-    final decoded = _decodeValue(entry.value);
+  Object? _displayValue(
+    _CacheEntry entry, {
+    required Object? rawValue,
+    required bool revealSensitive,
+  }) {
+    final decoded = _decodeValue(rawValue);
     final value = entry.category == _CacheCategory.persistentCache
         ? _decodeCachePayload(decoded)
         : decoded;
@@ -188,7 +209,27 @@ extension _CacheEntryFormat on _CacheManagementPageState {
   }
 
   String _preview(_CacheEntry entry) {
-    final value = _formatValue(entry).replaceAll(RegExp(r'\s+'), ' ').trim();
+    final revealSensitive = _revealedSensitiveKeys.contains(entry.key);
+    if (entry.sensitive && !revealSensitive) {
+      return '••••••';
+    }
+    final snippet = entry.previewSnippet;
+    if (snippet != null && snippet.isNotEmpty) {
+      final compact = snippet.replaceAll(_whitespaceRe, ' ').trim();
+      if (compact.length <= 80) return compact;
+      return '${compact.substring(0, 80)}...';
+    }
+    final raw = entry.value;
+    if (raw is String && raw.length > 512 && !entry.sensitive) {
+      final head = raw.substring(0, 240);
+      final lower = head.toLowerCase();
+      if (!lower.contains('password') && !lower.contains('token')) {
+        final compact = head.replaceAll(_whitespaceRe, ' ').trim();
+        if (compact.length <= 80) return compact;
+        return '${compact.substring(0, 80)}...';
+      }
+    }
+    final value = _formatValue(entry).replaceAll(_whitespaceRe, ' ').trim();
     if (value.length <= 80) return value;
     return '${value.substring(0, 80)}...';
   }

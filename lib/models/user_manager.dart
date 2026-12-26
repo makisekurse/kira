@@ -60,7 +60,6 @@ class UserManager extends ChangeNotifier {
   CopyAccountStore get copyAccount => _copyAccount;
   String? get copyToken => copyAccount.token;
   bool get isCopyLoggedIn => copyAccount.isLoggedIn;
-  bool get isPicaLoggedIn => pica.isLoggedIn;
 
   // ── Backward-compat constant re-exports ────────────────────────────
   // These delegate to the canonical definitions in each sub-store so
@@ -151,9 +150,6 @@ class UserManager extends ChangeNotifier {
   String? _savedPassword;
   List<SavedCredential> _savedCredentials = [];
 
-  /// Free-form note attached to the COPY account the next login creates
-  /// (「这是谁的账号」). Not a credential: safe to persist in the record.
-  String _copyAccountLabel = '';
   String _desktopFontFamily = '';
   String _bookshelfOrdering = ApiOrdering.datetimeUpdated;
   // 横向滚动模式下图片相对视口高度的缩放档位，1.0 = 填满高度。
@@ -322,6 +318,44 @@ class UserManager extends ChangeNotifier {
   List<String> get commentBlockwords => List.unmodifiable(_commentBlockwords);
   bool get commentBlockGroupSpam => _commentBlockGroupSpam;
 
+  Set<String> _blockedUserIds = const {};
+  Set<String> _blockedUserNames = const {};
+  List<String> _commentBlockwordsLower = const [];
+
+  void _rebuildCommentBlockedUsersIndex() {
+    if (_commentBlockedUsers.isEmpty) {
+      _blockedUserIds = const {};
+      _blockedUserNames = const {};
+      return;
+    }
+    final ids = <String>{};
+    final names = <String>{};
+    for (final raw in _commentBlockedUsers) {
+      final sep = raw.indexOf('|');
+      if (sep < 0) {
+        if (raw.isNotEmpty) ids.add(raw);
+        continue;
+      }
+      final bId = raw.substring(0, sep);
+      final bName = raw.substring(sep + 1);
+      if (bId.isNotEmpty) ids.add(bId);
+      if (bName.isNotEmpty) names.add(bName);
+    }
+    _blockedUserIds = ids;
+    _blockedUserNames = names;
+  }
+
+  void _rebuildCommentBlockwordsIndex() {
+    if (_commentBlockwords.isEmpty) {
+      _commentBlockwordsLower = const [];
+      return;
+    }
+    _commentBlockwordsLower = [
+      for (final word in _commentBlockwords)
+        if (word.isNotEmpty) word.toLowerCase(),
+    ];
+  }
+
   // ── 屏蔽判定与屏蔽用户写入 ────────────────────────────────────────────
   // 这几个成员留在类体（而非 UserManagerCommentPart 扩展）是因为扩展成员
   // 静态解析、无法被测试假体覆写；各评论区对其有真实的多态需求。
@@ -329,26 +363,15 @@ class UserManager extends ChangeNotifier {
   /// `entry` 格式：`userId|userName`（userId 可为空字符串，userName 作为兜底标识）。
   bool isCommentUserBlocked(String userId, String userName) {
     if (userId.isEmpty && userName.isEmpty) return false;
-    for (final raw in _commentBlockedUsers) {
-      final sep = raw.indexOf('|');
-      if (sep < 0) {
-        if (userId.isNotEmpty && raw == userId) return true;
-        continue;
-      }
-      final bId = raw.substring(0, sep);
-      final bName = raw.substring(sep + 1);
-      if (userId.isNotEmpty && bId == userId) return true;
-      if (userId.isEmpty && userName.isNotEmpty && bName == userName) {
-        return true;
-      }
-    }
-    return false;
+    if (userId.isNotEmpty) return _blockedUserIds.contains(userId);
+    return _blockedUserNames.contains(userName);
   }
 
   Future<void> blockCommentUser(String userId, String userName) async {
     final key = '$userId|$userName';
-    if (_commentBlockedUsers.any((e) => e == key)) return;
+    if (_commentBlockedUsers.contains(key)) return;
     _commentBlockedUsers = [..._commentBlockedUsers, key];
+    _rebuildCommentBlockedUsersIndex();
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
@@ -359,11 +382,10 @@ class UserManager extends ChangeNotifier {
 
   /// 评论内容是否命中任一屏蔽词（大小写不敏感）。
   bool isCommentBlockedByWord(String content) {
-    if (_commentBlockwords.isEmpty || content.isEmpty) return false;
+    if (_commentBlockwordsLower.isEmpty || content.isEmpty) return false;
     final lower = content.toLowerCase();
-    for (final word in _commentBlockwords) {
-      if (word.isEmpty) continue;
-      if (lower.contains(word.toLowerCase())) return true;
+    for (final word in _commentBlockwordsLower) {
+      if (lower.contains(word)) return true;
     }
     return false;
   }
@@ -378,6 +400,7 @@ class UserManager extends ChangeNotifier {
   }
 
   Future<void> setCommentBlockNoRemind(bool value) async {
+    if (_commentBlockNoRemind == value) return;
     _commentBlockNoRemind = value;
     _notifyListeners();
     final prefs = await SharedPreferences.getInstance();
@@ -499,10 +522,13 @@ class UserManager extends ChangeNotifier {
 
   @override
   void dispose() {
+    general.removeListener(_onSubStoreChanged);
     reader.removeListener(_onSubStoreChanged);
+    novelStatus.removeListener(_onSubStoreChanged);
     comment.removeListener(_onSubStoreChanged);
     theme.removeListener(_onSubStoreChanged);
     network.removeListener(_onSubStoreChanged);
+    pica.removeListener(_onSubStoreChanged);
     copyAccount.removeListener(_onCopyAccountChanged);
     super.dispose();
   }

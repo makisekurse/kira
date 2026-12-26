@@ -738,9 +738,8 @@ class _WebViewLoginPageState extends ConsumerState<WebViewLoginPage> {
                 ),
                 child: Text(
                   l10n.profileWebLoginHint,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ),
               if (_error != null)
@@ -753,9 +752,8 @@ class _WebViewLoginPageState extends ConsumerState<WebViewLoginPage> {
                   ),
                   child: Text(
                     _error!,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: cs.onErrorContainer),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: cs.onErrorContainer),
                   ),
                 ),
               Expanded(
@@ -779,7 +777,9 @@ class _WebViewLoginPageState extends ConsumerState<WebViewLoginPage> {
                 color: cs.scrim.withValues(alpha: 0.4),
                 child: Center(
                   child: Card(
-                    shape: RoundedRectangleBorder(borderRadius: AppRadius.lgR),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: AppRadius.lgR,
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.all(AppSpacing.xxl),
                       child: Column(

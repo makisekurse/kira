@@ -62,8 +62,6 @@ abstract final class ComicContentFilter {
   /// 自动补页请求间的温和节流间隔；测试可置为 [Duration.zero]。
   static Duration autoFillDelay = const Duration(milliseconds: 200);
 
-  static final RegExp _pureAsciiWord = RegExp(r'^[a-z0-9]+$');
-
   /// 常见题材搜索同义联想，仅用于标签选择器的搜索定位，不改变实际屏蔽匹配规则。
   static const Map<String, List<String>> _tagSearchSynonyms = {
     'bl': ['danmei', '耽美', '男同', '腐', 'yaoi', 'boyslove'],
@@ -108,22 +106,7 @@ abstract final class ComicContentFilter {
 
   static List<({String kw, bool isAscii, String display})> _compileKeywords(
     GeneralSettings store,
-  ) {
-    final normalizedKeywords = store.comicBlockedNormalizedKeywords;
-    if (normalizedKeywords.isEmpty) return const [];
-    final rawKeywords = store.comicBlockedKeywords;
-    return [
-      for (var i = 0; i < normalizedKeywords.length; i++)
-        if (normalizedKeywords[i].isNotEmpty)
-          (
-            kw: normalizedKeywords[i],
-            isAscii: _pureAsciiWord.hasMatch(normalizedKeywords[i]),
-            display: i < rawKeywords.length
-                ? rawKeywords[i]
-                : normalizedKeywords[i],
-          ),
-    ];
-  }
+  ) => store.comicBlockedCompiledKeywords;
 
   static Set<String> _normalizeExempt(Set<String> exemptThemePathWords) {
     if (exemptThemePathWords.isEmpty) return const <String>{};

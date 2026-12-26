@@ -277,7 +277,7 @@ extension DownloadManagerQueriesPart on DownloadManager {
 
     try {
       final raw = await metadataFile.readAsString();
-      final decoded = jsonMap({'value': jsonDecode(raw)}, 'value');
+      final decoded = asJsonMap(jsonDecode(raw));
       if (decoded == null) {
         await _removeDownloadedChapter(
           pathWord,
@@ -287,12 +287,13 @@ extension DownloadManagerQueriesPart on DownloadManager {
         return null;
       }
 
+      final chapterDir = _chapterDirectory(pathWord, chapterUuid);
       final paths = jsonList(decoded, 'contents').map((value) {
         final stored = value?.toString() ?? '';
         return DownloadedFilePath.resolve(
               stored,
               rootPath: _rootDirectory!.path,
-              directoryPath: _chapterDirectory(pathWord, chapterUuid).path,
+              directoryPath: chapterDir.path,
               relocateIOSContainer: AppPlatform.isIOS,
             ) ??
             '';
@@ -303,13 +304,15 @@ extension DownloadManagerQueriesPart on DownloadManager {
       });
       // 部分下载章节：失败页的 contents 为空串、文件不存在，属正常；
       // 但 manifest 标记为已下载的页若文件丢失则视为损坏，清理。
+      final existingFiles = await _listExistingChapterFiles(chapterDir);
       final failed =
           _manifest[pathWord]?[chapterUuid]?.failedIndices.toSet() ??
           const <int>{};
       for (var i = 0; i < detail.contents.length; i++) {
         if (failed.contains(i)) continue;
-        final p = detail.contents[i];
-        if (p.isEmpty || !await File(p).exists()) {
+        final filePath = detail.contents[i];
+        if (filePath.isEmpty ||
+            !existingFiles.contains(p.normalize(p.absolute(filePath)))) {
           await _removeDownloadedChapter(
             pathWord,
             chapterUuid,

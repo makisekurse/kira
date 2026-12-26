@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,10 +13,12 @@ import '../api/api_client.dart';
 import '../models/chapter.dart';
 import '../models/chapter_comment.dart';
 import '../models/comic.dart';
+import '../models/download_activity_snapshot.dart';
 import 'app_logger.dart';
 import 'app_platform.dart';
 import 'downloaded_file_path.dart';
 import 'json_helpers.dart';
+import 'serial_async_queue.dart';
 
 part 'download_manager_parts/models.dart';
 part 'download_manager_parts/task_control.dart';
@@ -73,6 +78,13 @@ class DownloadManager extends ChangeNotifier {
   static const _comicMetaFileName = 'comic.json';
   static const _coverFileName = 'cover';
   static const Duration _timeout = Duration(seconds: 20);
+  static const Duration _progressNotifyInterval = Duration(milliseconds: 100);
+  static const Duration _persistDebounceDelay = Duration(milliseconds: 300);
+  static const Duration _comicTouchCoalesceInterval = Duration(seconds: 3);
+  static const int _isolateJsonThreshold = 64 * 1024;
+
+  static final RegExp _unsafePathChars = RegExp(r'[<>:"/\\|?*]');
+  static final RegExp _urlExtensionPattern = RegExp(r'^\.[a-z0-9]{1,5}$');
 
   /// 单张图片下载失败时的最大重试次数（不含首次）。
   static const int _imageMaxRetries = 2;
@@ -103,10 +115,14 @@ class DownloadManager extends ChangeNotifier {
   static const int _minImageConcurrency = 1;
   static const int _maxImageConcurrency = 32;
 
-  /// 在飞章节数上限。页任务按章节顺序进入全局队列：前面的章节优先
+  /// 图片阶段在飞章节数上限。页任务按章节顺序进入全局队列：前面的章节优先
   /// 占用 worker，有剩余立刻派发给后面的章节，不闲置并发额度；
   /// 多持有 1 个在飞章节用于预取详情，消除章节间的请求空窗。
   static const int _maxChaptersInFlight = 2;
+
+  /// 图片已落盘、仅在等待章节评论与元数据收尾的章节数上限，避免评论页间
+  /// 防限流休眠占满图片调度槽位，同时约束待收尾章节的内存与评论排队深度。
+  static const int _maxFinalizingRuns = 4;
 
   /// 是否下载章节评论的持久化键。
   static const _keyDownloadComments = 'download_chapter_comments';
@@ -153,14 +169,23 @@ class DownloadManager extends ChangeNotifier {
   bool _processing = false;
   Future<void>? _initFuture;
   Directory? _rootDirectory;
+  int _completedRevision = 0;
 
-  // 正在下载（详情拉取中或图片在飞）的章节任务 key。
+  /// 已完成下载清单（初始化、章节完成、删除或导入）变更时的单调递增版本号；
+  /// 图片进度 tick 绝不递增，供只关心完成态的页面跳过高频进度重建。
+  int get completedRevision => _completedRevision;
+
+  void _bumpCompletedRevision() {
+    _completedRevision++;
+  }
+
+  // 正在下载（详情拉取中、图片在飞或评论收尾中）的章节任务 key。
   final Set<String> _activeKeys = {};
 
   // 正在下载章节的实时进度，key 同 [_activeKeys]。
   final Map<String, ChapterDownloadProgress> _activeProgress = {};
 
-  // 在飞章节运行态，最多 [_maxChaptersInFlight] 个。
+  // 在飞章节运行态（含图片在飞与评论收尾阶段）。
   final Map<String, _ChapterRun> _activeRuns = {};
 
   // 用户单独暂停的章节任务 key。
@@ -176,20 +201,40 @@ class DownloadManager extends ChangeNotifier {
   bool _paused = false;
 
   // 全局图片任务队列，跨章节共享 worker 池，章节尾部不再闲置并发额度。
-  final List<_ImageJob> _imageJobs = [];
+  final Queue<_ImageJob> _imageJobs = Queue<_ImageJob>();
   Completer<void>? _jobWake;
+
+  // 章节评论独立串行拉取队列：与图片 worker 解耦，同时严守页间防限流节奏。
+  final SerialAsyncQueue _commentFetchQueue = SerialAsyncQueue();
 
   // 章节调度器的等待点集合；任何章节完成/失败/新任务入队都会唤醒。
   final List<Completer<void>> _schedulerWaits = [];
   bool _schedulerDone = false;
 
-  // 持久化写入尾链，保证旧快照不会在新快照之后完成并覆盖新状态。
-  Future<void> _queueStateWriteTail = Future.value();
-  Future<void> _manifestWriteTail = Future.value();
+  // 进度通知 100ms 尾沿节流，消除高并发逐图通知风暴。
+  Timer? _progressNotifyTimer;
+  DateTime _lastProgressNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // 持久化合并写入状态（coalescing dirty write），避免高频每话全量 fsync 写放大。
+  Timer? _queueStateDebounceTimer;
+  bool _queueStateWriteInFlight = false;
+  bool _queueStateDirty = false;
+  Completer<void>? _queueStateCurrentWaiter;
+  Completer<void>? _queueStateNextWaiter;
+
+  Timer? _manifestDebounceTimer;
+  bool _manifestWriteInFlight = false;
+  bool _manifestDirty = false;
+  Completer<void>? _manifestCurrentWaiter;
+  Completer<void>? _manifestNextWaiter;
+
   Future<void> _deleteWriteTail = Future.value();
   final Map<String, Future<void>> _comicMetadataWriteTails = {};
   final Map<String, Future<void>> _chapterMetadataWriteTails = {};
   final Map<String, LocalComicInfo?> _comicInfoCache = {};
+  final Map<String, DateTime> _lastComicTouchAt = {};
+  final Set<String> _dirtyComicTouches = {};
+  int _comicPreloadGeneration = 0;
 
   int _batchSucceeded = 0;
 
@@ -205,9 +250,63 @@ class DownloadManager extends ChangeNotifier {
   /// 最近一次批量下载的失败汇总；无失败或已被清除/替换时为 null。
   DownloadBatchSummary? get lastBatchSummary => _lastBatchSummary;
 
-  /// extension part 文件里的成员不是 DownloadManager 自身的成员，不能直接调用受
-  /// 保护的 [notifyListeners]，统一经由这个转发方法。
-  void _notifyListeners() => notifyListeners();
+  /// 立即通知监听者（用于状态跳变），同时清除挂起的节流进度定时器。
+  void _notifyListeners() {
+    _progressNotifyTimer?.cancel();
+    _progressNotifyTimer = null;
+    _lastProgressNotifyAt = DateTime.now();
+    notifyListeners();
+  }
+
+  /// 图片进度专用的 100ms 尾沿节流通知，防止高并发下载时每秒触发数十次全树重建。
+  void _notifyProgressThrottled() {
+    final now = DateTime.now();
+    final elapsed = now.difference(_lastProgressNotifyAt);
+    if (elapsed >= _progressNotifyInterval) {
+      _notifyListeners();
+      return;
+    }
+    _progressNotifyTimer ??= Timer(_progressNotifyInterval - elapsed, () {
+      _progressNotifyTimer = null;
+      _lastProgressNotifyAt = DateTime.now();
+      notifyListeners();
+    });
+  }
+
+  /// O(1) 级活动统计快照，供前台保活服务直接读取，无需每次遍历整条队列分配 [tasks]。
+  DownloadActivitySnapshot get activity {
+    if (_paused || _queue.isEmpty) {
+      return const DownloadActivitySnapshot();
+    }
+    var active = 0;
+    var pausedCount = 0;
+    var done = 0;
+    var total = 0;
+    for (final key in _pausedTaskKeys) {
+      if (_queuedKeys.contains(key)) pausedCount++;
+    }
+    for (final key in _activeKeys) {
+      if (!_queuedKeys.contains(key) || _pausedTaskKeys.contains(key)) {
+        continue;
+      }
+      active++;
+      final progress = _activeProgress[key];
+      if (progress != null) {
+        done += progress.completed;
+        total += progress.total;
+      }
+    }
+    final pending = (_queue.length - active - pausedCount).clamp(
+      0,
+      _queue.length,
+    );
+    return DownloadActivitySnapshot(
+      active: active,
+      pending: pending,
+      completed: done,
+      total: total,
+    );
+  }
 
   bool get isBusy =>
       _queuedKeys.isNotEmpty ||
@@ -254,7 +353,7 @@ class DownloadManager extends ChangeNotifier {
     run.terminated = true;
     run.complete();
     unawaited(_persistQueueState());
-    notifyListeners();
+    _notifyListeners();
     _signalScheduler();
     _wakeImageWorkers();
   }
@@ -266,7 +365,7 @@ class DownloadManager extends ChangeNotifier {
     _activeProgress.remove(run.key);
     run.terminated = true;
     run.complete();
-    notifyListeners();
+    _notifyListeners();
     _signalScheduler();
   }
 
@@ -393,37 +492,118 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
-  /// 批量删除队列任务并删除已下载文件，内部逐个调用 [deleteQueuedChapter]。
+  /// 批量删除队列任务并删除已下载文件：按漫画分组批量清理，仅执行一次清单与队列落盘。
   ///
-  /// [onProgress] 在每个任务删除完成后回调（已完成数, 总数）。
+  /// [onProgress] 在每组任务删除完成后回调（已完成数, 总数）。
   Future<void> deleteQueuedChapters(
     Iterable<({String pathWord, String chapterUuid})> keys, {
     void Function(int completed, int total)? onProgress,
   }) async {
+    if (!_initialized) await init();
     final list = <({String pathWord, String chapterUuid})>[];
     final seen = <String>{};
     for (final key in keys) {
-      final id = '${key.pathWord}|||${key.chapterUuid}';
+      final id = _taskKey(key.pathWord, key.chapterUuid);
       if (seen.add(id)) list.add(key);
     }
-    var completed = 0;
+    if (list.isEmpty) return;
+
+    final grouped = <String, Set<String>>{};
+    final lockedKeys = <String>[];
+    for (final item in list) {
+      final key = _taskKey(item.pathWord, item.chapterUuid);
+      if (_deletingTaskKeys.add(key)) {
+        lockedKeys.add(key);
+        grouped
+            .putIfAbsent(item.pathWord, () => <String>{})
+            .add(item.chapterUuid);
+      }
+    }
+    if (grouped.isEmpty) {
+      onProgress?.call(list.length, list.length);
+      return;
+    }
+
+    var completed = list.length - lockedKeys.length;
     Object? firstError;
     StackTrace? firstStack;
-    for (final key in list) {
-      try {
-        await deleteQueuedChapter(key.pathWord, key.chapterUuid);
-      } catch (e, st) {
-        firstError ??= e;
-        firstStack ??= st;
-        unawaited(
-          AppLogger.instance.recordWarning(
-            'Delete queued chapter failed: ${key.pathWord}/${key.chapterUuid}',
-            stackTrace: st,
-          ),
-        );
+    final previous = _deleteWriteTail;
+    final done = Completer<void>();
+    _deleteWriteTail = done.future;
+
+    try {
+      await previous;
+      for (final entry in grouped.entries) {
+        final pathWord = entry.key;
+        final chapterUuids = entry.value;
+        try {
+          await _bulkDeleteChaptersForComic(
+            pathWord,
+            chapterUuids,
+            deletingWholeComic: false,
+            waitDeleteTail: false,
+          );
+          final excludedKeys = {
+            for (final uuid in chapterUuids) _taskKey(pathWord, uuid),
+          };
+          final hasOtherTask =
+              _queue.any(
+                (task) =>
+                    task.pathWord == pathWord &&
+                    !excludedKeys.contains(
+                      _taskKey(task.pathWord, task.chapter.uuid),
+                    ),
+              ) ||
+              _activeRuns.values.any(
+                (run) =>
+                    run.task.pathWord == pathWord &&
+                    !excludedKeys.contains(run.key),
+              ) ||
+              _deletingTaskKeys.any((key) {
+                if (excludedKeys.contains(key)) return false;
+                return _decodeTaskKey(key).pathWord == pathWord;
+              });
+          if (!hasOtherTask && (_manifest[pathWord]?.isEmpty ?? true)) {
+            final prepare = _comicPrepares[pathWord];
+            if (prepare != null) {
+              try {
+                await prepare;
+              } catch (e, st) {
+                unawaited(AppLogger.instance.recordWarning(e, stackTrace: st));
+              }
+            }
+            if ((_manifest[pathWord]?.isEmpty ?? true) &&
+                !_queue.any((task) => task.pathWord == pathWord) &&
+                !_activeRuns.values.any(
+                  (run) => run.task.pathWord == pathWord,
+                )) {
+              await _removeLocalComic(pathWord);
+            }
+          }
+        } catch (e, st) {
+          firstError ??= e;
+          firstStack ??= st;
+          unawaited(
+            AppLogger.instance.recordWarning(
+              'Delete queued chapters failed for $pathWord: $e',
+              stackTrace: st,
+            ),
+          );
+        }
+        completed += chapterUuids.length;
+        onProgress?.call(completed, list.length);
       }
-      completed++;
-      onProgress?.call(completed, list.length);
+      _bumpCompletedRevision();
+      await _persistManifest();
+      await _persistQueueState();
+    } finally {
+      for (final key in lockedKeys) {
+        _deletingTaskKeys.remove(key);
+      }
+      if (!done.isCompleted) done.complete();
+      _notifyListeners();
+      _signalScheduler();
+      _wakeImageWorkers();
     }
     if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
   }
@@ -466,11 +646,12 @@ class DownloadManager extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     if (_processing || isBusy) {
       _applyScalarSettings(prefs);
-      notifyListeners();
+      _notifyListeners();
       return;
     }
     await _loadFromPrefs(prefs);
-    notifyListeners();
+    _bumpCompletedRevision();
+    _notifyListeners();
     _ensureProcessing();
   }
 
@@ -478,7 +659,7 @@ class DownloadManager extends ChangeNotifier {
   /// or touching local manifests when applying just the two scalar preferences.
   Future<void> reloadScalarSettings() async {
     _applyScalarSettings(await SharedPreferences.getInstance());
-    notifyListeners();
+    _notifyListeners();
   }
 
   /// 应用与运行态无关的标量设置,任何时刻都安全。
@@ -672,6 +853,19 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  /// 单次列举章节目录下的现有文件集合（归一化绝对路径），供 O(1) 校验存在性，
+  /// 替代逐页串行 `await File(p).exists()`。
+  Future<Set<String>> _listExistingChapterFiles(Directory chapterDir) async {
+    final existing = <String>{};
+    if (!await chapterDir.exists()) return existing;
+    await for (final entity in chapterDir.list(followLinks: false)) {
+      if (entity is File) {
+        existing.add(p.normalize(p.absolute(entity.path)));
+      }
+    }
+    return existing;
+  }
+
   /// 从已存在的 chapter.json 读取各页本地路径，未下载的页返回 null。
   Future<List<String?>> _loadExistingPaths(
     String pathWord,
@@ -684,19 +878,22 @@ class DownloadManager extends ChangeNotifier {
     }
     try {
       final raw = await file.readAsString();
-      final decoded = jsonMap({'value': jsonDecode(raw)}, 'value');
+      final decoded = asJsonMap(jsonDecode(raw));
       if (decoded == null) return List<String?>.filled(total, null);
       final contents = jsonList(decoded, 'contents');
+      final chapterDir = _chapterDirectory(pathWord, chapterUuid);
+      final existingFiles = await _listExistingChapterFiles(chapterDir);
       final result = List<String?>.filled(total, null);
       for (var i = 0; i < total && i < contents.length; i++) {
         final stored = contents[i]?.toString() ?? '';
         final resolved = DownloadedFilePath.resolve(
           stored,
           rootPath: _rootDirectory!.path,
-          directoryPath: _chapterDirectory(pathWord, chapterUuid).path,
+          directoryPath: chapterDir.path,
           relocateIOSContainer: AppPlatform.isIOS,
         );
-        if (resolved != null && await File(resolved).exists()) {
+        if (resolved != null &&
+            existingFiles.contains(p.normalize(p.absolute(resolved)))) {
           result[i] = resolved;
         }
       }
@@ -711,29 +908,8 @@ class DownloadManager extends ChangeNotifier {
       .where((segment) => segment.isNotEmpty)
       .join(Platform.pathSeparator);
 
-  Future<void> _writeTextFileAtomically(File file, String contents) async {
-    await file.parent.create(recursive: true);
-    final temporary = File(
-      '${file.path}.tmp.${DateTime.now().microsecondsSinceEpoch}',
-    );
-    try {
-      await temporary.writeAsString(contents, flush: true);
-      try {
-        await temporary.rename(file.path);
-      } on FileSystemException {
-        // Some Windows file systems do not replace an existing target on
-        // rename. Keep the temporary write, then use the portable fallback.
-        if (await file.exists()) await file.delete();
-        await temporary.rename(file.path);
-      }
-    } finally {
-      try {
-        if (await temporary.exists()) await temporary.delete();
-      } catch (e, st) {
-        unawaited(AppLogger.instance.recordWarning(e, stackTrace: st));
-      }
-    }
-  }
+  Future<void> _writeTextFileAtomically(File file, String contents) =>
+      atomicWriteString(file, contents);
 
   Future<void> _writeSerializedText(
     Map<String, Future<void>> tails,
@@ -766,7 +942,7 @@ class DownloadManager extends ChangeNotifier {
   static String safePathSegment(String segment) => _safePathSegment(segment);
 
   static String _safePathSegment(String segment) {
-    final sanitized = segment.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_').trim();
+    final sanitized = segment.replaceAll(_unsafePathChars, '_').trim();
     return sanitized.isEmpty ? 'unknown' : sanitized;
   }
 

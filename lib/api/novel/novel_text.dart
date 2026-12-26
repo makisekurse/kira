@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:charset/charset.dart' show gbk;
 
@@ -7,6 +9,8 @@ import '../../models/novel.dart';
 /// The server's txt_encoding, not the CDN's Content-Type, determines encoding.
 class NovelText {
   const NovelText._();
+
+  static const int isolateThreshold = 32 * 1024;
 
   /// GB18030 four-byte ranges from WHATWG index-gb18030-ranges.txt:
   /// (pointer, codepoint). Pointer = first four-byte index of that run.
@@ -86,34 +90,91 @@ class NovelText {
         : text;
   }
 
+  /// 对 >32KB 正文在后台 Isolate 解码，避免大体积 GBK/GB18030 阻塞 UI 主线程。
+  static Future<String> decodeAsync(List<int> bytes, String encoding) {
+    if (bytes.length < isolateThreshold) {
+      return Future<String>.value(decode(bytes, encoding));
+    }
+    final payload = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+    return Isolate.run(() => decode(payload, encoding));
+  }
+
+  /// 对 >32KB 正文在后台 Isolate 分章并解码数字字符实体。
+  static Future<NovelVolumeContent> parseAsync(
+    NovelVolumeDetail detail,
+    String text,
+  ) {
+    if (text.length < isolateThreshold) {
+      return Future<NovelVolumeContent>.value(parse(detail, text));
+    }
+    return Isolate.run(() => parse(detail, text));
+  }
+
+  /// 零堆分配行号边界校验：仅扫描换行符计数并与目录 `[start_lines, end_lines)` 核验，
+  /// 与 [parse] 校验语义 100% 等价，消除快照校验阶段构造并丢弃整卷段落数组的开销。
+  static void validateLineBounds(NovelVolumeDetail detail, String text) {
+    final lineCount = _countSplitLines(text);
+    for (final (index, entry) in detail.volume.contents.indexed) {
+      if (!entry.isText) continue;
+      final start = entry.startLines;
+      final end = entry.endLines;
+      if (start < 0 || end < start || end > lineCount) {
+        throw FormatException('正文目录行号超出范围（条目 $index）');
+      }
+    }
+  }
+
+  /// 与 `text.split(_lineBreakPattern).length` 逐字符完全等价，零堆分配。
+  static int _countSplitLines(String text) {
+    final length = text.length;
+    var lines = 1;
+    var i = 0;
+    while (i < length) {
+      final cu = text.codeUnitAt(i);
+      if (cu == 0x0D) {
+        lines++;
+        i += (i + 1 < length && text.codeUnitAt(i + 1) == 0x0A) ? 2 : 1;
+      } else if (cu == 0x0A) {
+        lines++;
+        i++;
+      } else {
+        i++;
+      }
+    }
+    return lines;
+  }
+
   /// GB18030 only differs from GBK in the four-byte plane, which starts
   /// `0x81–0xFE 0x30–0x39`. GBK never uses those trail bytes, so any
   /// lead-plus-digit pair is unambiguously four-byte. Decode the runs in
   /// between with the GBK table, which also owns every two-byte mapping.
   static String _decodeGb18030(List<int> bytes) {
+    final view = bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
     final out = StringBuffer();
     var runStart = 0;
     var i = 0;
-    while (i < bytes.length) {
-      final lead = bytes[i];
+    while (i < view.length) {
+      final lead = view[i];
       if (lead < 0x80) {
         i++;
         continue;
       }
-      if (lead < 0x81 || lead > 0xFE || i + 1 >= bytes.length) {
+      if (lead < 0x81 || lead > 0xFE || i + 1 >= view.length) {
         throw FormatException('GBK 编码无效（字节 $i）');
       }
-      final trail = bytes[i + 1];
+      final trail = view[i + 1];
       if (trail >= 0x30 && trail <= 0x39) {
-        if (i + 3 >= bytes.length) {
+        if (i + 3 >= view.length) {
           throw FormatException('GB18030 四字节序列不完整（字节 $i）');
         }
-        final b2 = bytes[i + 2];
-        final b3 = bytes[i + 3];
+        final b2 = view[i + 2];
+        final b3 = view[i + 3];
         if (b2 < 0x81 || b2 > 0xFE || b3 < 0x30 || b3 > 0x39) {
           throw FormatException('GB18030 四字节序列无效（字节 $i）');
         }
-        if (runStart < i) out.write(gbk.decode(bytes.sublist(runStart, i)));
+        if (runStart < i) {
+          out.write(gbk.decode(Uint8List.sublistView(view, runStart, i)));
+        }
         out.writeCharCode(_fourByteCodepoint(lead, trail, b2, b3));
         i += 4;
         runStart = i;
@@ -127,7 +188,9 @@ class NovelText {
       }
       throw FormatException('GBK 编码无效（字节 $i）');
     }
-    if (runStart < bytes.length) out.write(gbk.decode(bytes.sublist(runStart)));
+    if (runStart < view.length) {
+      out.write(gbk.decode(Uint8List.sublistView(view, runStart)));
+    }
     return out.toString();
   }
 

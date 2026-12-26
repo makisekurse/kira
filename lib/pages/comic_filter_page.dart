@@ -391,7 +391,7 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
             isDense: true,
             filled: true,
             fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-            border: OutlineInputBorder(
+            border: const OutlineInputBorder(
               borderRadius: AppRadius.fullR,
               borderSide: BorderSide.none,
             ),
@@ -496,7 +496,7 @@ class _ComicFilterManagerBodyState extends State<ComicFilterManagerBody> {
                 decoration: InputDecoration(
                   hintText: l10n.comicFilterKeywordInputHint,
                   isDense: true,
-                  border: OutlineInputBorder(borderRadius: AppRadius.mdR),
+                  border: const OutlineInputBorder(borderRadius: AppRadius.mdR),
                 ),
               ),
             ),

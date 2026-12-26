@@ -45,12 +45,20 @@ class _MangaBannerCarousel extends StatefulWidget {
 }
 
 class _MangaBannerCarouselState extends State<_MangaBannerCarousel> {
-  int _page = 0;
+  final ValueNotifier<int> _pageNotifier = ValueNotifier<int>(0);
 
   @override
   void didUpdateWidget(covariant _MangaBannerCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.items.length != widget.items.length) _page = 0;
+    if (oldWidget.items.length != widget.items.length) {
+      _pageNotifier.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pageNotifier.dispose();
+    super.dispose();
   }
 
   @override
@@ -69,54 +77,58 @@ class _MangaBannerCarouselState extends State<_MangaBannerCarousel> {
             children: [
               SizedBox(
                 height: bannerHeight + 8,
-                child: Stack(
-                  children: [
-                    CrossfadeCarousel(
-                      itemCount: widget.items.length,
-                      onPageChanged: (page) => setState(() => _page = page),
-                      itemBuilder: (_, i, imageScale) {
-                        final item = widget.items[i % widget.items.length];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: AspectRatio(
-                            aspectRatio: 16 / 9,
-                            child: _MangaBannerCard(
-                              item: item,
-                              imageScale: imageScale,
-                              onTap: item.comic == null
-                                  ? null
-                                  : () => widget.onTap(item.comic!),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                child: CrossfadeCarousel(
+                  itemCount: widget.items.length,
+                  onPageChanged: (page) => _pageNotifier.value = page,
+                  itemBuilder: (_, i, imageScale) {
+                    final item = widget.items[i % widget.items.length];
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: _MangaBannerCard(
+                          item: item,
+                          imageScale: imageScale,
+                          onTap: item.comic == null
+                              ? null
+                              : () => widget.onTap(item.comic!),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
               if (widget.items.length > 1)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (var i = 0; i < widget.items.length; i++)
-                        AnimatedContainer(
-                          duration: adaptiveDuration(
-                            context,
-                            const Duration(milliseconds: 180),
-                          ),
-                          width: i == _page % widget.items.length ? 16 : 6,
-                          height: 6,
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          decoration: BoxDecoration(
-                            color: i == _page % widget.items.length
-                                ? cs.primary
-                                : cs.onSurfaceVariant.withValues(alpha: 0.35),
-                            borderRadius: AppRadius.fullR,
-                          ),
-                        ),
-                    ],
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _pageNotifier,
+                    builder: (context, page, _) {
+                      final active = page % widget.items.length;
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (var i = 0; i < widget.items.length; i++)
+                            AnimatedContainer(
+                              duration: adaptiveDuration(
+                                context,
+                                const Duration(milliseconds: 180),
+                              ),
+                              width: i == active ? 16 : 6,
+                              height: 6,
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              decoration: BoxDecoration(
+                                color: i == active
+                                    ? cs.primary
+                                    : cs.onSurfaceVariant.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                borderRadius: AppRadius.fullR,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
             ],

@@ -654,9 +654,8 @@ class _SectionLabel extends StatelessWidget {
     ),
     child: Text(
       text,
-      style: AppTypography.meta(
-        Theme.of(context).textTheme,
-      )?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      style: AppTypography.meta(Theme.of(context).textTheme)
+          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     ),
   );
 }
@@ -703,7 +702,7 @@ class _AccountViewFieldState extends State<_AccountViewField> {
       decoration: InputDecoration(
         labelText: widget.label,
         isDense: true,
-        border: OutlineInputBorder(borderRadius: AppRadius.mdR),
+        border: const OutlineInputBorder(borderRadius: AppRadius.mdR),
         suffixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -777,17 +776,15 @@ class _AccountTile extends StatelessWidget {
             ),
             child: Text(
               badge,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: cs.onSecondaryContainer),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: cs.onSecondaryContainer),
             ),
           ),
           if (selectedLabel.isNotEmpty)
             Text(
               selectedLabel,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: cs.primary),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: cs.primary),
             ),
         ],
       ),

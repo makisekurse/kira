@@ -21,16 +21,46 @@ extension DownloadManagerQueueStatePart on DownloadManager {
     ],
   };
 
-  /// 将队列快照写入 SharedPreferences。快照同步生成、写入异步，
-  /// 各状态变更点触发，最后一次写入生效。
-  Future<void> _persistQueueState() {
-    final payload = jsonEncode(_encodeQueueState());
-    final previous = _queueStateWriteTail;
-    final completed = Completer<void>();
-    _queueStateWriteTail = completed.future;
-    return () async {
+  /// 将队列快照写入 SharedPreferences。支持合并防抖写入（`immediate: false`）
+  /// 以消除批量下载时的 O(Q²) XML 写放大；关键状态变更（暂停/删除/排空）立即落盘。
+  Future<void> _persistQueueState({bool immediate = true}) {
+    if (!immediate) {
+      _queueStateDirty = true;
+      final waiter = _queueStateNextWaiter ??= Completer<void>();
+      _queueStateDebounceTimer ??= Timer(
+        DownloadManager._persistDebounceDelay,
+        () {
+          _queueStateDebounceTimer = null;
+          if (_queueStateDirty) {
+            unawaited(_persistQueueState());
+          }
+        },
+      );
+      return waiter.future;
+    }
+
+    _queueStateDebounceTimer?.cancel();
+    _queueStateDebounceTimer = null;
+
+    if (_queueStateWriteInFlight) {
+      _queueStateDirty = true;
+      return (_queueStateNextWaiter ??= Completer<void>()).future;
+    }
+
+    _queueStateDirty = false;
+    _queueStateWriteInFlight = true;
+    final initialWaiter = _queueStateNextWaiter ?? Completer<void>();
+    _queueStateNextWaiter = null;
+    _queueStateCurrentWaiter = initialWaiter;
+    unawaited(_drainQueueStateWrites());
+    return initialWaiter.future;
+  }
+
+  Future<void> _drainQueueStateWrites() async {
+    while (true) {
+      final waiter = _queueStateCurrentWaiter!;
+      final payload = jsonEncode(_encodeQueueState());
       try {
-        await previous;
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(DownloadManager._keyQueueState, payload);
       } catch (e, st) {
@@ -41,9 +71,34 @@ extension DownloadManagerQueueStatePart on DownloadManager {
           ),
         );
       } finally {
-        if (!completed.isCompleted) completed.complete();
+        if (!waiter.isCompleted) waiter.complete();
       }
-    }();
+      if (!_queueStateDirty) {
+        _queueStateWriteInFlight = false;
+        _queueStateCurrentWaiter = null;
+        return;
+      }
+      _queueStateDirty = false;
+      _queueStateCurrentWaiter = _queueStateNextWaiter ?? Completer<void>();
+      _queueStateNextWaiter = null;
+    }
+  }
+
+  /// 等待在途与挂起防抖的队列写入落盘（重载/恢复前调用）。
+  Future<void> _waitForQueueStateWrites() async {
+    if (_queueStateDebounceTimer != null) {
+      _queueStateDebounceTimer!.cancel();
+      _queueStateDebounceTimer = null;
+      if (_queueStateDirty) {
+        await _persistQueueState();
+      }
+    }
+    while (_queueStateWriteInFlight) {
+      final current = _queueStateCurrentWaiter;
+      final next = _queueStateNextWaiter;
+      if (current != null) await current.future;
+      if (next != null) await next.future;
+    }
   }
 
   /// 从持久化恢复队列、暂停状态与批次失败记录（App 重启后续传）。

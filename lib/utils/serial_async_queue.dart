@@ -48,7 +48,11 @@ Future<void> _atomicWrite(
   Future<void> Function(File tmp) writer, {
   String? tempSuffix,
   bool createParent = true,
+  Future<void> Function(String path)? beforeWrite,
 }) async {
+  if (beforeWrite != null) {
+    await beforeWrite(target.path);
+  }
   if (createParent) {
     final parent = target.parent;
     if (!await parent.exists()) {
@@ -91,18 +95,21 @@ Future<void> _atomicWrite(
   }
 }
 
-/// 原子写入字节到目标文件：先写入 `.tmp` 并 `flush: true`，再 rename 覆盖。
+/// 原子写入字节到目标文件：先写入 `.tmp`（默认 `flush: true`），再 rename 覆盖。
 /// 兼容 Windows 上 `rename` 无法直接覆盖已存在文件的行为。
 Future<void> atomicWriteBytes(
   File target,
   List<int> bytes, {
   String? tempSuffix,
   bool createParent = true,
+  bool flush = true,
+  Future<void> Function(String path)? beforeWrite,
 }) => _atomicWrite(
   target,
-  (tmp) => tmp.writeAsBytes(bytes, flush: true),
+  (tmp) => tmp.writeAsBytes(bytes, flush: flush),
   tempSuffix: tempSuffix,
   createParent: createParent,
+  beforeWrite: beforeWrite,
 );
 
 /// 原子写入 UTF-8 字符串到目标文件。
@@ -111,9 +118,12 @@ Future<void> atomicWriteString(
   String content, {
   String? tempSuffix,
   bool createParent = true,
+  bool flush = true,
+  Future<void> Function(String path)? beforeWrite,
 }) => _atomicWrite(
   target,
-  (tmp) => tmp.writeAsString(content, flush: true),
+  (tmp) => tmp.writeAsString(content, flush: flush),
   tempSuffix: tempSuffix,
   createParent: createParent,
+  beforeWrite: beforeWrite,
 );

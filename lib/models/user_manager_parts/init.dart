@@ -14,8 +14,9 @@ extension UserManagerInitPart on UserManager {
     _accountId = accountId?.isNotEmpty == true ? accountId : null;
     // The credential store alone chooses current records versus legacy aliases.
     // A read-only reload must use the same values without migrating anything.
+    ({List<SavedCredential> credentials, bool hasRecord})? loadedCredentials;
     try {
-      await readAccountStorage(
+      loadedCredentials = await readAccountStorage(
         () => _loadCredentials(prefs, persistMigrations, revision),
       );
     } catch (error, stack) {
@@ -173,10 +174,12 @@ extension UserManagerInitPart on UserManager {
     );
     _commentBlockedUsers =
         prefs.getStringList(UserManager._keyCommentBlockedUsers) ?? [];
+    _rebuildCommentBlockedUsersIndex();
     _commentBlockNoRemind =
         prefs.getBool(UserManager._keyCommentBlockNoRemind) ?? false;
     _commentBlockwords =
         prefs.getStringList(UserManager._keyCommentBlockwords) ?? [];
+    _rebuildCommentBlockwordsIndex();
     _commentBlockGroupSpam =
         prefs.getBool(UserManager._keyCommentBlockGroupSpam) ?? false;
     // Initialize domain-specific sub-stores with the same prefs instance.
@@ -199,6 +202,8 @@ extension UserManagerInitPart on UserManager {
         () => _initCopyAccounts(
           persistMigrations: persistMigrations,
           revision: revision,
+          prefs: prefs,
+          initialCredentials: loadedCredentials,
         ),
       );
     } catch (_) {
@@ -240,12 +245,13 @@ extension UserManagerInitPart on UserManager {
   /// Migration copies raw legacy values; loading and normalization never write
   /// them back. A failed migration must not hide a current value or tombstone.
   /// Publish a complete snapshot only while this initialization is still current.
-  Future<void> _loadCredentials(
+  Future<({List<SavedCredential> credentials, bool hasRecord})?>
+  _loadCredentials(
     SharedPreferences prefs,
     bool persistMigrations,
     int revision,
   ) async {
-    if (revision != _accountRevision) return;
+    if (revision != _accountRevision) return null;
     final secure = SecureCredentialStore();
     if (persistMigrations) {
       try {
@@ -271,13 +277,13 @@ extension UserManagerInitPart on UserManager {
         );
       }
     }
-    if (revision != _accountRevision) return;
+    if (revision != _accountRevision) return null;
     final token = await secure.readToken();
     final username = await secure.readUsername();
     final password = await secure.readPassword();
     final credentials = await secure.readCredentials();
     final hasCredentialsRecord = await secure.hasCredentialsRecord();
-    if (revision != _accountRevision) return;
+    if (revision != _accountRevision) return null;
     _token = token?.isNotEmpty == true ? token : null;
     _savedUsername = username;
     _savedPassword = password;
@@ -290,5 +296,6 @@ extension UserManagerInitPart on UserManager {
         SavedCredential(username: username!, password: password),
       ];
     }
+    return (credentials: credentials, hasRecord: hasCredentialsRecord);
   }
 }

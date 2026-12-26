@@ -157,6 +157,9 @@ class _ChapterRun {
   // 图片任务已经全部放入全局队列；之后的取消由 worker/删除流程收尾。
   bool imageJobsDispatched = false;
 
+  // 所有图片下载任务已结束，可立即释放图片阶段章节槽位并转入评论/落盘收尾。
+  bool imagesCompleted = false;
+
   // 章节正在等待评论或写入本地文件。
   bool finalizing = false;
 

@@ -360,7 +360,7 @@ class _HomePageState extends ConsumerState<HomePage>
       );
     }
 
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     // 不再 clamp 到 900：横屏双栏 + 卡片上限 150 自适应铺满，宽屏不留大空白。
     const hp = 16.0;
     final home = _home;
@@ -388,7 +388,7 @@ class _HomePageState extends ConsumerState<HomePage>
 
     final slivers = <Widget>[
       SliverToBoxAdapter(
-        child: SizedBox(height: MediaQuery.of(context).padding.top),
+        child: SizedBox(height: MediaQuery.paddingOf(context).top),
       ),
       if (_refreshing)
         const SliverToBoxAdapter(child: LinearProgressIndicator(minHeight: 2)),

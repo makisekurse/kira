@@ -500,7 +500,7 @@ class _PicaCommentsSheetBodyState extends State<_PicaCommentsSheetBody> {
                         fillColor: cs.surfaceContainerHighest.withValues(
                           alpha: 0.6,
                         ),
-                        border: OutlineInputBorder(
+                        border: const OutlineInputBorder(
                           borderRadius: AppRadius.fullR,
                           borderSide: BorderSide.none,
                         ),

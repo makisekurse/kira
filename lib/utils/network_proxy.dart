@@ -55,12 +55,6 @@ class NetworkProxy {
     return has;
   }
 
-  static NetworkProxyEndpoint? get systemProxy => _systemProxy;
-
-  static String systemProxyDescription(AppLocalizations l10n) {
-    return _systemProxy?.label ?? l10n.networkNoSystemProxyDetected;
-  }
-
   static String activeProxyDescription(AppLocalizations l10n) {
     switch (_user.networkProxyMode) {
       case NetworkProxyMode.system:
@@ -72,12 +66,25 @@ class NetworkProxy {
     }
   }
 
-  static Future<void> init() async {
+  /// Synchronously installs [HttpOverrides.global] and registers native proxy
+  /// change callbacks without waiting for platform/registry proxy probing.
+  static void installOverrides() {
     if (_initialized) return;
     _initialized = true;
     HttpOverrides.global = _ProxyHttpOverrides();
-    await refreshSystemProxy();
     _registerNativeProxyCallback();
+  }
+
+  static Future<void> init({bool awaitSystemProxy = true}) async {
+    final alreadyInitialized = _initialized;
+    installOverrides();
+    if (alreadyInitialized) return;
+    final refresh = refreshSystemProxy();
+    if (awaitSystemProxy) {
+      await refresh;
+    } else {
+      unawaited(refresh);
+    }
   }
 
   static Future<NetworkProxyEndpoint?> refreshSystemProxy() async {

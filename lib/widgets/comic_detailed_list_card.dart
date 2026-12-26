@@ -18,6 +18,8 @@ import 'shimmer_skeleton.dart';
 /// 漫画详细列表卡片（与收藏夹详细列表同款版式）：
 /// 左侧 72×98 圆角封面 + 右侧多维信息（书名、作者、阅读进度/题材标签/最新章节或话页信息、热度、更新时间与离线话数）。
 class ComicDetailedListCard extends StatelessWidget {
+  static final _whitespaceRe = RegExp(r'\s+');
+
   const ComicDetailedListCard({
     super.key,
     required this.comic,
@@ -27,6 +29,10 @@ class ComicDetailedListCard extends StatelessWidget {
     this.themeLabels = const [],
     this.statusLabel,
     this.downloadedCount = 0,
+    this.coverOverlay,
+    this.highlightLatest = false,
+    this.showUnreadWhenNoProgress = false,
+    this.showPopular = true,
     required this.onTap,
   });
 
@@ -37,6 +43,10 @@ class ComicDetailedListCard extends StatelessWidget {
   final List<String> themeLabels;
   final String? statusLabel;
   final int downloadedCount;
+  final Widget? coverOverlay;
+  final bool highlightLatest;
+  final bool showUnreadWhenNoProgress;
+  final bool showPopular;
   final VoidCallback onTap;
 
   @override
@@ -52,7 +62,7 @@ class ComicDetailedListCard extends StatelessWidget {
     final progress = progressChapterName?.trim() ?? '';
     final latest = comic.lastChapterName?.trim() ?? '';
     final extra = extraSubtitle?.trim() ?? '';
-    final brief = (comic.brief ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final brief = (comic.brief ?? '').replaceAll(_whitespaceRe, ' ').trim();
 
     final resolvedThemes = <String>[];
     final seenThemes = <String>{};
@@ -85,6 +95,9 @@ class ComicDetailedListCard extends StatelessWidget {
             SizedBox(width: heroSize.width, height: heroSize.height),
         child: cover,
       );
+    }
+    if (coverOverlay != null) {
+      cover = Stack(fit: StackFit.expand, children: [cover, coverOverlay!]);
     }
 
     return Card(
@@ -129,6 +142,16 @@ class ComicDetailedListCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: tt.bodySmall?.copyWith(color: cs.onSurface),
                       ),
+                    ] else if (showUnreadWhenNoProgress) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        l10n.bookshelfUnreadLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
                     ] else if (extra.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.xs),
                       Text(
@@ -156,8 +179,14 @@ class ComicDetailedListCard extends StatelessWidget {
                         l10n.bookshelfLatestChapter(latest),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(tt)
-                            ?.copyWith(color: cs.onSurfaceVariant),
+                        style: AppTypography.meta(tt)?.copyWith(
+                          color: highlightLatest
+                              ? cs.primary
+                              : cs.onSurfaceVariant,
+                          fontWeight: highlightLatest
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
                       ),
                     ] else if (extra.isNotEmpty && themesText.isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -184,7 +213,7 @@ class ComicDetailedListCard extends StatelessWidget {
                       runSpacing: AppSpacing.xs,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (comic.popular > 0)
+                        if (showPopular && comic.popular > 0)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -322,12 +351,19 @@ class SliverComicDetailedListSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SliverPadding(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 8, horizontalPadding, 0),
-      sliver: SliverList.separated(
-        itemCount: count,
-        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
-        itemBuilder: (_, _) => const ComicDetailedListCardSkeleton(),
+    return ShimmerShell(
+      child: SliverPadding(
+        padding: EdgeInsets.fromLTRB(
+          horizontalPadding,
+          8,
+          horizontalPadding,
+          0,
+        ),
+        sliver: SliverList.separated(
+          itemCount: count,
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+          itemBuilder: (_, _) => const ComicDetailedListCardSkeleton(),
+        ),
       ),
     );
   }

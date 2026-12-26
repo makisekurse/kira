@@ -46,7 +46,7 @@ class _SearchTabState extends State<_SearchTab>
   bool _hasMore = false;
   bool _hasSearchText = false;
   bool _hotSearchExpanded = true;
-  bool _canScrollUp = false;
+  final ValueNotifier<bool> _canScrollUp = ValueNotifier<bool>(false);
   int _offset = 0;
   int _total = 0;
   // 结果、元数据各用自己的代次，互不丢弃对方的完成通知。
@@ -99,6 +99,7 @@ class _SearchTabState extends State<_SearchTab>
     _settings.removeListener(_onFilterChanged);
     _searchController.dispose();
     _searchFocus.dispose();
+    _canScrollUp.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -288,8 +289,8 @@ class _SearchTabState extends State<_SearchTab>
       _visibleComics = const [];
       _offset = 0;
       _total = 0;
-      _canScrollUp = false;
     });
+    _canScrollUp.value = false;
     _resetScroll();
 
     try {
@@ -391,8 +392,8 @@ class _SearchTabState extends State<_SearchTab>
       _loadMoreFailed = false;
       _loadMoreError = null;
       _hasMore = false;
-      _canScrollUp = false;
     });
+    _canScrollUp.value = false;
     _resetScroll();
   }
 
@@ -571,9 +572,7 @@ class _SearchTabState extends State<_SearchTab>
               child: RefreshIndicator(
                 onRefresh: _refresh,
                 child: ResultScrollListener(
-                  canScrollUp: _canScrollUp,
-                  onCanScrollUpChanged: (value) =>
-                      setState(() => _canScrollUp = value),
+                  canScrollUpNotifier: _canScrollUp,
                   onLoadMore: _canLoadMore ? _loadMore : null,
                   child: CustomScrollView(
                     controller: _scrollController,
@@ -743,13 +742,17 @@ class _SearchTabState extends State<_SearchTab>
             ),
           ],
         ),
-        if (_canScrollUp)
-          Positioned(
-            right: AppSpacing.lg,
-            // 叠加悬浮导航栏高度，底栏隐藏时按钮落到屏幕底部。
-            bottom: AppSpacing.lg + NavBarInset.of(context),
-            child: BackToTopButton(onPressed: _scrollToTop),
+        Positioned(
+          right: AppSpacing.lg,
+          // 叠加悬浮导航栏高度，底栏隐藏时按钮落到屏幕底部。
+          bottom: AppSpacing.lg + NavBarInset.of(context),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _canScrollUp,
+            builder: (context, canScrollUp, _) => canScrollUp
+                ? BackToTopButton(onPressed: _scrollToTop)
+                : const SizedBox.shrink(),
           ),
+        ),
       ],
     );
 

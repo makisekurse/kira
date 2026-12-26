@@ -356,7 +356,7 @@ extension _BookshelfSync on _BookshelfPageState {
           : remaining.length;
       final nextUpdated = Set<String>.of(_updatedPathWords)
         ..remove(change.pathWord);
-      _rebuildSearchIndex(remaining);
+      _searchIndex.remove(change.pathWord);
       _setState(() {
         _items = remaining;
         _updatedPathWords = nextUpdated;

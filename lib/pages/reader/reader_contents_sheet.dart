@@ -599,7 +599,7 @@ class _ReaderContentsSheetState extends State<ReaderContentsSheet> {
   Widget _buildPaginationBar(ColorScheme cs, ThemeData theme) {
     final total = _effectiveTotal;
     final pageCount = _totalPages;
-    final shape = RoundedRectangleBorder(borderRadius: AppRadius.mdR);
+    const shape = RoundedRectangleBorder(borderRadius: AppRadius.mdR);
 
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs, bottom: AppSpacing.sm),

@@ -163,7 +163,7 @@ extension _NovelReaderContinuousPart on _NovelReaderPageState {
     try {
       final content = await _stackContent(next, refresh: force);
       if (!_active(session) || request != _request) return;
-      await _prepareDialogueContent(content);
+      await _prepareDialogueContent(content, priorityEntryIndex: 0);
       if (!_active(session) || request != _request) return;
       final volume = NovelReaderVolumeDocument(
         volumeId: next,
@@ -278,7 +278,10 @@ extension _NovelReaderContinuousPart on _NovelReaderPageState {
     try {
       final content = await _stackContent(previous, refresh: force);
       if (!_active(session) || request != _request) return;
-      await _prepareDialogueContent(content);
+      await _prepareDialogueContent(
+        content,
+        priorityEntryIndex: content.entries.length - 1,
+      );
       if (!_active(session) || request != _request) return;
       final volume = NovelReaderVolumeDocument(
         volumeId: previous,
@@ -369,9 +372,8 @@ extension _NovelReaderContinuousPart on _NovelReaderPageState {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: AppTypography.meta(
-              Theme.of(context).textTheme,
-            )?.copyWith(color: palette.foreground.withValues(alpha: 0.7)),
+            style: AppTypography.meta(Theme.of(context).textTheme)
+                ?.copyWith(color: palette.foreground.withValues(alpha: 0.7)),
           ),
           if (!_headSeamUnavailable)
             TextButton(
@@ -408,9 +410,8 @@ extension _NovelReaderContinuousPart on _NovelReaderPageState {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: AppTypography.meta(
-              Theme.of(context).textTheme,
-            )?.copyWith(color: palette.foreground.withValues(alpha: 0.7)),
+            style: AppTypography.meta(Theme.of(context).textTheme)
+                ?.copyWith(color: palette.foreground.withValues(alpha: 0.7)),
           ),
           if (!_seamUnavailable)
             TextButton(

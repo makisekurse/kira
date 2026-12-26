@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../api/novel/novel_api.dart';
 import '../api/novel/novel_text.dart';
@@ -61,19 +61,43 @@ class NovelTextCacheEntry {
 
 class FileNovelCacheStore implements NovelCacheStore {
   static const directoryName = 'novel_text_cache_v1';
+  static const _isolateJsonThresholdChars = 16 * 1024;
   final Future<Directory> Function() _directory;
+  final bool _customDirectory;
+  Directory? _cachedDir;
+  String? _createdDirPath;
 
   /// Inject a temporary directory to test files without platform channels.
   FileNovelCacheStore({Future<Directory> Function()? directory})
-    : _directory = directory ?? _defaultDirectory;
+    : _directory = directory ?? _defaultDirectory,
+      _customDirectory = directory != null;
 
   static Future<Directory> _defaultDirectory() async => Directory(
-    '${(await getApplicationSupportDirectory()).path}/$directoryName',
+    '${(await AppStorage.applicationSupportDirectory()).path}/$directoryName',
   );
 
-  Future<File> _file(String key) async {
-    final dir = await _directory();
-    await dir.create(recursive: true);
+  Future<Directory> _resolveDir({required bool create}) async {
+    final Directory dir;
+    if (_customDirectory) {
+      dir = _cachedDir ??= await _directory();
+    } else if (!Platform.environment.containsKey('FLUTTER_TEST') &&
+        _cachedDir != null) {
+      dir = _cachedDir!;
+    } else {
+      dir = await _directory();
+      if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+        _cachedDir = dir;
+      }
+    }
+    if (create && _createdDirPath != dir.path) {
+      await dir.create(recursive: true);
+      _createdDirPath = dir.path;
+    }
+    return dir;
+  }
+
+  Future<File> _file(String key, {required bool createDir}) async {
+    final dir = await _resolveDir(create: createDir);
     final safeKey = sha256.convert(utf8.encode(key)).toString();
     return File('${dir.path}/$safeKey.json');
   }
@@ -81,7 +105,7 @@ class FileNovelCacheStore implements NovelCacheStore {
   @override
   Future<Map<String, dynamic>?> readMetadata(String key) async {
     final raw = await AppStorage.cache.get(key);
-    return jsonMap({'value': raw}, 'value');
+    return asJsonMap(raw);
   }
 
   @override
@@ -96,11 +120,21 @@ class FileNovelCacheStore implements NovelCacheStore {
 
   @override
   Future<NovelTextCacheEntry?> readText(String key) async {
-    final file = await _file(key);
-    if (!await file.exists()) return null;
+    final file = await _file(key, createDir: false);
+    final String content;
     try {
-      final raw = jsonDecode(await file.readAsString());
-      final json = jsonMap({'value': raw}, 'value');
+      content = await file.readAsString();
+    } on PathNotFoundException {
+      return null;
+    } on FileSystemException {
+      if (!await file.exists()) return null;
+      rethrow;
+    }
+    try {
+      final raw = content.length >= _isolateJsonThresholdChars
+          ? await Isolate.run(() => jsonDecode(content))
+          : jsonDecode(content);
+      final json = asJsonMap(raw);
       if (json == null ||
           json['text'] is! String ||
           jsonMap(json, 'detail') == null) {
@@ -121,12 +155,22 @@ class FileNovelCacheStore implements NovelCacheStore {
 
   @override
   Future<void> writeText(String key, NovelTextCacheEntry entry) async {
-    final file = await _file(key);
+    final file = await _file(key, createDir: true);
+    final payload = entry.toJson();
+    final encoded = entry.text.length >= _isolateJsonThresholdChars
+        ? await Isolate.run(() => jsonEncode(payload))
+        : jsonEncode(payload);
     // A single atomic snapshot keeps the directory's line ranges and text paired.
     final temporary = File(
       '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
     );
-    await temporary.writeAsString(jsonEncode(entry.toJson()), flush: true);
+    try {
+      await temporary.writeAsString(encoded, flush: true);
+    } on PathNotFoundException {
+      await file.parent.create(recursive: true);
+      _createdDirPath = file.parent.path;
+      await temporary.writeAsString(encoded, flush: true);
+    }
     await temporary.rename(file.path);
   }
 }
@@ -290,9 +334,9 @@ class NovelRepository {
       skipApiIfCacheFresh: false,
       refresh: refresh,
       fetch: () async => {
-        'list': (await api.getVolumes(
-          pathWord,
-        )).map((e) => e.toJson()).toList(),
+        'list': (await api.getVolumes(pathWord))
+            .map((e) => e.toJson())
+            .toList(),
       },
     );
     return NovelPage.fromJson(json, NovelVolume.fromJson).list;

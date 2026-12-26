@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -24,10 +25,6 @@ class NovelApiException implements Exception {
   const NovelApiException(this.message, {this.code, this.statusCode});
 
   bool get isUnauthorized => code == 401 || statusCode == 401;
-
-  /// Code 210 is an upstream diagnostic response. Preserve the full body so
-  /// the UI can show exactly what the server returned while troubleshooting.
-  bool get isDiagnosticResponse => code == 210 || statusCode == 210;
 
   @override
   String toString() => message;
@@ -598,8 +595,11 @@ class NovelApi {
       final rawResponseText = responseBody is String ? responseBody : null;
       Object? body = responseBody;
       if (body is String) {
+        final rawText = body;
         try {
-          body = jsonDecode(body);
+          body = rawText.length >= 50 * 1024
+              ? await Isolate.run(() => jsonDecode(rawText))
+              : jsonDecode(rawText);
         } on FormatException {
           // Only echo a body for the explicitly requested 210 diagnostic case;
           // other malformed upstream responses stay sanitized.
@@ -609,7 +609,7 @@ class NovelApi {
           );
         }
       }
-      final envelope = jsonMap({'body': body}, 'body');
+      final envelope = asJsonMap(body);
       final code = int.tryParse(jsonString(envelope, 'code'));
       if (response.statusCode != 200 || code != 200 || envelope == null) {
         final diagnosticResponse = response.statusCode == 210 || code == 210;

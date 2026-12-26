@@ -15,9 +15,8 @@ import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/reader_chrome.dart';
 import '../../utils/favorite_image_store.dart';
-import '../../widgets/app_sheet.dart';
 import '../../widgets/double_page_icon.dart';
-import '../../widgets/settings_section.dart';
+import 'reader_image_viewer.dart';
 import 'reader_spread.dart';
 
 /// 零等待全屏双页拼图查看器。
@@ -62,10 +61,13 @@ class ReaderSpreadViewer extends StatefulWidget {
 class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
   static const _doubleTapScale = 2.5;
   static const _zoomedScaleThreshold = 1.01;
+  static const _fullResScaleThreshold = 1.35;
 
   final _user = UserManager();
   final _favoriteImages = FavoriteImageStore();
   final _transformationController = TransformationController();
+  final _useFullResNotifier = ValueNotifier<bool>(false);
+  final _showChromeNotifier = ValueNotifier<bool>(true);
 
   late int _leftLocalIndex;
   late int _rightLocalIndex;
@@ -74,6 +76,7 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
   ImageStreamListener? _leftListener;
   ImageStream? _rightStream;
   ImageStreamListener? _rightListener;
+  (int, int, bool)? _boundStreamKey;
   Size? _leftSize;
   Size? _rightSize;
 
@@ -83,7 +86,6 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
   bool _showEnhanced = true;
   bool _savingImage = false;
   bool _favoritingImage = false;
-  bool _showChrome = true;
 
   int get _pageCount => widget.chapter.contents.length;
 
@@ -145,23 +147,41 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
     _leftLocalIndex = widget.initialLeftLocalIndex.clamp(0, maxIdx);
     _rightLocalIndex = widget.initialRightLocalIndex.clamp(0, maxIdx);
     _showEnhanced = _hasEnhanced;
+    _transformationController.addListener(_onTransformChanged);
     _favoriteImages.addListener(_onFavoriteImagesChanged);
     unawaited(_favoriteImages.ensureLoaded());
     _applyAutoRotateForCurrentSpread(force: true);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
+  void _onTransformChanged() {
+    if (_useFullResNotifier.value) return;
+    if (_transformationController.value.getMaxScaleOnAxis() >
+        _fullResScaleThreshold) {
+      _useFullResNotifier.value = true;
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _rebindImageStreams();
+    final key = (_leftLocalIndex, _rightLocalIndex, _showEnhanced);
+    if (_boundStreamKey != key) {
+      _boundStreamKey = key;
+      _rebindImageStreams();
+      _precacheAdjacentPairs();
+    }
   }
 
   @override
   void dispose() {
     _favoriteImages.removeListener(_onFavoriteImagesChanged);
     _clearStreams();
-    _transformationController.dispose();
+    _transformationController
+      ..removeListener(_onTransformChanged)
+      ..dispose();
+    _useFullResNotifier.dispose();
+    _showChromeNotifier.dispose();
     super.dispose();
   }
 
@@ -182,26 +202,65 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
     }
   }
 
-  ImageProvider? _providerFor(int localIndex) {
+  ImageProvider? _providerFor(int localIndex, {required bool fullRes}) {
     if (localIndex < 0 || localIndex >= _pageCount) return null;
     final enhanced = _showEnhanced
         ? widget.resolveEnhancedFile?.call(localIndex)
         : null;
-    if (enhanced != null) return FileImage(enhanced);
-    final source = widget.chapter.contents[localIndex];
-    if (source.isEmpty) return null;
-    if (widget.chapter.isDownloaded) return FileImage(File(source));
-    return CachedNetworkImageProvider(
-      source,
-      cacheManager: widget.cacheManager,
+    final ImageProvider base;
+    if (enhanced != null) {
+      base = FileImage(enhanced);
+    } else {
+      final source = widget.chapter.contents[localIndex];
+      if (source.isEmpty) return null;
+      base = widget.chapter.isDownloaded
+          ? FileImage(File(source))
+          : CachedNetworkImageProvider(
+              source,
+              cacheManager: widget.cacheManager,
+            );
+    }
+    if (fullRes) return base;
+    final cap = readerViewerBaseDecodeCap(context);
+    return ResizeImage(
+      base,
+      width: cap,
+      height: cap,
+      policy: ResizeImagePolicy.fit,
     );
+  }
+
+  void _precacheAdjacentPairs() {
+    if (!mounted) return;
+    final candidates =
+        <int>{
+          _leftLocalIndex - 1,
+          _rightLocalIndex - 1,
+          _leftLocalIndex + 1,
+          _rightLocalIndex + 1,
+        }..removeWhere(
+          (idx) =>
+              idx < 0 ||
+              idx >= _pageCount ||
+              idx == _leftLocalIndex ||
+              idx == _rightLocalIndex,
+        );
+    for (final idx in candidates) {
+      final provider = _providerFor(idx, fullRes: false);
+      if (provider != null) {
+        unawaited(precacheImage(provider, context, onError: (_, _) {}));
+      }
+    }
   }
 
   void _rebindImageStreams() {
     _clearStreams();
     final config = createLocalImageConfiguration(context);
 
-    final leftProvider = _providerFor(_leftLocalIndex);
+    final leftProvider = _providerFor(
+      _leftLocalIndex,
+      fullRes: _useFullResNotifier.value,
+    );
     if (leftProvider != null) {
       final stream = leftProvider.resolve(config);
       final listener = ImageStreamListener((info, _) {
@@ -221,7 +280,10 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
       stream.addListener(listener);
     }
 
-    final rightProvider = _providerFor(_rightLocalIndex);
+    final rightProvider = _providerFor(
+      _rightLocalIndex,
+      fullRes: _useFullResNotifier.value,
+    );
     if (rightProvider != null) {
       final stream = rightProvider.resolve(config);
       final listener = ImageStreamListener((info, _) {
@@ -283,6 +345,7 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
         nextRight >= _pageCount) {
       return;
     }
+    _useFullResNotifier.value = false;
     setState(() {
       _leftLocalIndex = nextLeft;
       _rightLocalIndex = nextRight;
@@ -290,7 +353,9 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
       _rightSize = null;
       _transformationController.value = Matrix4.identity();
     });
+    _boundStreamKey = (_leftLocalIndex, _rightLocalIndex, _showEnhanced);
     _rebindImageStreams();
+    _precacheAdjacentPairs();
   }
 
   void _shiftBoth(int delta) {
@@ -368,7 +433,7 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (_) => _SpreadViewerSettingsSheet(
+      builder: (_) => ReaderViewerRotationSettingsSheet(
         onChanged: () {
           if (!mounted) return;
           setState(() {
@@ -387,45 +452,32 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
     final enhanced = _showEnhanced
         ? widget.resolveEnhancedFile?.call(localIndex)
         : null;
-    Widget image;
-    if (enhanced != null) {
-      image = Image.file(
-        enhanced,
-        key: ValueKey('spread-viewer-sr-${widget.chapter.uuid}-$localIndex'),
-        fit: BoxFit.contain,
-        alignment: alignment,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => const _SpreadLeafError(),
-      );
-    } else {
-      final source = widget.chapter.contents[localIndex];
-      if (source.isEmpty) {
-        image = const _SpreadLeafError();
-      } else if (widget.chapter.isDownloaded) {
-        image = Image.file(
-          File(source),
+    final keyPrefix = enhanced != null
+        ? 'sr'
+        : (widget.chapter.isDownloaded ? 'file' : 'net');
+    Widget image = ValueListenableBuilder<bool>(
+      valueListenable: _useFullResNotifier,
+      builder: (context, fullRes, _) {
+        final provider = _providerFor(localIndex, fullRes: fullRes);
+        if (provider == null) return const _SpreadLeafError();
+        return Image(
           key: ValueKey(
-            'spread-viewer-file-${widget.chapter.uuid}-$localIndex',
+            'spread-viewer-$keyPrefix-${widget.chapter.uuid}-$localIndex',
           ),
+          image: provider,
           fit: BoxFit.contain,
           alignment: alignment,
           gaplessPlayback: true,
+          frameBuilder: (context, child, frame, synchronous) {
+            if (synchronous || frame != null || fullRes) return child;
+            return const Center(
+              child: ExpressiveLoadingIndicator(color: ReaderChrome.onSurface),
+            );
+          },
           errorBuilder: (_, _, _) => const _SpreadLeafError(),
         );
-      } else {
-        image = CachedNetworkImage(
-          key: ValueKey('spread-viewer-net-${widget.chapter.uuid}-$localIndex'),
-          imageUrl: source,
-          cacheManager: widget.cacheManager,
-          fit: BoxFit.contain,
-          alignment: alignment,
-          placeholder: (_, _) => const Center(
-            child: ExpressiveLoadingIndicator(color: ReaderChrome.onSurface),
-          ),
-          errorWidget: (_, _, _) => const _SpreadLeafError(),
-        );
-      }
-    }
+      },
+    );
 
     if (Theme.of(context).brightness == Brightness.dark &&
         _user.readerDimming > 0) {
@@ -533,7 +585,7 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
         child: Row(
           children: [
             DecoratedBox(
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: ReaderChrome.controlScrim,
                 borderRadius: AppRadius.lgR,
               ),
@@ -560,14 +612,18 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
                 borderRadius: AppRadius.lgR,
                 onTap: () {
                   setState(() => _showEnhanced = !_showEnhanced);
+                  _boundStreamKey = (
+                    _leftLocalIndex,
+                    _rightLocalIndex,
+                    _showEnhanced,
+                  );
                   _rebindImageStreams();
                 },
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: _showEnhanced
-                        ? Theme.of(
-                            context,
-                          ).colorScheme.primary.withValues(alpha: 0.85)
+                        ? Theme.of(context).colorScheme.primary
+                              .withValues(alpha: 0.85)
                         : ReaderChrome.controlScrim,
                     borderRadius: AppRadius.lgR,
                   ),
@@ -781,31 +837,51 @@ class _ReaderSpreadViewerState extends State<ReaderSpreadViewer> {
         body: Stack(
           children: [
             Positioned.fill(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _showChrome = !_showChrome),
-                    onDoubleTapDown: _handleDoubleTapDown,
-                    onDoubleTap: _handleDoubleTap,
-                    child: InteractiveViewer(
-                      transformationController: _transformationController,
-                      minScale: 1,
-                      maxScale: 5,
-                      child: SizedBox(
-                        width: constraints.maxWidth,
-                        height: constraints.maxHeight,
-                        child: Center(child: _buildSpreadSurface(constraints)),
+              child: RepaintBoundary(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _showChromeNotifier.value =
+                          !_showChromeNotifier.value,
+                      onDoubleTapDown: _handleDoubleTapDown,
+                      onDoubleTap: _handleDoubleTap,
+                      child: InteractiveViewer(
+                        transformationController: _transformationController,
+                        minScale: 1,
+                        maxScale: 5,
+                        child: SizedBox(
+                          width: constraints.maxWidth,
+                          height: constraints.maxHeight,
+                          child: Center(
+                            child: _buildSpreadSurface(constraints),
+                          ),
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
-            if (_showChrome) ...[
-              Align(alignment: Alignment.topCenter, child: _buildTopBar(l10n)),
-              _buildBottomBar(l10n),
-            ],
+            Positioned.fill(
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _showChromeNotifier,
+                  builder: (context, showChrome, _) {
+                    if (!showChrome) return const SizedBox.shrink();
+                    return Stack(
+                      children: [
+                        Align(
+                          alignment: Alignment.topCenter,
+                          child: _buildTopBar(l10n),
+                        ),
+                        _buildBottomBar(l10n),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -823,85 +899,6 @@ class _SpreadLeafError extends StatelessWidget {
         Icons.broken_image_outlined,
         color: ReaderChrome.onSurfaceSubtle,
         size: 48,
-      ),
-    );
-  }
-}
-
-class _SpreadViewerSettingsSheet extends StatefulWidget {
-  final VoidCallback onChanged;
-
-  const _SpreadViewerSettingsSheet({required this.onChanged});
-
-  @override
-  State<_SpreadViewerSettingsSheet> createState() =>
-      _SpreadViewerSettingsSheetState();
-}
-
-class _SpreadViewerSettingsSheetState
-    extends State<_SpreadViewerSettingsSheet> {
-  final _user = UserManager();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final tt = Theme.of(context).textTheme;
-    return AppSheet(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              l10n.readerImageViewerSettingsTitle,
-              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            SettingsSection(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l10n.readerAutoRotateLandscape),
-                    subtitle: Text(l10n.readerAutoRotateLandscapeDesc),
-                    value: _user.imageViewerAutoRotateLandscape,
-                    onChanged: (v) {
-                      _user.setImageViewerAutoRotateLandscape(v);
-                      setState(() {});
-                      widget.onChanged();
-                    },
-                  ),
-                  if (_user.imageViewerAutoRotateLandscape) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    SegmentedButton<int>(
-                      showSelectedIcon: false,
-                      segments: [
-                        ButtonSegment(
-                          value: -1,
-                          icon: const Icon(Icons.rotate_left),
-                          label: Text(l10n.readerRotateLeftShort),
-                        ),
-                        ButtonSegment(
-                          value: 1,
-                          icon: const Icon(Icons.rotate_right),
-                          label: Text(l10n.readerRotateRightShort),
-                        ),
-                      ],
-                      selected: {_user.imageViewerLandscapeRotation},
-                      onSelectionChanged: (v) {
-                        _user.setImageViewerLandscapeRotation(v.first);
-                        setState(() {});
-                        widget.onChanged();
-                      },
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

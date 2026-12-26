@@ -343,18 +343,28 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
             Row(
               children: [
                 if (showAvatar && primary.userAvatar.isNotEmpty) ...[
-                  ClipOval(
-                    child: CachedNetworkImage(
-                      imageUrl: primary.userAvatar,
-                      width: 22,
-                      height: 22,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, _, _) => const Icon(
-                        Icons.person_outline,
-                        size: 16,
-                        color: ReaderChrome.onSurfaceMuted,
-                      ),
-                    ),
+                  Builder(
+                    builder: (context) {
+                      final avatarPx =
+                          (22 * MediaQuery.devicePixelRatioOf(context))
+                              .round()
+                              .clamp(44, 128);
+                      return ClipOval(
+                        child: CachedNetworkImage(
+                          imageUrl: primary.userAvatar,
+                          width: 22,
+                          height: 22,
+                          memCacheWidth: avatarPx,
+                          memCacheHeight: avatarPx,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, _, _) => const Icon(
+                            Icons.person_outline,
+                            size: 16,
+                            color: ReaderChrome.onSurfaceMuted,
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -381,9 +391,8 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.primary.withValues(alpha: 0.22),
+                      color: Theme.of(context).colorScheme.primary
+                          .withValues(alpha: 0.22),
                       borderRadius: AppRadius.fullR,
                     ),
                     child: Text(
@@ -443,7 +452,7 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
                 onPressed: widget.onCatalog,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: ReaderChrome.onSurface,
-                  side: BorderSide(color: ReaderChrome.actionBorder),
+                  side: const BorderSide(color: ReaderChrome.actionBorder),
                 ),
                 icon: const Icon(Icons.list, size: 18),
                 label: Text(l10n.chapterCommentsCatalog),
@@ -547,7 +556,7 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
           onPressed: _loadingMore ? null : () => _loadComments(loadMore: true),
           style: OutlinedButton.styleFrom(
             foregroundColor: ReaderChrome.onSurface,
-            side: BorderSide(color: ReaderChrome.actionBorder),
+            side: const BorderSide(color: ReaderChrome.actionBorder),
           ),
           child: _loadingMore
               ? const SizedBox.square(
@@ -576,7 +585,7 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Divider(height: 1, color: ReaderChrome.actionBorder),
+            const Divider(height: 1, color: ReaderChrome.actionBorder),
             _buildHeader(context, l10n),
             if (_entries.isEmpty)
               _buildStatusContent(context, l10n)
@@ -597,7 +606,7 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
                 ),
               ),
             _buildFooterBar(context, l10n),
-            Divider(height: 1, color: ReaderChrome.actionBorder),
+            const Divider(height: 1, color: ReaderChrome.actionBorder),
           ],
         ),
       );
@@ -613,7 +622,7 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _buildHeader(context, l10n),
-            Divider(height: 1, color: ReaderChrome.actionBorder),
+            const Divider(height: 1, color: ReaderChrome.actionBorder),
             Expanded(
               child: _entries.isEmpty
                   ? Center(child: _buildStatusContent(context, l10n))
@@ -645,7 +654,7 @@ class _ReaderInlineCommentsViewState extends State<ReaderInlineCommentsView> {
                       ),
                     ),
             ),
-            Divider(height: 1, color: ReaderChrome.actionBorder),
+            const Divider(height: 1, color: ReaderChrome.actionBorder),
             _buildFooterBar(context, l10n),
           ],
         ),

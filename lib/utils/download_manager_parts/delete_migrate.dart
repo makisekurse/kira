@@ -6,6 +6,7 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
     String pathWord,
     Set<String> chapterUuids, {
     required bool deletingWholeComic,
+    bool waitDeleteTail = true,
   }) async {
     if (chapterUuids.isEmpty) return;
     final keys = {for (final uuid in chapterUuids) _taskKey(pathWord, uuid)};
@@ -72,7 +73,9 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
       await _persistQueueState();
       await Future.wait([for (final run in activeToWait) run.done]);
     }
-    await _deleteWriteTail;
+    if (waitDeleteTail) {
+      await _deleteWriteTail;
+    }
 
     final comicChapters = _manifest[pathWord];
     if (comicChapters != null) {
@@ -139,6 +142,7 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
         await _removeLocalComic(pathWord);
       }
     }
+    _bumpCompletedRevision();
     await _persistManifest();
     await _persistQueueState();
     _notifyListeners();
@@ -183,6 +187,7 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
       }
       await _removeLocalComic(pathWord);
     }
+    _bumpCompletedRevision();
     await _persistManifest();
     await _persistQueueState();
     _notifyListeners();
@@ -207,6 +212,9 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
     if (isBusy) {
       throw StateError('Download queue is busy');
     }
+    await _flushDirtyComicTouches();
+    await _waitForManifestWrites();
+    await _waitForQueueStateWrites();
     final newCustom = DownloadManager.normalizeDirectoryPath(path);
     if ((newCustom ?? '') == (_customSaveDirectory ?? '')) return;
 
@@ -241,8 +249,13 @@ extension DownloadManagerDeleteMigratePart on DownloadManager {
     }
     await _persistSaveDirectory(newCustom);
     _rootDirectory = newRoot;
+    _comicPreloadGeneration++;
     _comicInfoCache.clear();
+    _lastComicTouchAt.clear();
+    _dirtyComicTouches.clear();
+    _bumpCompletedRevision();
     _notifyListeners();
+    unawaited(_preloadComicInfos());
     // 最后清理旧根的 manifest（尽力而为）：此时新设置已生效，中途崩溃
     // 最坏情况是旧根残留一个不再被读取的 manifest.json。
     final oldManifest = File(

@@ -241,7 +241,6 @@ class _WorkGroupCardState extends State<_WorkGroupCard> {
   }
 
   Widget _buildCoverContent(int decodeWidth, ColorScheme cs) {
-    final fallback = _buildFallbackFavoriteCover(decodeWidth, cs);
     final cachedCover = widget.store.resolveCachedWorkCoverSync(
       widget.group.key,
     );
@@ -253,12 +252,12 @@ class _WorkGroupCardState extends State<_WorkGroupCard> {
         width: double.infinity,
         height: double.infinity,
         gaplessPlayback: true,
-        errorBuilder: (_, _, _) => fallback,
+        errorBuilder: (_, _, _) => _buildFallbackFavoriteCover(decodeWidth, cs),
       );
     }
 
     final source = widget.coverSource.trim();
-    if (source.isEmpty) return fallback;
+    if (source.isEmpty) return _buildFallbackFavoriteCover(decodeWidth, cs);
 
     final isHttp =
         source.startsWith('http://') || source.startsWith('https://');
@@ -270,7 +269,7 @@ class _WorkGroupCardState extends State<_WorkGroupCard> {
         width: double.infinity,
         height: double.infinity,
         gaplessPlayback: true,
-        errorBuilder: (_, _, _) => fallback,
+        errorBuilder: (_, _, _) => _buildFallbackFavoriteCover(decodeWidth, cs),
       );
     }
 
@@ -279,8 +278,8 @@ class _WorkGroupCardState extends State<_WorkGroupCard> {
       url: source,
       width: widget.cardWidth,
       memCacheWidth: decodeWidth,
-      placeholder: fallback,
-      errorWidget: fallback,
+      placeholder: ColoredBox(color: cs.surfaceContainerHighest),
+      errorWidget: _buildFallbackFavoriteCover(decodeWidth, cs),
     );
   }
 

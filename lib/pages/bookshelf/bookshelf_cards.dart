@@ -53,7 +53,6 @@ class _BookshelfGridCard extends StatelessWidget {
                         url: comic.cover,
                         width: double.infinity,
                         height: double.infinity,
-                        memCacheWidth: 480,
                       ),
                     ),
                   ),
@@ -104,7 +103,7 @@ class _BookshelfGridCard extends StatelessWidget {
   }
 }
 
-/// 书架详细追更列表卡片：一屏清晰展示书名、作者、已读章节、最新章节、更新时间与离线话数。
+/// 书架详细追更列表卡片：复用共享 [ComicDetailedListCard]，叠加更新红标与最新话高亮。
 class _BookshelfListCard extends StatelessWidget {
   const _BookshelfListCard({
     required this.item,
@@ -124,155 +123,17 @@ class _BookshelfListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final comic = item.comic;
-    final authors = comic.authors
-        .map((a) => a.name.trim())
-        .where((name) => name.isNotEmpty)
-        .join(' / ');
-    final progress = progressChapterName?.trim() ?? '';
-    final latest = comic.lastChapterName?.trim() ?? '';
-    final updatedTime =
-        comic.datetimeUpdated != null && comic.datetimeUpdated!.isNotEmpty
-        ? TimeFormat.relativeOf(comic.datetimeUpdated!, l10n)
-        : '';
-
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.sm),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 72,
-                height: 98,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _wrapHero(
-                      heroTagBase,
-                      ComicCardSurface(
-                        child: CoverBrightnessFilter(
-                          child: CoverImage(
-                            url: comic.cover,
-                            width: 72,
-                            height: 98,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (hasUpdate) const UpdateBadge(),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      comic.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (authors.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        authors,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(tt)
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      progress.isNotEmpty
-                          ? l10n.bookshelfReadProgress(progress)
-                          : l10n.bookshelfUnreadLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.bodySmall?.copyWith(
-                        color: progress.isNotEmpty
-                            ? cs.onSurface
-                            : cs.onSurfaceVariant,
-                      ),
-                    ),
-                    if (latest.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        l10n.bookshelfLatestChapter(latest),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(tt)?.copyWith(
-                          color: hasUpdate ? cs.primary : cs.onSurfaceVariant,
-                          fontWeight: hasUpdate
-                              ? FontWeight.w600
-                              : FontWeight.normal,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.xs),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (updatedTime.isNotEmpty)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.schedule,
-                                size: AppIconSize.xs,
-                                color: cs.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                updatedTime,
-                                style: AppTypography.meta(tt)
-                                    ?.copyWith(color: cs.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        if (downloadedCount > 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cs.secondaryContainer,
-                              borderRadius: AppRadius.xsR,
-                            ),
-                            child: Text(
-                              l10n.bookshelfDownloadedChaptersTag(
-                                downloadedCount,
-                              ),
-                              style: AppTypography.meta(tt)?.copyWith(
-                                color: cs.onSecondaryContainer,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return ComicDetailedListCard(
+      comic: item.comic,
+      heroTagBase: heroTagBase,
+      progressChapterName: progressChapterName,
+      downloadedCount: downloadedCount,
+      coverOverlay: hasUpdate ? const UpdateBadge() : null,
+      highlightLatest: hasUpdate,
+      showUnreadWhenNoProgress: true,
+      showPopular: false,
+      statusLabel: '',
+      onTap: onTap,
     );
   }
 }

@@ -49,6 +49,29 @@ class FilterChipRow extends StatelessWidget {
     this.wrap = false,
   });
 
+  static Object? _cachedRowHeightKey;
+  static double _cachedRowHeight = 38.0;
+
+  static double _resolveRowHeight(
+    TextStyle? style,
+    TextScaler textScaler,
+    TextDirection textDirection,
+  ) {
+    final key = (style, textScaler, textDirection);
+    if (_cachedRowHeightKey == key) return _cachedRowHeight;
+    final labelPainter = TextPainter(
+      text: TextSpan(text: '字', style: style),
+      textScaler: textScaler,
+      textDirection: textDirection,
+      maxLines: 1,
+    )..layout();
+    // 38 为 shrinkWrap 下 labelLarge 文字的默认 chip 高；大字号时按文字高跟踪。
+    final height = math.max(38.0, labelPainter.height + AppSpacing.lg);
+    labelPainter.dispose();
+    _cachedRowHeightKey = key;
+    return _cachedRowHeight = height;
+  }
+
   Widget _buildOptionChip(
     FilterChipOption option,
     ColorScheme cs,
@@ -101,15 +124,11 @@ class FilterChipRow extends StatelessWidget {
       );
     }
 
-    final labelPainter = TextPainter(
-      text: TextSpan(text: '字', style: tt.labelLarge),
-      textScaler: MediaQuery.textScalerOf(context),
-      textDirection: Directionality.of(context),
-      maxLines: 1,
-    )..layout();
-    // 38 为 shrinkWrap 下 labelLarge 文字的默认 chip 高；大字号时按文字高跟踪。
-    final rowHeight = math.max(38.0, labelPainter.height + AppSpacing.lg);
-    labelPainter.dispose();
+    final rowHeight = _resolveRowHeight(
+      tt.labelLarge,
+      MediaQuery.textScalerOf(context),
+      Directionality.of(context),
+    );
 
     final chips = SizedBox(
       height: rowHeight,
@@ -440,7 +459,7 @@ class FilterRowAction extends StatelessWidget {
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
         minimumSize: const Size(0, 34),
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.smR),
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.smR),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );

@@ -261,9 +261,9 @@ class _AppLogPageState extends State<AppLogPage> {
                             l10n.appLogEmpty,
                             style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
                           ),
                         ),
@@ -464,7 +464,7 @@ class _LogFilterPanel extends StatelessWidget {
                           onSearchChanged('');
                         },
                       ),
-                border: OutlineInputBorder(borderRadius: AppRadius.mdR),
+                border: const OutlineInputBorder(borderRadius: AppRadius.mdR),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 8,

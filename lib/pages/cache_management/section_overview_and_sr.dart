@@ -543,22 +543,29 @@ class _SrDiskCacheSectionCard extends StatelessWidget {
             ),
             if (!isEmpty) ...[
               const Divider(height: 1),
-              ConstrainedBox(
-                key: const ValueKey('cache-sr-disk-list-box'),
-                constraints: BoxConstraints(maxHeight: maxEntriesHeight),
-                child: Scrollbar(
-                  controller: listScrollController,
-                  child: ListView.builder(
-                    key: const PageStorageKey<String>('cache-sr-disk-list'),
-                    controller: listScrollController,
-                    primary: false,
-                    shrinkWrap: true,
-                    padding: EdgeInsets.zero,
-                    itemCount: rows.length,
-                    itemBuilder: (context, index) =>
-                        _buildRow(l10n, cs, tt, rows[index]),
-                  ),
-                ),
+              Builder(
+                builder: (context) {
+                  final textScale = MediaQuery.textScalerOf(context)
+                      .scale(1)
+                      .clamp(1.0, 1.8);
+                  final estimatedHeight = rows.length * (72.0 * textScale);
+                  return SizedBox(
+                    key: const ValueKey('cache-sr-disk-list-box'),
+                    height: math.min(maxEntriesHeight, estimatedHeight),
+                    child: Scrollbar(
+                      controller: listScrollController,
+                      child: ListView.builder(
+                        key: const PageStorageKey<String>('cache-sr-disk-list'),
+                        controller: listScrollController,
+                        primary: false,
+                        padding: EdgeInsets.zero,
+                        itemCount: rows.length,
+                        itemBuilder: (context, index) =>
+                            _buildRow(l10n, cs, tt, rows[index]),
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
           ],

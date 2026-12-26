@@ -9,33 +9,33 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
     final isTop = position < 3;
     final isLeft = {0: true, 5: true}[position] ?? false;
     final isCenter = position == 1 || position == 4;
+    final content = Semantics(
+      button: true,
+      label: AppLocalizations.of(context)!.novelReaderShowToolbar,
+      child: InkWell(
+        key: const ValueKey('novel-reader-show-toolbar'),
+        onTap: () => _setToolbarVisible(true),
+        child: isCenter
+            ? Align(
+                alignment: isTop ? Alignment.topCenter : Alignment.bottomCenter,
+                child: _statusOverlayChild(),
+              )
+            : _statusOverlayChild(),
+      ),
+    );
     return Positioned(
       key: const ValueKey('novel-status-overlay'),
       top: isTop ? 0 : null,
       bottom: isTop ? null : 0,
       left: isCenter || isLeft ? 0 : null,
       right: isCenter || !isLeft ? 0 : null,
-      child: Visibility(
-        visible: !_toolbarVisible,
-        maintainState: true,
-        child: TickerMode(
-          enabled: !_toolbarVisible,
-          child: Semantics(
-            button: true,
-            label: AppLocalizations.of(context)!.novelReaderShowToolbar,
-            child: InkWell(
-              key: const ValueKey('novel-reader-show-toolbar'),
-              onTap: () => _setToolbarVisible(true),
-              child: isCenter
-                  ? Align(
-                      alignment: isTop
-                          ? Alignment.topCenter
-                          : Alignment.bottomCenter,
-                      child: _statusOverlayChild(),
-                    )
-                  : _statusOverlayChild(),
-            ),
-          ),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _toolbarVisibleNotifier,
+        child: content,
+        builder: (context, toolbarVisible, child) => Visibility(
+          visible: !toolbarVisible,
+          maintainState: true,
+          child: TickerMode(enabled: !toolbarVisible, child: child!),
         ),
       ),
     );
@@ -102,9 +102,8 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
                   bookName.isEmpty ? l10n.novelReaderTitle : bookName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: ReaderChrome.onSurface,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(color: ReaderChrome.onSurface),
                 ),
               ),
               if (_hasCurrentVolumeIllustrations)
@@ -188,6 +187,7 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
         onVisibleText: collectStats ? onVisibleText : null,
         canSampleVisibleText: () => _canCollectReadingStats,
         toolbarVisible: _toolbarVisible,
+        toolbarVisibleListenable: _toolbarVisibleNotifier,
         onTap: () => _setToolbarVisible(!_toolbarVisible),
         onParagraphLongPress: (paragraph, position) =>
             unawaited(_showParagraphMenu(paragraph, position)),
@@ -327,9 +327,8 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
                       ),
                       Text(
                         progressLabel,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: ReaderChrome.onSurfaceMuted,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: ReaderChrome.onSurfaceMuted),
                       ),
                     ],
                   ),

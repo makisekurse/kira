@@ -9,6 +9,10 @@ import 'package:path/path.dart' as p;
 /// only when its complete Documents/comic_downloads/book/chapter suffix agrees
 /// with the current directory. Never repair an arbitrary path by basename.
 abstract final class DownloadedFilePath {
+  static final RegExp _iosContainerPattern = RegExp(
+    r'/Containers/Data/Application/[^/]+$',
+  );
+
   static String? resolve(
     String storedPath, {
     required String rootPath,
@@ -50,9 +54,7 @@ abstract final class DownloadedFilePath {
     if (index < 0 || !old.startsWith('/')) return null;
     final oldContainer = old.substring(0, index);
     // Both physical devices and CoreSimulator use this data-container layout.
-    if (!RegExp(
-      r'/Containers/Data/Application/[^/]+$',
-    ).hasMatch(oldContainer)) {
+    if (!_iosContainerPattern.hasMatch(oldContainer)) {
       return null;
     }
     final relativeFile = old.substring(index + suffix.length);

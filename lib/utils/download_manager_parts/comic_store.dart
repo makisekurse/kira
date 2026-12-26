@@ -13,19 +13,91 @@ extension DownloadManagerComicStorePart on DownloadManager {
     ),
   };
 
-  Future<void> _persistManifest() {
-    final payload = jsonEncode(_manifestPayload());
-    final previous = _manifestWriteTail;
-    final completed = Completer<void>();
-    _manifestWriteTail = completed.future;
-    return () async {
+  Future<void> _persistManifest({bool immediate = true}) {
+    if (!immediate) {
+      _manifestDirty = true;
+      final waiter = _manifestNextWaiter ??= Completer<void>();
+      _manifestDebounceTimer ??= Timer(
+        DownloadManager._persistDebounceDelay,
+        () {
+          _manifestDebounceTimer = null;
+          if (_manifestDirty) {
+            unawaited(
+              _persistManifest().catchError((Object e, StackTrace st) {
+                unawaited(AppLogger.instance.recordWarning(e, stackTrace: st));
+              }),
+            );
+          }
+        },
+      );
+      return waiter.future;
+    }
+
+    _manifestDebounceTimer?.cancel();
+    _manifestDebounceTimer = null;
+
+    if (_manifestWriteInFlight) {
+      _manifestDirty = true;
+      return (_manifestNextWaiter ??= Completer<void>()).future;
+    }
+
+    _manifestDirty = false;
+    _manifestWriteInFlight = true;
+    final initialWaiter = _manifestNextWaiter ?? Completer<void>();
+    _manifestNextWaiter = null;
+    _manifestCurrentWaiter = initialWaiter;
+    unawaited(_drainManifestWrites());
+    return initialWaiter.future;
+  }
+
+  Future<void> _drainManifestWrites() async {
+    while (true) {
+      final waiter = _manifestCurrentWaiter!;
       try {
-        await previous;
+        final payload = jsonEncode(_manifestPayload());
         await _writeTextFileAtomically(_manifestFile, payload);
-      } finally {
-        if (!completed.isCompleted) completed.complete();
+        if (!waiter.isCompleted) waiter.complete();
+      } catch (e, st) {
+        if (!waiter.isCompleted) waiter.completeError(e, st);
       }
-    }();
+      if (!_manifestDirty) {
+        _manifestWriteInFlight = false;
+        _manifestCurrentWaiter = null;
+        return;
+      }
+      _manifestDirty = false;
+      _manifestCurrentWaiter = _manifestNextWaiter ?? Completer<void>();
+      _manifestNextWaiter = null;
+    }
+  }
+
+  /// 等待在途与挂起防抖的清单写入落盘（重载/恢复前调用）。
+  Future<void> _waitForManifestWrites() async {
+    if (_manifestDebounceTimer != null) {
+      _manifestDebounceTimer!.cancel();
+      _manifestDebounceTimer = null;
+      if (_manifestDirty) {
+        try {
+          await _persistManifest();
+        } catch (e, st) {
+          unawaited(AppLogger.instance.recordWarning(e, stackTrace: st));
+        }
+      }
+    }
+    while (_manifestWriteInFlight) {
+      final current = _manifestCurrentWaiter;
+      final next = _manifestNextWaiter;
+      if (current != null) {
+        try {
+          await current.future;
+        } catch (_) {}
+      }
+      if (next != null) {
+        try {
+          await next.future;
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> _removeDownloadedChapter(
@@ -35,12 +107,13 @@ extension DownloadManagerComicStorePart on DownloadManager {
   }) async {
     final comicChapters = _manifest[pathWord];
     if (comicChapters != null) {
-      comicChapters.remove(chapterUuid);
+      final removed = comicChapters.remove(chapterUuid) != null;
       if (comicChapters.isEmpty) {
         _manifest.remove(pathWord);
       } else {
         await _touchLocalComic(pathWord);
       }
+      if (removed) _bumpCompletedRevision();
       await _persistManifest();
     }
 
@@ -110,6 +183,9 @@ extension DownloadManagerComicStorePart on DownloadManager {
         .timeout(DownloadManager._timeout);
     final response = await request.close().timeout(DownloadManager._timeout);
     if (response.statusCode != HttpStatus.ok) {
+      try {
+        await response.drain<void>().timeout(const Duration(seconds: 3));
+      } catch (_) {}
       throw HttpException(
         'Cover download failed (${response.statusCode})',
         uri: uri,
@@ -124,22 +200,57 @@ extension DownloadManagerComicStorePart on DownloadManager {
     );
     final sink = file.openWrite();
     try {
-      await sink.addStream(response);
+      await sink.addStream(response.timeout(DownloadManager._timeout));
     } finally {
       await sink.close();
     }
     return file;
   }
 
-  Future<void> _touchLocalComic(String pathWord) async {
+  Future<void> _touchLocalComic(
+    String pathWord, {
+    bool immediate = true,
+  }) async {
     final info = _readLocalComicInfo(pathWord);
     if (info == null) return;
+    final now = DateTime.now();
     final nextInfo = LocalComicInfo(
       comic: info.comic,
       coverPath: info.coverPath,
-      updatedAt: DateTime.now(),
+      updatedAt: now,
     );
+    if (!immediate) {
+      final last = _lastComicTouchAt[pathWord];
+      if (last != null &&
+          now.difference(last) < DownloadManager._comicTouchCoalesceInterval) {
+        _comicInfoCache[pathWord] = nextInfo;
+        _dirtyComicTouches.add(pathWord);
+        return;
+      }
+    }
+    _dirtyComicTouches.remove(pathWord);
+    _lastComicTouchAt[pathWord] = now;
     await _writeComicMetadata(pathWord, nextInfo);
+  }
+
+  /// 将批量下载期间合并延后的 `comic.json` 时间戳更新统一落盘。
+  Future<void> _flushDirtyComicTouches() async {
+    if (_dirtyComicTouches.isEmpty) return;
+    final pending = List<String>.of(_dirtyComicTouches);
+    _dirtyComicTouches.clear();
+    await Future.wait([
+      for (final pathWord in pending)
+        () async {
+          final info = _comicInfoCache[pathWord];
+          if (info == null || !_manifest.containsKey(pathWord)) return;
+          _lastComicTouchAt[pathWord] = info.updatedAt;
+          try {
+            await _writeComicMetadata(pathWord, info);
+          } catch (e, st) {
+            unawaited(AppLogger.instance.recordWarning(e, stackTrace: st));
+          }
+        }(),
+    ]);
   }
 
   Future<void> _writeComicMetadata(String pathWord, LocalComicInfo info) {
@@ -165,9 +276,49 @@ extension DownloadManagerComicStorePart on DownloadManager {
 
   Future<void> _removeLocalComic(String pathWord) async {
     _comicInfoCache.remove(pathWord);
+    _lastComicTouchAt.remove(pathWord);
+    _dirtyComicTouches.remove(pathWord);
     final dir = _comicDirectory(pathWord);
     if (await dir.exists()) {
       await dir.delete(recursive: true);
+    }
+  }
+
+  /// 在后台 Isolate 一次性预热所有已下载漫画的 `comic.json` 与封面路径缓存，
+  /// 避免打开本地漫画页调用 [localComics] 时在 UI 线程同步读盘数百次。
+  Future<void> _preloadComicInfos() async {
+    final root = _rootDirectory;
+    if (root == null || _manifest.isEmpty) return;
+    final gen = _comicPreloadGeneration;
+    final rootPath = root.path;
+    final isIOS = AppPlatform.isIOS;
+    final targets = <String, String>{
+      for (final pathWord in _manifest.keys)
+        if (!_comicInfoCache.containsKey(pathWord))
+          pathWord: _comicDirectory(pathWord).path,
+    };
+    if (targets.isEmpty) return;
+    try {
+      final loaded = await Isolate.run(
+        () => _preloadComicInfosSync(rootPath, targets, isIOS),
+      );
+      if (gen != _comicPreloadGeneration) return;
+      var updated = false;
+      for (final entry in loaded.entries) {
+        if (!_comicInfoCache.containsKey(entry.key)) {
+          _comicInfoCache[entry.key] = entry.value;
+          updated = true;
+        }
+      }
+      if (updated) _notifyListeners();
+    } catch (e, st) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: st,
+          source: 'downloads.preload_comics',
+        ),
+      );
     }
   }
 
@@ -181,9 +332,7 @@ extension DownloadManagerComicStorePart on DownloadManager {
       return null;
     }
     try {
-      final decoded = jsonMap({
-        'value': jsonDecode(file.readAsStringSync()),
-      }, 'value');
+      final decoded = asJsonMap(jsonDecode(file.readAsStringSync()));
       if (decoded == null) {
         _comicInfoCache[pathWord] = null;
         return null;
@@ -279,33 +428,104 @@ extension DownloadManagerComicStorePart on DownloadManager {
   Directory chapterDirectoryFor(String pathWord, String chapterUuid) =>
       _chapterDirectory(pathWord, chapterUuid);
 
-  /// 原子登记跨设备离线资源包导入的漫画元数据与章节索引。
+  /// 原子登记跨设备离线资源包导入的单部漫画元数据与章节索引。
   Future<void> registerImportedComicAndChapters({
     required String pathWord,
     LocalComicInfo? comicInfo,
     required List<DownloadedChapterSummary> chapters,
     required bool overwriteExisting,
+  }) => registerImportedBatch([
+    (pathWord: pathWord, comicInfo: comicInfo, chapters: chapters),
+  ], overwriteExisting: overwriteExisting);
+
+  /// 批量登记跨设备离线资源包导入的多部漫画与章节索引：只做一次全量 manifest 写盘与通知。
+  Future<void> registerImportedBatch(
+    List<
+      ({
+        String pathWord,
+        LocalComicInfo? comicInfo,
+        List<DownloadedChapterSummary> chapters,
+      })
+    >
+    items, {
+    required bool overwriteExisting,
   }) async {
+    if (items.isEmpty) return;
     await init();
-    if (comicInfo != null) {
-      final existingInfo = _readLocalComicInfo(pathWord);
-      if (overwriteExisting || existingInfo == null) {
-        await _comicDirectory(pathWord).create(recursive: true);
-        await _writeComicMetadata(pathWord, comicInfo);
-      }
-    }
-    if (chapters.isNotEmpty) {
-      final bucket = _manifest.putIfAbsent(
-        pathWord,
-        () => <String, DownloadedChapterSummary>{},
-      );
-      for (final summary in chapters) {
-        if (overwriteExisting || !bucket.containsKey(summary.chapterUuid)) {
-          bucket[summary.chapterUuid] = summary;
+    var manifestChanged = false;
+    for (final item in items) {
+      if (item.comicInfo != null) {
+        final existingInfo = _readLocalComicInfo(item.pathWord);
+        if (overwriteExisting || existingInfo == null) {
+          await _comicDirectory(item.pathWord).create(recursive: true);
+          await _writeComicMetadata(item.pathWord, item.comicInfo!);
         }
       }
+      if (item.chapters.isNotEmpty) {
+        final bucket = _manifest.putIfAbsent(
+          item.pathWord,
+          () => <String, DownloadedChapterSummary>{},
+        );
+        for (final summary in item.chapters) {
+          if (overwriteExisting || !bucket.containsKey(summary.chapterUuid)) {
+            bucket[summary.chapterUuid] = summary;
+            manifestChanged = true;
+          }
+        }
+      }
+    }
+    if (manifestChanged) {
+      _bumpCompletedRevision();
       await _persistManifest();
     }
     _notifyListeners();
   }
+}
+
+Map<String, LocalComicInfo?> _preloadComicInfosSync(
+  String rootPath,
+  Map<String, String> comicDirByPathWord,
+  bool isIOS,
+) {
+  final result = <String, LocalComicInfo?>{};
+  for (final entry in comicDirByPathWord.entries) {
+    final comicDirPath = entry.value;
+    final file = File(
+      '$comicDirPath${Platform.pathSeparator}${DownloadManager._comicMetaFileName}',
+    );
+    if (!file.existsSync()) {
+      result[entry.key] = null;
+      continue;
+    }
+    try {
+      final decoded = asJsonMap(jsonDecode(file.readAsStringSync()));
+      if (decoded == null) {
+        result[entry.key] = null;
+        continue;
+      }
+      final info = LocalComicInfo.fromJson(decoded);
+      final storedCover = info.coverPath;
+      if (storedCover == null || storedCover.isEmpty) {
+        result[entry.key] = info;
+        continue;
+      }
+      final resolved = DownloadedFilePath.resolve(
+        storedCover,
+        rootPath: rootPath,
+        directoryPath: comicDirPath,
+        relocateIOSContainer: isIOS,
+      );
+      final cover = resolved != null && File(resolved).existsSync()
+          ? resolved
+          : null;
+      result[entry.key] = LocalComicInfo(
+        comic: info.comic.copyWith(cover: cover ?? ''),
+        coverPath: cover,
+        updatedAt: info.updatedAt,
+      );
+    } catch (_) {
+      // 跳过异常条目，留待按需读取时记录告警。
+    }
+  }
+  return result;
 }

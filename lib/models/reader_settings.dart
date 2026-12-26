@@ -433,9 +433,6 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
       _fastUpscaleMode != ReaderFastUpscaleMode.off ||
       _restoreMode != ReaderRestoreMode.off;
 
-  /// L3 AI 超分是否处于激活配置（需已勾选且指定了模型 ID）。
-  bool get hasAiSrConfigured => _aiSrEnabled && _aiSrModelId.isNotEmpty;
-
   double get imageGap => _imageGap;
   bool get volumeKey => _volumeKey;
   bool get keepScreenOn => _keepScreenOn;
@@ -688,15 +685,15 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     return setString(key, encoded);
   }
 
-  Future<void> setMode(int value) {
-    _mode = value;
-    return setInt(_keyMode, value);
-  }
+  Future<void> setMode(int value) =>
+      _setIntIfChanged(_mode, value, (v) => _mode = v, _keyMode);
 
-  Future<void> setScrollDirection(int value) {
-    _scrollDirection = value;
-    return setInt(_keyScrollDirection, value);
-  }
+  Future<void> setScrollDirection(int value) => _setIntIfChanged(
+    _scrollDirection,
+    value,
+    (v) => _scrollDirection = v,
+    _keyScrollDirection,
+  );
 
   Future<void> setPageLayout(ReaderPageLayout value) => _setStringIfChanged(
     _pageLayout,
@@ -901,15 +898,26 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     _keySrPersistVulkanCache,
   );
 
-  Future<void> setImageGap(double value) {
-    _imageGap = value;
-    return setDouble(_keyImageGap, value);
+  Future<void> _setDoubleIfChanged(
+    double current,
+    double next,
+    void Function(double) assign,
+    String key,
+  ) {
+    if (current == next) return Future<void>.value();
+    assign(next);
+    return setDouble(key, next);
   }
 
-  Future<void> setVolumeKey(bool value) {
-    _volumeKey = value;
-    return setBool(_keyVolumeKey, value);
-  }
+  Future<void> setImageGap(double value) =>
+      _setDoubleIfChanged(_imageGap, value, (v) => _imageGap = v, _keyImageGap);
+
+  Future<void> setVolumeKey(bool value) => _setBoolIfChanged(
+    _volumeKey,
+    value,
+    (v) => _volumeKey = v,
+    _keyVolumeKey,
+  );
 
   Future<void> setKeepScreenOn(bool value) => _setBoolIfChanged(
     _keepScreenOn,
@@ -918,10 +926,12 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     _keyKeepScreenOn,
   );
 
-  Future<void> setInstantPageTurn(bool value) {
-    _instantPageTurn = value;
-    return setBool(_keyInstantPageTurn, value);
-  }
+  Future<void> setInstantPageTurn(bool value) => _setBoolIfChanged(
+    _instantPageTurn,
+    value,
+    (v) => _instantPageTurn = v,
+    _keyInstantPageTurn,
+  );
 
   Future<void> setLongPressZoomEnabled(bool value) => _setBoolIfChanged(
     _longPressZoomEnabled,
@@ -937,45 +947,53 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     return setDouble(_keyLongPressZoomPanSensitivity, clamped);
   }
 
-  Future<void> setPageRTL(bool value) {
-    _pageRTL = value;
-    return setBool(_keyPageRTL, value);
-  }
+  Future<void> setPageRTL(bool value) =>
+      _setBoolIfChanged(_pageRTL, value, (v) => _pageRTL = v, _keyPageRTL);
 
-  Future<void> setPageVertical(bool value) {
-    _pageVertical = value;
-    return setBool(_keyPageVertical, value);
-  }
+  Future<void> setPageVertical(bool value) => _setBoolIfChanged(
+    _pageVertical,
+    value,
+    (v) => _pageVertical = v,
+    _keyPageVertical,
+  );
 
-  Future<void> setDimming(double value) {
-    _dimming = value;
-    return setDouble(_keyDimming, value);
-  }
+  Future<void> setDimming(double value) =>
+      _setDoubleIfChanged(_dimming, value, (v) => _dimming = v, _keyDimming);
 
-  Future<void> setAutoScrollEnabled(bool value) {
-    _autoScrollEnabled = value;
-    return setBool(_keyAutoScrollEnabled, value);
-  }
+  Future<void> setAutoScrollEnabled(bool value) => _setBoolIfChanged(
+    _autoScrollEnabled,
+    value,
+    (v) => _autoScrollEnabled = v,
+    _keyAutoScrollEnabled,
+  );
 
-  Future<void> setAutoScrollPause(double value) {
-    _autoScrollPause = value;
-    return setDouble(_keyAutoScrollPause, value);
-  }
+  Future<void> setAutoScrollPause(double value) => _setDoubleIfChanged(
+    _autoScrollPause,
+    value,
+    (v) => _autoScrollPause = v,
+    _keyAutoScrollPause,
+  );
 
-  Future<void> setAutoScrollResume(bool value) {
-    _autoScrollResume = value;
-    return setBool(_keyAutoScrollResume, value);
-  }
+  Future<void> setAutoScrollResume(bool value) => _setBoolIfChanged(
+    _autoScrollResume,
+    value,
+    (v) => _autoScrollResume = v,
+    _keyAutoScrollResume,
+  );
 
-  Future<void> setAutoScrollResumeDelay(double value) {
-    _autoScrollResumeDelay = value;
-    return setDouble(_keyAutoScrollResumeDelay, value);
-  }
+  Future<void> setAutoScrollResumeDelay(double value) => _setDoubleIfChanged(
+    _autoScrollResumeDelay,
+    value,
+    (v) => _autoScrollResumeDelay = v,
+    _keyAutoScrollResumeDelay,
+  );
 
-  Future<void> setAutoScrollDistance(double value) {
-    _autoScrollDistance = value;
-    return setDouble(_keyAutoScrollDistance, value);
-  }
+  Future<void> setAutoScrollDistance(double value) => _setDoubleIfChanged(
+    _autoScrollDistance,
+    value,
+    (v) => _autoScrollDistance = v,
+    _keyAutoScrollDistance,
+  );
 
   Future<void> setAutoScrollSmooth(bool value) => _setBoolIfChanged(
     _autoScrollSmooth,
@@ -1029,10 +1047,12 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     await p.setString(_keyPageLayout, nextLayout.storageValue);
   }
 
-  Future<void> setContinuousReading(bool value) {
-    _continuousReading = value;
-    return setBool(_keyContinuousReading, value);
-  }
+  Future<void> setContinuousReading(bool value) => _setBoolIfChanged(
+    _continuousReading,
+    value,
+    (v) => _continuousReading = v,
+    _keyContinuousReading,
+  );
 
   Future<void> setChapterEndAction(ReaderChapterEndAction value) =>
       _setStringIfChanged(
@@ -1064,15 +1084,19 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
     _keyViewerLandscapeRotation,
   );
 
-  Future<void> setImageLoadTimeout(int value) {
-    _imageLoadTimeout = value;
-    return setInt(_keyImageLoadTimeout, value);
-  }
+  Future<void> setImageLoadTimeout(int value) => _setIntIfChanged(
+    _imageLoadTimeout,
+    value,
+    (v) => _imageLoadTimeout = v,
+    _keyImageLoadTimeout,
+  );
 
-  Future<void> setImageRetryCount(int value) {
-    _imageRetryCount = value;
-    return setInt(_keyImageRetryCount, value);
-  }
+  Future<void> setImageRetryCount(int value) => _setIntIfChanged(
+    _imageRetryCount,
+    value,
+    (v) => _imageRetryCount = v,
+    _keyImageRetryCount,
+  );
 
   /// 漫画侧无章节名段位，恒为关闭。
   @override
@@ -1082,30 +1106,41 @@ class ReaderSettings extends PrefsStore with ReaderStatusPrefsMixin {
   @override
   Future<void> setStatusOverlayFollowTheme(bool value) async {}
 
-  Future<void> setReadingStatsEnabled(bool value) {
-    _readingStatsEnabled = value;
-    return setBool(_keyReadingStatsEnabled, value);
-  }
+  Future<void> setReadingStatsEnabled(bool value) => _setBoolIfChanged(
+    _readingStatsEnabled,
+    value,
+    (v) => _readingStatsEnabled = v,
+    _keyReadingStatsEnabled,
+  );
 
-  Future<void> setReadingStatsChartStyle(int value) {
-    _readingStatsChartStyle = value;
-    return setInt(_keyReadingStatsChartStyle, value);
-  }
+  Future<void> setReadingStatsChartStyle(int value) => _setIntIfChanged(
+    _readingStatsChartStyle,
+    value,
+    (v) => _readingStatsChartStyle = v,
+    _keyReadingStatsChartStyle,
+  );
 
-  Future<void> setReadingStatsShowOverview(bool value) {
-    _readingStatsShowOverview = value;
-    return setBool(_keyReadingStatsShowOverview, value);
-  }
+  Future<void> setReadingStatsShowOverview(bool value) => _setBoolIfChanged(
+    _readingStatsShowOverview,
+    value,
+    (v) => _readingStatsShowOverview = v,
+    _keyReadingStatsShowOverview,
+  );
 
-  Future<void> setReadingStatsShowTags(bool value) {
-    _readingStatsShowTags = value;
-    return setBool(_keyReadingStatsShowTags, value);
-  }
+  Future<void> setReadingStatsShowTags(bool value) => _setBoolIfChanged(
+    _readingStatsShowTags,
+    value,
+    (v) => _readingStatsShowTags = v,
+    _keyReadingStatsShowTags,
+  );
 
-  Future<void> setReadingStatsShowActivityChart(bool value) {
-    _readingStatsShowActivityChart = value;
-    return setBool(_keyReadingStatsShowActivityChart, value);
-  }
+  Future<void> setReadingStatsShowActivityChart(bool value) =>
+      _setBoolIfChanged(
+        _readingStatsShowActivityChart,
+        value,
+        (v) => _readingStatsShowActivityChart = v,
+        _keyReadingStatsShowActivityChart,
+      );
 
   Future<void> setReadingStatsSectionOrder(List<String> value) {
     final sanitized = _sanitizeReadingStatsSectionOrder(value);

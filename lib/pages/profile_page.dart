@@ -12,6 +12,7 @@ import '../models/user_manager.dart';
 import '../repositories/comic_detail_repository.dart';
 import '../repositories/novel_repository.dart';
 import '../routing/app_router.dart';
+import '../routing/branch_activation.dart';
 
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
@@ -44,7 +45,7 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage>
-    with SettingsRebuildGuard<ProfilePage> {
+    with SettingsRebuildGuard<ProfilePage>, BranchDeferredInit {
   final _user = UserManager();
   final _favoriteImages = FavoriteImageStore();
 
@@ -57,20 +58,46 @@ class _ProfilePageState extends State<ProfilePage>
   /// 可再生缓存总占用（图片/正文/超分/临时诊断）；异步计算完成前为 null。
   int? _totalCacheBytes;
 
+  bool _branchVisible = true;
+  bool _comicHistoryDirty = false;
+  bool _novelHistoryDirty = false;
+
   @override
   void initState() {
     super.initState();
     _user.addListener(handleSettingsChanged);
     _favoriteImages.addListener(_onFavoriteImagesChanged);
     // 页面常驻于底部导航分支，initState 只在首次进入时跑一次；
-    // 漫画与轻小说进度监听解耦，避免翻一页漫画触发轻小说进度重查。
+    // 漫画与轻小说进度监听解耦，且在非前台时仅标脏、切回前台再刷，避免阅读翻页触发后台读盘。
     ReadingHistory.changes.addListener(_onComicHistoryChanged);
     NovelReadingStore.changes.addListener(_onNovelHistoryChanged);
-    // 只读本地存储:首帧就带上两个「继续阅读」入口,避免加载完成后列表跳动。
+    deferInitialLoadToBranchActivation();
+  }
+
+  @override
+  void onBranchFirstActivated() {
     unawaited(_loadContinueRecord());
     unawaited(_loadContinueNovel());
     unawaited(_loadCacheSizeSummary());
     unawaited(_favoriteImages.ensureLoaded());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    final becameVisible = visible && !_branchVisible;
+    _branchVisible = visible;
+    if (becameVisible && branchInitialLoadStarted) {
+      if (_comicHistoryDirty) {
+        _comicHistoryDirty = false;
+        unawaited(_loadContinueRecord());
+      }
+      if (_novelHistoryDirty) {
+        _novelHistoryDirty = false;
+        unawaited(_loadContinueNovel());
+      }
+    }
   }
 
   @override
@@ -95,16 +122,32 @@ class _ProfilePageState extends State<ProfilePage>
   void onWatchedSettingsChanged() {
     setState(() {});
     // 开关重新打开时补一次进度加载，避免入口一直空缺。
-    if (_user.showNovel) unawaited(_loadContinueNovel());
+    if (_user.showNovel && branchInitialLoadStarted) {
+      unawaited(_loadContinueNovel());
+    }
   }
 
   void _onFavoriteImagesChanged() {
     if (mounted) setState(() {});
   }
 
-  void _onComicHistoryChanged() => unawaited(_loadContinueRecord());
+  void _onComicHistoryChanged() {
+    if (!branchInitialLoadStarted) return;
+    if (!_branchVisible) {
+      _comicHistoryDirty = true;
+      return;
+    }
+    unawaited(_loadContinueRecord());
+  }
 
-  void _onNovelHistoryChanged() => unawaited(_loadContinueNovel());
+  void _onNovelHistoryChanged() {
+    if (!branchInitialLoadStarted) return;
+    if (!_branchVisible) {
+      _novelHistoryDirty = true;
+      return;
+    }
+    unawaited(_loadContinueNovel());
+  }
 
   Future<void> _loadCacheSizeSummary() async {
     try {
@@ -132,8 +175,6 @@ class _ProfilePageState extends State<ProfilePage>
       // path_provider 不可用时静默忽略（例如精简 widget 测试环境）。
     }
   }
-
-  static String _formatBytes(int bytes) => formatStorageBytes(bytes);
 
   /// 载入最近一条本地阅读记录。记录里的漫画名可能为空(旧记录),
   /// 此时回退到详情本地缓存取一次名字——避免「继续阅读」副标题缺名字。

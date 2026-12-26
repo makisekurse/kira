@@ -14,7 +14,7 @@ class NovelHomePage extends StatelessWidget {
     return Scaffold(
       body: Column(
         children: [
-          SizedBox(height: MediaQuery.of(context).padding.top),
+          SizedBox(height: MediaQuery.paddingOf(context).top),
           const Expanded(child: NovelSearchTab()),
         ],
       ),

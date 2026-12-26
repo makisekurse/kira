@@ -236,6 +236,7 @@ class ThemeSettings extends PrefsStore {
   // ── Setters ────────────────────────────────────────────────────────
 
   Future<void> setThemeMode(ThemeMode mode) async {
+    if (_themeMode == mode) return;
     _themeMode = mode;
     await setInt(_keyThemeMode, mode.index);
   }
@@ -326,7 +327,9 @@ class ThemeSettings extends PrefsStore {
   }
 
   Future<void> setNavOrder(List<String> order) async {
-    _navOrder = _normalizeNavOrder(order);
+    final normalized = _normalizeNavOrder(order);
+    if (listEquals(_navOrder, normalized)) return;
+    _navOrder = normalized;
     await setStringList(_keyNavOrder, _navOrder);
   }
 

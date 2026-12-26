@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -24,13 +24,56 @@ import '../../utils/toast.dart';
 import '../../widgets/app_sheet.dart';
 import '../../widgets/settings_section.dart';
 
+/// 计算全屏查看器常态 1× 浏览时的安全解码长边上限（2.0× 视口物理像素，夹紧在 [1600, 3200]）：
+/// 常态肉眼与原图完全一致且大幅削减 2×/4× 超分图与跨页拼图内存；当用户捏合/双击缩放 > 1.35× 时，
+/// 自动无缝切换为无上限原尺寸解码，确保 5× 细节清晰度 100% 零妥协。
+int readerViewerBaseDecodeCap(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 4.0);
+  final longEdge = math.max(size.width, size.height);
+  return (longEdge * dpr * 2.0).round().clamp(1600, 3200);
+}
+
+/// 零像素解码探测编码图像宽高（仅解析文件头，不分配 RGBA 像素缓冲）。
+Future<Size?> probeEncodedImageSizeFromBytes(Uint8List bytes) async {
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  try {
+    buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    if (descriptor.width <= 0 || descriptor.height <= 0) return null;
+    return Size(descriptor.width.toDouble(), descriptor.height.toDouble());
+  } catch (_) {
+    return null;
+  } finally {
+    descriptor?.dispose();
+    buffer?.dispose();
+  }
+}
+
+Future<Size?> probeEncodedImageSizeFromFile(File file) async {
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  try {
+    if (!await file.exists()) return null;
+    buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    if (descriptor.width <= 0 || descriptor.height <= 0) return null;
+    return Size(descriptor.width.toDouble(), descriptor.height.toDouble());
+  } catch (_) {
+    return null;
+  } finally {
+    descriptor?.dispose();
+    buffer?.dispose();
+  }
+}
+
 /// Full-screen single-image viewer shared by the manga reader and the novel
 /// illustration gallery. Accepts a network URL, a downloaded file path, or
 /// in-memory bytes (novel illustrations are fetched by the novel API).
 ///
-/// When [enhancedImage] is provided (caller transfers a cloned [ui.Image]),
-/// users can toggle between original and enhanced output and save the enhanced
-/// PNG directly to the gallery.
+/// When [enhancedFile] is provided, users can toggle between original and
+/// enhanced output and save the enhanced image directly to the gallery.
 class ReaderImageViewer extends StatefulWidget {
   final String imageSource;
   final Uint8List? imageBytes;
@@ -38,7 +81,6 @@ class ReaderImageViewer extends StatefulWidget {
   final BaseCacheManager? cacheManager;
   final int pageNumber;
   final int pageCount;
-  final ui.Image? enhancedImage;
   final File? enhancedFile;
   final String? enhancedLabel;
   final FavoriteImageContext? favoriteContext;
@@ -51,7 +93,6 @@ class ReaderImageViewer extends StatefulWidget {
     this.cacheManager,
     required this.pageNumber,
     required this.pageCount,
-    this.enhancedImage,
     this.enhancedFile,
     this.enhancedLabel,
     this.favoriteContext,
@@ -67,13 +108,16 @@ class ReaderImageViewer extends StatefulWidget {
 class _ReaderImageViewerState extends State<ReaderImageViewer> {
   static const _doubleTapScale = 2.5;
   static const _zoomedScaleThreshold = 1.01;
+  static const _fullResScaleThreshold = 1.35;
 
   final _user = UserManager();
   final _favoriteImages = FavoriteImageStore();
   final TransformationController _transformationController =
       TransformationController();
+  final _useFullResNotifier = ValueNotifier<bool>(false);
   ImageStream? _imageStream;
   ImageStreamListener? _imageStreamListener;
+  bool _sizeProbeStarted = false;
   Size? _imageSize;
   Offset? _lastDoubleTapLocalPosition;
   int _quarterTurns = 0;
@@ -82,8 +126,7 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   bool _favoritingImage = false;
   late bool _showEnhanced;
 
-  bool get _hasEnhanced =>
-      widget.enhancedFile != null || widget.enhancedImage != null;
+  bool get _hasEnhanced => widget.enhancedFile != null;
 
   FavoriteImageContext? get _effectiveFavoriteContext {
     final base = widget.favoriteContext;
@@ -110,18 +153,20 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   void initState() {
     super.initState();
     _showEnhanced = _hasEnhanced;
+    _transformationController.addListener(_onTransformChanged);
     if (widget.favoriteContext != null) {
       _favoriteImages.addListener(_onFavoriteImagesChanged);
       unawaited(_favoriteImages.ensureLoaded());
     }
-    if (widget.enhancedImage != null) {
-      _imageSize = Size(
-        widget.enhancedImage!.width.toDouble(),
-        widget.enhancedImage!.height.toDouble(),
-      );
-      _applyAutoRotateForCurrentImage();
-    }
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  void _onTransformChanged() {
+    if (_useFullResNotifier.value) return;
+    if (_transformationController.value.getMaxScaleOnAxis() >
+        _fullResScaleThreshold) {
+      _useFullResNotifier.value = true;
+    }
   }
 
   void _onFavoriteImagesChanged() {
@@ -131,7 +176,10 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _resolveImageSize();
+    if (!_sizeProbeStarted) {
+      _sizeProbeStarted = true;
+      unawaited(_resolveImageSize());
+    }
   }
 
   @override
@@ -143,38 +191,82 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
     if (listener != null) {
       _imageStream?.removeListener(listener);
     }
-    widget.enhancedImage?.dispose();
-    _transformationController.dispose();
+    _transformationController
+      ..removeListener(_onTransformChanged)
+      ..dispose();
+    _useFullResNotifier.dispose();
     super.dispose();
   }
 
-  ImageProvider _imageProvider() {
-    final bytes = widget.imageBytes;
-    if (bytes != null) return MemoryImage(bytes);
-    if (widget.isDownloaded) return FileImage(File(widget.imageSource));
-    return CachedNetworkImageProvider(
-      widget.imageSource,
-      cacheManager: widget.cacheManager,
+  ImageProvider _displayImageProvider({required bool fullRes}) {
+    final ImageProvider base;
+    if (_showEnhanced && widget.enhancedFile != null) {
+      base = FileImage(widget.enhancedFile!);
+    } else if (widget.imageBytes != null) {
+      base = MemoryImage(widget.imageBytes!);
+    } else if (widget.isDownloaded) {
+      base = FileImage(File(widget.imageSource));
+    } else {
+      base = CachedNetworkImageProvider(
+        widget.imageSource,
+        cacheManager: widget.cacheManager,
+      );
+    }
+    if (fullRes) return base;
+    final cap = readerViewerBaseDecodeCap(context);
+    return ResizeImage(
+      base,
+      width: cap,
+      height: cap,
+      policy: ResizeImagePolicy.fit,
     );
   }
 
-  void _resolveImageSize() {
-    if (_imageStreamListener != null) return;
+  void _applyResolvedSize(Size nextSize) {
+    if (!mounted || _imageSize == nextSize) return;
+    setState(() {
+      _imageSize = nextSize;
+      _applyAutoRotateForCurrentImage();
+    });
+  }
 
-    final stream = _imageProvider().resolve(
-      createLocalImageConfiguration(context),
-    );
+  Future<void> _resolveImageSize() async {
+    // 优先通过编码文件头零像素解码探测当前实际展示图像的宽高，
+    // 避免查看超分图时额外把原图全分辨率解码进内存。
+    Size? probed;
+    if (_showEnhanced && widget.enhancedFile != null) {
+      probed = await probeEncodedImageSizeFromFile(widget.enhancedFile!);
+    } else if (widget.imageBytes != null) {
+      probed = await probeEncodedImageSizeFromBytes(widget.imageBytes!);
+    } else if (widget.isDownloaded) {
+      probed = await probeEncodedImageSizeFromFile(File(widget.imageSource));
+    } else if (widget.cacheManager != null) {
+      try {
+        final cached = await widget.cacheManager!.getFileFromCache(
+          widget.imageSource,
+        );
+        if (cached != null) {
+          probed = await probeEncodedImageSizeFromFile(cached.file);
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (probed != null) {
+      _applyResolvedSize(probed);
+      return;
+    }
+
+    // 未命中磁盘缓存的网络冷图：订阅与展示一致的解码流，复用同一份纹理缓存不二次解码。
+    if (_imageStreamListener != null) return;
+    final stream = _displayImageProvider(fullRes: _useFullResNotifier.value)
+        .resolve(createLocalImageConfiguration(context));
     final listener = ImageStreamListener((imageInfo, _) {
       final nextSize = Size(
         imageInfo.image.width.toDouble(),
         imageInfo.image.height.toDouble(),
       );
       imageInfo.dispose();
-      if (!mounted || _imageSize == nextSize) return;
-      setState(() {
-        _imageSize = nextSize;
-        _applyAutoRotateForCurrentImage();
-      });
+      _applyResolvedSize(nextSize);
     });
     _imageStream = stream;
     _imageStreamListener = listener;
@@ -289,21 +381,6 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
     if (savedEnhanced && widget.enhancedFile != null) {
       return (
         bytes: await widget.enhancedFile!.readAsBytes(),
-        isEnhanced: true,
-      );
-    }
-    if (savedEnhanced && widget.enhancedImage != null) {
-      final pngData = await widget.enhancedImage!.toByteData(
-        format: ui.ImageByteFormat.png,
-      );
-      if (pngData == null) {
-        throw StateError('无法导出增强图像');
-      }
-      return (
-        bytes: pngData.buffer.asUint8List(
-          pngData.offsetInBytes,
-          pngData.lengthInBytes,
-        ),
         isEnhanced: true,
       );
     }
@@ -439,22 +516,15 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   }
 
   Future<Uint8List> _downloadImageBytes() async {
-    final response = await Dio().get<List<int>>(
-      widget.imageSource,
-      options: Options(responseType: ResponseType.bytes),
-    );
-    final data = response.data;
-    if (data == null) {
-      throw StateError('图片下载失败: ${response.statusCode}');
-    }
-    return Uint8List.fromList(data);
+    final file = await widget.cacheManager!.getSingleFile(widget.imageSource);
+    return file.readAsBytes();
   }
 
   void _showViewerSettings() {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (_) => _ReaderImageViewerSettingsPanel(
+      builder: (_) => ReaderViewerRotationSettingsSheet(
         onChanged: () {
           if (!mounted) return;
           setState(() {
@@ -467,40 +537,24 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
   }
 
   Widget _buildImage() {
-    Widget image;
-
-    if (_showEnhanced && widget.enhancedFile != null) {
-      image = Image.file(
-        widget.enhancedFile!,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => const _ReaderImageViewerError(),
-      );
-    } else if (_showEnhanced && widget.enhancedImage != null) {
-      image = RawImage(image: widget.enhancedImage, fit: BoxFit.contain);
-    } else if (widget.imageBytes != null) {
-      image = Image.memory(
-        widget.imageBytes!,
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => const _ReaderImageViewerError(),
-      );
-    } else if (widget.isDownloaded) {
-      image = Image.file(
-        File(widget.imageSource),
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => const _ReaderImageViewerError(),
-      );
-    } else {
-      image = CachedNetworkImage(
-        imageUrl: widget.imageSource,
-        cacheManager: widget.cacheManager,
-        fit: BoxFit.contain,
-        placeholder: (_, _) => const Center(
-          child: ExpressiveLoadingIndicator(color: ReaderChrome.onSurface),
-        ),
-        errorWidget: (_, _, _) => const _ReaderImageViewerError(),
-      );
-    }
+    Widget image = ValueListenableBuilder<bool>(
+      valueListenable: _useFullResNotifier,
+      builder: (context, fullRes, _) {
+        final provider = _displayImageProvider(fullRes: fullRes);
+        return Image(
+          image: provider,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          frameBuilder: (context, child, frame, synchronous) {
+            if (synchronous || frame != null || fullRes) return child;
+            return const Center(
+              child: ExpressiveLoadingIndicator(color: ReaderChrome.onSurface),
+            );
+          },
+          errorBuilder: (_, _, _) => const _ReaderImageViewerError(),
+        );
+      },
+    );
 
     if (Theme.of(context).brightness == Brightness.dark &&
         _user.readerDimming > 0) {
@@ -593,7 +647,7 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
         child: Row(
           children: [
             DecoratedBox(
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: ReaderChrome.controlScrim,
                 borderRadius: AppRadius.lgR,
               ),
@@ -621,9 +675,8 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: _showEnhanced
-                        ? Theme.of(
-                            context,
-                          ).colorScheme.primary.withValues(alpha: 0.85)
+                        ? Theme.of(context).colorScheme.primary
+                              .withValues(alpha: 0.85)
                         : ReaderChrome.controlScrim,
                     borderRadius: AppRadius.lgR,
                   ),
@@ -733,9 +786,8 @@ class _ReaderImageViewerState extends State<ReaderImageViewer> {
                       ),
                       _buildIconButton(
                         icon: Icons.rotate_right,
-                        tooltip: AppLocalizations.of(
-                          context,
-                        )!.readerRotateRight,
+                        tooltip: AppLocalizations.of(context)!
+                            .readerRotateRight,
                         onPressed: () => _rotate(1),
                       ),
                       _buildIconButton(
@@ -770,18 +822,19 @@ class _ReaderImageViewerError extends StatelessWidget {
   }
 }
 
-class _ReaderImageViewerSettingsPanel extends StatefulWidget {
+/// 单图与双页全屏查看器共用的横图自动旋转设置底部面板。
+class ReaderViewerRotationSettingsSheet extends StatefulWidget {
   final VoidCallback onChanged;
 
-  const _ReaderImageViewerSettingsPanel({required this.onChanged});
+  const ReaderViewerRotationSettingsSheet({super.key, required this.onChanged});
 
   @override
-  State<_ReaderImageViewerSettingsPanel> createState() =>
-      _ReaderImageViewerSettingsPanelState();
+  State<ReaderViewerRotationSettingsSheet> createState() =>
+      _ReaderViewerRotationSettingsSheetState();
 }
 
-class _ReaderImageViewerSettingsPanelState
-    extends State<_ReaderImageViewerSettingsPanel> {
+class _ReaderViewerRotationSettingsSheetState
+    extends State<ReaderViewerRotationSettingsSheet> {
   final _user = UserManager();
 
   @override
@@ -811,9 +864,8 @@ class _ReaderImageViewerSettingsPanelState
                       AppLocalizations.of(context)!.readerAutoRotateLandscape,
                     ),
                     subtitle: Text(
-                      AppLocalizations.of(
-                        context,
-                      )!.readerAutoRotateLandscapeDesc,
+                      AppLocalizations.of(context)!
+                          .readerAutoRotateLandscapeDesc,
                     ),
                     value: _user.imageViewerAutoRotateLandscape,
                     onChanged: (value) {
@@ -832,9 +884,8 @@ class _ReaderImageViewerSettingsPanelState
                         children: [
                           const SizedBox(height: AppSpacing.sm),
                           Text(
-                            AppLocalizations.of(
-                              context,
-                            )!.readerRotationDirection,
+                            AppLocalizations.of(context)!
+                                .readerRotationDirection,
                             style: tt.bodyMedium,
                           ),
                           const SizedBox(height: AppSpacing.sm),
@@ -846,18 +897,16 @@ class _ReaderImageViewerSettingsPanelState
                                   value: -1,
                                   icon: const Icon(Icons.rotate_left),
                                   label: Text(
-                                    AppLocalizations.of(
-                                      context,
-                                    )!.readerRotateLeftShort,
+                                    AppLocalizations.of(context)!
+                                        .readerRotateLeftShort,
                                   ),
                                 ),
                                 ButtonSegment(
                                   value: 1,
                                   icon: const Icon(Icons.rotate_right),
                                   label: Text(
-                                    AppLocalizations.of(
-                                      context,
-                                    )!.readerRotateRightShort,
+                                    AppLocalizations.of(context)!
+                                        .readerRotateRightShort,
                                   ),
                                 ),
                               ],

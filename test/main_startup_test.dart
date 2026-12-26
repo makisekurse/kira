@@ -96,6 +96,7 @@ void main() {
       expect(persistedToken, isNotEmpty);
       expect(UserManager().token, persistedToken);
       await tester.runAsync(() async {
+        await DownloadManager().init().timeout(const Duration(seconds: 5));
         await NovelDownloadManager().init().timeout(const Duration(seconds: 5));
         expect(
           DownloadManager().rootPath,

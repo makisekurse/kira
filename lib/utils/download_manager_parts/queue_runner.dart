@@ -39,7 +39,13 @@ extension DownloadManagerQueueRunnerPart on DownloadManager {
         );
       }
       _batchRunFailures = [];
-      await _persistQueueState();
+      await _flushDirtyComicTouches();
+      if (_manifestDirty || _manifestDebounceTimer != null) {
+        await _persistManifest();
+      }
+      if (_queueStateDirty || _queueStateDebounceTimer != null) {
+        await _persistQueueState();
+      }
     } finally {
       _processing = false;
       _notifyListeners();
@@ -49,13 +55,26 @@ extension DownloadManagerQueueRunnerPart on DownloadManager {
     }
   }
 
-  /// 章节流水线调度：维持最多 [_maxChaptersInFlight] 个在飞章节。
-  /// 任务在下载期间保留在队列中供 UI 展示；全局或单独暂停的章节不会被领取。
+  /// 章节流水线调度：维持最多 [_maxChaptersInFlight] 个图片阶段在飞章节
+  /// 及最多 [_maxFinalizingRuns] 个评论/落盘收尾章节，消除评论防限流休眠对图片
+  /// worker 的饿死。任务在下载期间保留在队列中供 UI 展示；暂停章节不会被领取。
   Future<void> _runChapterScheduler() async {
     while (true) {
       // 领取新任务，跳过已在飞、已暂停与未出退避窗口的任务。
-      while (!_paused &&
-          _activeRuns.length < DownloadManager._maxChaptersInFlight) {
+      while (!_paused) {
+        var imageStageRuns = 0;
+        var finalizingRuns = 0;
+        for (final active in _activeRuns.values) {
+          if (active.imagesCompleted) {
+            finalizingRuns++;
+          } else {
+            imageStageRuns++;
+          }
+        }
+        if (imageStageRuns >= DownloadManager._maxChaptersInFlight ||
+            finalizingRuns >= DownloadManager._maxFinalizingRuns) {
+          break;
+        }
         final now = DateTime.now();
         final index = _queue.indexWhere((task) {
           if (!task.isEligibleAt(now)) return false;
@@ -148,6 +167,8 @@ extension DownloadManagerQueueRunnerPart on DownloadManager {
       _notifyListeners();
 
       if (run.remaining == 0) {
+        run.imagesCompleted = true;
+        _signalScheduler();
         await _finalizeChapter(run);
         return;
       }
@@ -238,16 +259,26 @@ extension DownloadManagerQueueRunnerPart on DownloadManager {
         savedAt: DateTime.now(),
         failedIndices: failedIndices,
       );
-      await _persistManifest();
-      if (_isCancelledRun(run)) return;
-      await _touchLocalComic(task.pathWord);
-      if (_isCancelledRun(run)) return;
-      // 注意：部分图片失败不抛错，章节以 partial 状态持久化，用户可重试补全。
+      _bumpCompletedRevision();
 
       _queue.remove(task);
       _queuedKeys.remove(run.key);
       _batchSucceeded++;
-      await _persistQueueState();
+
+      final flushNow = _queue.isEmpty;
+      if (flushNow) {
+        await _persistManifest();
+        if (_isCancelledRun(run)) return;
+        await _touchLocalComic(task.pathWord);
+        await _flushDirtyComicTouches();
+        if (_isCancelledRun(run)) return;
+        await _persistQueueState();
+      } else {
+        // 批量下载中合并写盘，避免每完成 1 话都全量序列化 manifest + queue XML + fsync。
+        unawaited(_persistManifest(immediate: false));
+        unawaited(_touchLocalComic(task.pathWord, immediate: false));
+        unawaited(_persistQueueState(immediate: false));
+      }
     } catch (e, st) {
       if (_isCancelledRun(run)) {
         _completeCancelledRun(run);

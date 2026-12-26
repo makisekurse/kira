@@ -8,19 +8,6 @@ import 'package:flutter/material.dart';
 class AppShadows {
   const AppShadows._();
 
-  static List<BoxShadow> sm(ColorScheme cs) => [
-    BoxShadow(
-      color: Colors.black.withValues(alpha: 0.06),
-      blurRadius: 8,
-      offset: const Offset(0, 2),
-    ),
-    BoxShadow(
-      color: cs.shadow.withValues(alpha: 0.03),
-      blurRadius: 3,
-      offset: const Offset(0, 1),
-    ),
-  ];
-
   static List<BoxShadow> md(ColorScheme cs) => [
     BoxShadow(
       color: Colors.black.withValues(alpha: 0.08),

@@ -127,10 +127,30 @@ class _ReaderStatusOverlayState extends State<ReaderStatusOverlay>
   List<ConnectivityResult> _connectivity = const [];
 
   bool _tickerEnabled = true;
+  Object? _lastSettingsSnapshot;
+
+  Object _captureSettingsSnapshot() {
+    final s = _prefs;
+    return (
+      s.statusOverlayFollowTheme,
+      s.statusOverlayForeground,
+      s.statusOverlayBackground,
+      s.statusOverlayOpacity,
+      s.statusOverlayPosition,
+      s.statusOverlayTime,
+      s.statusOverlayNetwork,
+      s.statusOverlayBattery,
+      s.statusOverlayChapter,
+      s.statusOverlayPage,
+      s.statusOverlayFps,
+      Object.hashAll(s.statusOverlayOrder),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    _lastSettingsSnapshot = _captureSettingsSnapshot();
     _clockTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       final now = TimeOfDay.now();
       if (now != _time && mounted) setState(() => _time = now);
@@ -146,6 +166,7 @@ class _ReaderStatusOverlayState extends State<ReaderStatusOverlay>
     if (oldWidget.prefs != widget.prefs) {
       (oldWidget.prefs ?? ReaderSettings()).removeListener(_onSettingsChanged);
       _prefs.addListener(_onSettingsChanged);
+      _lastSettingsSnapshot = _captureSettingsSnapshot();
       _syncFps();
     }
   }
@@ -158,6 +179,9 @@ class _ReaderStatusOverlayState extends State<ReaderStatusOverlay>
   }
 
   void _onSettingsChanged() {
+    final next = _captureSettingsSnapshot();
+    if (next == _lastSettingsSnapshot) return;
+    _lastSettingsSnapshot = next;
     _syncFps();
     if (mounted) setState(() {});
   }
@@ -449,6 +473,6 @@ class _ReaderStatusOverlayState extends State<ReaderStatusOverlay>
         child: overlay,
       );
     }
-    return IgnorePointer(child: overlay);
+    return RepaintBoundary(child: IgnorePointer(child: overlay));
   }
 }

@@ -20,6 +20,7 @@ import '../utils/sr_diagnostics.dart';
 import '../utils/sr_queue_manager.dart';
 import '../utils/toast.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/cover_image.dart';
 import '../widgets/download_settings_sheet.dart';
 import '../widgets/select_tile.dart';
 import '../widgets/sr_diagnostics_sheet.dart';
@@ -58,6 +59,17 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
   late final _comicDownloads = widget.comicDownloads ?? DownloadManager();
   late final _novelDownloads = widget.novelDownloads ?? NovelDownloadManager();
   late final _srQueue = widget.srQueue ?? SrQueueManager.instance;
+  late final Listenable _queueCountListenable = Listenable.merge([
+    _comicDownloads,
+    _novelDownloads,
+    _srQueue,
+  ]);
+  late final Listenable _queueHeaderListenable = Listenable.merge([
+    _comicDownloads,
+    _novelDownloads,
+    _srQueue,
+    UserManager().reader,
+  ]);
   late bool _showNovel;
   late int _queueSubIndex;
 
@@ -77,26 +89,14 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
             vsync: this,
             initialIndex: widget.initialTab >= 2 ? 1 : 0,
           );
-    _comicDownloads.addListener(_onQueueChanged);
-    _novelDownloads.addListener(_onQueueChanged);
-    _srQueue.addListener(_onQueueChanged);
-    UserManager().reader.addListener(_onQueueChanged);
     unawaited(_novelDownloads.init());
     unawaited(_srQueue.init());
   }
 
   @override
   void dispose() {
-    UserManager().reader.removeListener(_onQueueChanged);
-    _srQueue.removeListener(_onQueueChanged);
-    _comicDownloads.removeListener(_onQueueChanged);
-    _novelDownloads.removeListener(_onQueueChanged);
     _tabController?.dispose();
     super.dispose();
-  }
-
-  void _onQueueChanged() {
-    if (mounted) setState(() {});
   }
 
   void _openOfflineTransfer() {
@@ -110,16 +110,6 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final controller = _tabController!;
-    final srActiveCount = _srQueue.batchTasks
-        .where(
-          (t) =>
-              t.isRunnable || t.status == SrChapterTaskStatus.waitingDownload,
-        )
-        .length;
-    final queueCount =
-        _comicDownloads.tasks.length +
-        _novelDownloads.tasks.length +
-        srActiveCount;
 
     return Scaffold(
       appBar: AppBar(
@@ -149,9 +139,26 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
                 text: l10n.novelTitle,
               ),
             Tab(
-              icon: Badge(
-                isLabelVisible: queueCount > 0,
-                label: Text('$queueCount'),
+              icon: ListenableBuilder(
+                listenable: _queueCountListenable,
+                builder: (context, child) {
+                  var srActiveCount = 0;
+                  for (final t in _srQueue.batchTasks) {
+                    if (t.isRunnable ||
+                        t.status == SrChapterTaskStatus.waitingDownload) {
+                      srActiveCount++;
+                    }
+                  }
+                  final queueCount =
+                      _comicDownloads.tasks.length +
+                      _novelDownloads.tasks.length +
+                      srActiveCount;
+                  return Badge(
+                    isLabelVisible: queueCount > 0,
+                    label: Text('$queueCount'),
+                    child: child,
+                  );
+                },
                 child: const Icon(Icons.downloading_outlined),
               ),
               text: l10n.downloadQueueTab,
@@ -178,50 +185,68 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
   }
 
   Widget _buildQueueTab() {
-    final summary = _comicDownloads.lastBatchSummary;
-    final downloadCount =
-        _comicDownloads.tasks.length + _novelDownloads.tasks.length;
-    final srCount = _srQueue.batchTasks.length;
-
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<int>(
-              key: const ValueKey('download-center-queue-sub-segment'),
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(
-                  value: 0,
-                  icon: const Icon(Icons.downloading_outlined, size: 16),
-                  label: Text(
-                    downloadCount > 0 ? '下载队列 ($downloadCount)' : '下载队列',
+        ListenableBuilder(
+          listenable: _queueHeaderListenable,
+          builder: (context, _) {
+            final summary = _comicDownloads.lastBatchSummary;
+            final downloadCount =
+                _comicDownloads.tasks.length + _novelDownloads.tasks.length;
+            final srCount = _srQueue.batchTasks.length;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<int>(
+                      key: const ValueKey('download-center-queue-sub-segment'),
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: 0,
+                          icon: const Icon(
+                            Icons.downloading_outlined,
+                            size: 16,
+                          ),
+                          label: Text(
+                            downloadCount > 0
+                                ? '下载队列 ($downloadCount)'
+                                : '下载队列',
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: 1,
+                          icon: const Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 16,
+                          ),
+                          label: Text(srCount > 0 ? '超分队列 ($srCount)' : '超分队列'),
+                        ),
+                      ],
+                      selected: {_queueSubIndex},
+                      onSelectionChanged: (v) =>
+                          setState(() => _queueSubIndex = v.first),
+                    ),
                   ),
                 ),
-                ButtonSegment(
-                  value: 1,
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-                  label: Text(srCount > 0 ? '超分队列 ($srCount)' : '超分队列'),
+                _BackgroundKeepAliveBanner(
+                  hasActiveWork:
+                      downloadCount > 0 || _srQueue.hasActiveBackgroundWork,
                 ),
+                if (_queueSubIndex == 0 && summary != null)
+                  _BatchSummaryBanner(
+                    summary: summary,
+                    onRetry: _retryFailedBatch,
+                    onDismiss: _comicDownloads.clearBatchSummary,
+                  ),
               ],
-              selected: {_queueSubIndex},
-              onSelectionChanged: (v) =>
-                  setState(() => _queueSubIndex = v.first),
-            ),
-          ),
+            );
+          },
         ),
-        _BackgroundKeepAliveBanner(
-          hasActiveWork: downloadCount > 0 || _srQueue.hasActiveBackgroundWork,
-        ),
-        if (_queueSubIndex == 0) ...[
-          if (summary != null)
-            _BatchSummaryBanner(
-              summary: summary,
-              onRetry: _retryFailedBatch,
-              onDismiss: _comicDownloads.clearBatchSummary,
-            ),
+        if (_queueSubIndex == 0)
           Expanded(
             child: _withSettingsFab(
               _UnifiedDownloadQueueView(
@@ -230,8 +255,8 @@ class _DownloadCenterPageState extends State<DownloadCenterPage>
               ),
               'download_settings_queue',
             ),
-          ),
-        ] else
+          )
+        else
           Expanded(child: _SrQueueView(srQueue: _srQueue)),
       ],
     );

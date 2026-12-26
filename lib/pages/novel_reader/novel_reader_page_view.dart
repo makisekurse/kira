@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:material3_expressive_loading_indicator/material3_expressive_loading_indicator.dart';
 
@@ -13,6 +15,83 @@ import 'novel_reader_document.dart';
 import 'novel_reader_font.dart';
 import 'novel_reader_paginator.dart';
 import 'novel_visible_text_range.dart';
+
+/// 会话级分页缓存（保留最近 2 卷）：在滚动↔翻页往返或重开同卷时 0ms 复用已算页，
+/// 排版参数（字号/行距/宽度/字重等）或内容签名任一变化自动未命中重排。
+class _NovelPaginationLruCache {
+  static const int _maxEntries = 2;
+  final LinkedHashMap<Object, NovelReaderPaginator> _entries =
+      LinkedHashMap<Object, NovelReaderPaginator>();
+
+  Object _keyFor(NovelTextDocument doc, NovelPaginationSpec spec) =>
+      Object.hash(_documentSignature(doc), spec.layoutSignature);
+
+  static Object _documentSignature(NovelTextDocument doc) {
+    final count = doc.itemCount;
+    if (count == 0) return 0;
+    final firstVol = doc.volumeIdForItem(0);
+    final lastVol = doc.volumeIdForItem(count - 1);
+    final starts = doc.chapterStarts;
+    final samples = <Object>[count, firstVol, lastVol, starts.length];
+    if (starts.isNotEmpty) {
+      samples
+        ..add(starts.first)
+        ..add(starts.last);
+    }
+    if (count <= 64) {
+      for (var i = 0; i < count; i++) {
+        final p = doc.paragraphAt(i);
+        samples
+          ..add(p.entry.entryIndex)
+          ..add(p.paragraphIndex)
+          ..add(p.entry.name)
+          ..add(p.text);
+      }
+    } else {
+      for (final idx in <int>{
+        0,
+        1,
+        count ~/ 4,
+        count ~/ 2,
+        (count * 3) ~/ 4,
+        count - 2,
+        count - 1,
+      }) {
+        final p = doc.paragraphAt(idx);
+        samples
+          ..add(idx)
+          ..add(p.entry.entryIndex)
+          ..add(p.paragraphIndex)
+          ..add(p.entry.name)
+          ..add(p.text);
+      }
+    }
+    return Object.hashAll(samples);
+  }
+
+  NovelReaderPaginator? takeOrReuse(
+    NovelTextDocument doc,
+    NovelPaginationSpec spec,
+  ) {
+    final key = _keyFor(doc, spec);
+    final hit = _entries.remove(key);
+    if (hit == null || hit.document.itemCount != doc.itemCount) return null;
+    hit.rebind(document: doc, spec: spec);
+    _entries[key] = hit;
+    return hit;
+  }
+
+  void put(NovelReaderPaginator paginator) {
+    final key = _keyFor(paginator.document, paginator.spec);
+    _entries.remove(key);
+    _entries[key] = paginator;
+    while (_entries.length > _maxEntries) {
+      _entries.remove(_entries.keys.first);
+    }
+  }
+}
+
+final _novelPaginationCache = _NovelPaginationLruCache();
 
 /// 整页翻页视图：把整卷正文按可用区域切分成页，横向左到右翻页。
 ///
@@ -34,6 +113,7 @@ class NovelReaderPageView extends StatefulWidget {
     this.onVisibleText,
     this.canSampleVisibleText,
     required this.toolbarVisible,
+    this.toolbarVisibleListenable,
     required this.onTap,
     this.onParagraphLongPress,
     this.highlight,
@@ -59,6 +139,9 @@ class NovelReaderPageView extends StatefulWidget {
 
   /// 工具栏显示时，正文点击只切换工具栏，不触发分区翻页。
   final bool toolbarVisible;
+
+  /// 可选实时工具栏可见性通知源：由宿主局部驱动，切换工具栏时免去整页正文重建。
+  final ValueListenable<bool>? toolbarVisibleListenable;
 
   /// 工具栏显示时点击任意区域，或隐藏时点击中间区域（切换工具栏）。
   final VoidCallback onTap;
@@ -91,6 +174,9 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
   int _currentPage = 0;
   int _paintedPage = -1;
   bool _restoring = true;
+
+  bool get _effectiveToolbarVisible =>
+      widget.toolbarVisibleListenable?.value ?? widget.toolbarVisible;
 
   /// 只上报已绘制的当前页，不读取后台生成页或翻页动画的预建目标。
   void sampleVisibleText() {
@@ -319,10 +405,13 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
     final generation = ++_generation;
     _buildTimer?.cancel();
     _restoring = true;
-    final paginator = NovelReaderPaginator(
-      document: widget.document,
-      spec: _spec(_size!, _contentPadding ?? EdgeInsets.zero),
-    );
+    final spec = _spec(_size!, _contentPadding ?? EdgeInsets.zero);
+    final cached = _novelPaginationCache.takeOrReuse(widget.document, spec);
+    final paginator =
+        cached ?? NovelReaderPaginator(document: widget.document, spec: spec);
+    if (cached == null) {
+      _novelPaginationCache.put(paginator);
+    }
     _paginator = paginator;
     unawaited(_pumpPagination(generation, anchor));
   }
@@ -334,30 +423,40 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
     // 分页重建会改变页码含义：中止进行中的卷曲，避免落到过期页。
     _cancelTurn();
     _pendingAnchor = anchor;
-    setState(() => _paginationPending = true);
-    final clock = Stopwatch()..start();
     final targetItem = widget.document.itemFor(anchor);
-    while (paginator.builtItems <= targetItem && !paginator.complete) {
-      paginator.buildMore();
-      // 卷中改字重也要分片，不能同步分页整卷前缀。
-      if (clock.elapsedMicroseconds >= 12000) {
-        await Future<void>.delayed(const Duration(milliseconds: 4));
-        if (!_isCurrent(generation)) return;
-        clock.reset();
+    final alreadyReady =
+        paginator.builtItems > targetItem &&
+        (paginator.complete ||
+            (paginator.pageForAnchor(anchor) ?? paginator.pages.length - 1) <
+                paginator.pages.length - 1);
+    if (!alreadyReady) {
+      setState(() => _paginationPending = true);
+      while (paginator.builtItems <= targetItem && !paginator.complete) {
+        paginator.buildWithinBudget(
+          const Duration(milliseconds: 12),
+          stopAtItem: targetItem,
+        );
+        if (paginator.builtItems <= targetItem && !paginator.complete) {
+          // 卷中改字重也要分片，不能同步分页整卷前缀。
+          await Future<void>.delayed(const Duration(milliseconds: 4));
+          if (!_isCurrent(generation)) return;
+        }
       }
+      if (!_isCurrent(generation)) return;
     }
-    if (!_isCurrent(generation)) return;
     final target =
         paginator.pageForAnchor(anchor) ?? paginator.pages.length - 1;
     var page = target.clamp(0, math.max(0, paginator.pages.length - 1)).toInt();
     // 当前尾页仍在填充：把它封页后再展示，后台续建才不会让正文跳动。
     while (!paginator.complete && page == paginator.pages.length - 1) {
-      paginator.buildMore(maxItems: 4);
+      paginator.buildWithinBudget(
+        const Duration(milliseconds: 12),
+        minItems: 4,
+      );
       page = page.clamp(0, paginator.pages.length - 1);
-      if (clock.elapsedMicroseconds >= 12000) {
+      if (!paginator.complete && page == paginator.pages.length - 1) {
         await Future<void>.delayed(const Duration(milliseconds: 4));
         if (!_isCurrent(generation)) return;
-        clock.reset();
       }
     }
     if (!_isCurrent(generation)) return;
@@ -372,7 +471,7 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
       _paintedPage = _currentPage;
       _emitPosition();
       sampleVisibleText();
-      _scheduleBackgroundBuild(generation);
+      if (!paginator.complete) _scheduleBackgroundBuild(generation);
     });
   }
 
@@ -401,10 +500,7 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
     final targetSlices = target == null
         ? null
         : paginator.pages[target].slices.length;
-    final stopwatch = Stopwatch()..start();
-    while (!paginator.complete && stopwatch.elapsedMilliseconds < 8) {
-      paginator.buildMore(maxItems: 1);
-    }
+    paginator.buildWithinBudget(const Duration(milliseconds: 8));
     if (!_isCurrent(generation)) return;
     // 后台新增后续页面不应反复构建当前页的富文本子树。
     if (currentSlices != paginator.pages[_currentPage].slices.length ||
@@ -430,9 +526,8 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
 
   TextStyle _titleStyle(BuildContext context) => novelContentTextStyle(
     DefaultTextStyle.of(context).style.merge(
-      Theme.of(context).textTheme.headlineSmall?.copyWith(
-            color: widget.palette.foreground,
-          ) ??
+      Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(color: widget.palette.foreground) ??
           const TextStyle(),
     ),
     widget.fontFamily,
@@ -601,7 +696,7 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
 
   void _handleTap(Offset globalPosition) {
     if (_restoring) return;
-    if (widget.toolbarVisible) {
+    if (_effectiveToolbarVisible) {
       widget.onTap();
       return;
     }
@@ -808,13 +903,21 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
       originY: _turnOriginY,
       paperColor: widget.palette.background,
       turningPage: _buildPageSheet(context, turningIndex),
-      turningPageBack: _buildPageSheet(context, turningIndex),
+      turningPageBack: _buildPageSheet(
+        context,
+        turningIndex,
+        interactive: false,
+      ),
       underneath: _buildPageSheet(context, underneathIndex),
     );
   }
 
   /// 整张纸参与翻页，正文边距仍与分页测量一致，不能只卷动文字区域。
-  Widget _buildPageSheet(BuildContext context, int index) {
+  Widget _buildPageSheet(
+    BuildContext context,
+    int index, {
+    bool interactive = true,
+  }) {
     final size = _size!;
     final padding = widget.contentPadding;
     final metrics = novelPageMetricsFor(
@@ -831,15 +934,20 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
           padding.right + metrics.horizontalPadding,
           padding.bottom,
         ),
-        child: _buildPage(context, index),
+        child: _buildPage(context, index, interactive: interactive),
       ),
     );
   }
 
-  Widget _buildPage(BuildContext context, int index) {
+  Widget _buildPage(
+    BuildContext context,
+    int index, {
+    bool interactive = true,
+  }) {
     final paginator = _paginator!;
     final page = paginator.pages[index];
-    final style = _bodyStyle(context);
+    final style = _layoutBodyStyle ?? _bodyStyle(context);
+    final titleStyle = _layoutTitleStyle ?? _titleStyle(context);
     final children = <Widget>[];
     final slices = page.slices;
     for (var sliceIndex = 0; sliceIndex < slices.length; sliceIndex++) {
@@ -851,7 +959,7 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
         children.add(
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-            child: Text(entry.name, style: _titleStyle(context)),
+            child: Text(entry.name, style: titleStyle),
           ),
         );
       }
@@ -877,30 +985,32 @@ class NovelReaderPageViewState extends State<NovelReaderPageView>
               end: end,
               textScaler: _textScaler,
             );
-      final highlighted =
-          slice.startLine == 0 &&
-          widget.highlight != null &&
-          widget.highlight!.entryIndex == entry.entryIndex &&
-          widget.highlight!.paragraphIndex == paragraph.paragraphIndex &&
-          (widget.highlight!.volumeId.isEmpty ||
-              widget.highlight!.volumeId == paragraph.volumeId);
-      if (highlighted) {
-        body = CustomPaint(
-          painter: NovelHighlightPainter(
-            color: widget.palette.foreground,
-            fontSize: widget.settings.fontSize,
-            opacity: widget.highlightOpacity,
-          ),
-          child: body,
-        );
-      }
-      if (widget.onParagraphLongPress != null) {
-        body = GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onLongPressStart: (details) =>
-              widget.onParagraphLongPress!(paragraph, details.globalPosition),
-          child: body,
-        );
+      if (interactive) {
+        final highlighted =
+            slice.startLine == 0 &&
+            widget.highlight != null &&
+            widget.highlight!.entryIndex == entry.entryIndex &&
+            widget.highlight!.paragraphIndex == paragraph.paragraphIndex &&
+            (widget.highlight!.volumeId.isEmpty ||
+                widget.highlight!.volumeId == paragraph.volumeId);
+        if (highlighted) {
+          body = CustomPaint(
+            painter: NovelHighlightPainter(
+              color: widget.palette.foreground,
+              fontSize: widget.settings.fontSize,
+              opacity: widget.highlightOpacity,
+            ),
+            child: body,
+          );
+        }
+        if (widget.onParagraphLongPress != null) {
+          body = GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onLongPressStart: (details) =>
+                widget.onParagraphLongPress!(paragraph, details.globalPosition),
+            child: body,
+          );
+        }
       }
       children.add(
         Padding(

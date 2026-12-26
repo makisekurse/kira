@@ -256,7 +256,7 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
           onTap: () {},
           child: SizedBox(
             width: sheetWidth,
-            height: MediaQuery.of(context).size.height * _sheetMaxHeightFactor,
+            height: MediaQuery.sizeOf(context).height * _sheetMaxHeightFactor,
             child: Stack(
               children: [
                 Material(

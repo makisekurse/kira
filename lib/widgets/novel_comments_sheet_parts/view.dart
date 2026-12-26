@@ -102,7 +102,7 @@ extension _NovelCommentsViewPart on _NovelCommentsSheetState {
       maximumSize: const Size.square(52),
       fixedSize: const Size.square(52),
       padding: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: AppRadius.smR),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.smR),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
     return Positioned(

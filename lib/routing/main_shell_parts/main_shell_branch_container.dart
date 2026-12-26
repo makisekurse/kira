@@ -84,9 +84,11 @@ class _AnimatedBranchContainerState extends State<_AnimatedBranchContainer>
   /// 当前页，隐藏分支停留在骨架态（这也让预热画出的状态始终有效）。
   final ValueNotifier<int?> _settledActiveBranch = ValueNotifier<int?>(null);
   Timer? _settleDebounce;
+  bool _startupSettled = false;
+  bool _settleOnNextComplete = false;
 
-  /// 去抖窗口需盖过启动时 _restoreLastBranch 的分支恢复（几十毫秒内发生），
-  /// 否则初始分支会在恢复切走前被判定停稳而提前加载。
+  /// 去抖窗口用于用户点按/滑动切页时跳过一晃而过的中间页；冷启动首屏分支由
+  /// [markStartupSettled] 在免责与初始分支确认后立即激活，不空等 400ms。
   static const _settleDebounceDuration = Duration(milliseconds: 400);
 
   @override
@@ -99,11 +101,38 @@ class _AnimatedBranchContainerState extends State<_AnimatedBranchContainer>
       _tween = null;
       _dualTween = null;
       setState(() => _outgoingIndex = null);
-      _scheduleSettleBroadcast();
+      if (_settleOnNextComplete) {
+        _settleOnNextComplete = false;
+        _settleDebounce?.cancel();
+        _settleDebounce = null;
+        if (mounted && !_transitionBusy) {
+          _settledActiveBranch.value = _uiBranch;
+        }
+      } else {
+        _scheduleSettleBroadcast();
+      }
     });
     _logicalBranch = widget.currentIndex;
     _scheduleWarmUp();
     _scheduleSettleBroadcast();
+  }
+
+  /// 由 [MainShell] 在首帧免责检查与 `_restoreLastBranch` 完成后调用：
+  /// 立即广播首屏初始分支为停稳激活，消除 400ms 冷启动首屏空等。
+  void markStartupSettled() {
+    if (_startupSettled) return;
+    _startupSettled = true;
+    if (!mounted) return;
+    if (_transitionBusy) {
+      // 仅在独立测试或旧路由首帧触发了 _restoreLastBranch 跳页时，等该次跳页完即刻激活。
+      _settleOnNextComplete = true;
+      return;
+    }
+    _settleDebounce?.cancel();
+    _settleDebounce = null;
+    if (_settledActiveBranch.value != _uiBranch) {
+      _settledActiveBranch.value = _uiBranch;
+    }
   }
 
   void _onTick() {
@@ -111,8 +140,10 @@ class _AnimatedBranchContainerState extends State<_AnimatedBranchContainer>
     if (tween == null) return;
     // 双页淡化的进度由 build 直接读 tween，不占用 _scrollPos（那是
     // 连续位置模型的状态；误写会让动画结束时页面停在错误的页位上）。
+    // 外层 build 已用 AnimatedBuilder 订阅 _controller，此处仅更新值不再调用 setState，
+    // 避免滑动收尾动画每帧双倍重建 5 分支 Stack。
     if (_dualTween == true) return;
-    setState(() => _scrollPos = tween.value);
+    _scrollPos = tween.value;
   }
 
   @override

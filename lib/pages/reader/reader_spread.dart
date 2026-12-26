@@ -147,18 +147,14 @@ List<ReaderSpreadPageEntry> flattenChainPages(List<ChapterDetail> chain) {
   return result;
 }
 
-/// 按双页规则、自定义强制配对、横图识别、首张单页开关与章节配页断点，生成展示页组列表。
+/// 按双页规则、自定义强制配对、横图识别与首张单页开关，生成展示页组列表。
 ///
 /// - 自定义配对 `customPairs[chapterUuid]` 优先级最高：被指定的相邻两页必然并排配对，
-///   其前一页不会抢占该配对的起始页，后续页沿新边界继续配对；
-/// - 断点 `restarts[chapterUuid]` 中的页码 `p`（0-based 章内页索引）：
-///   - 若 `p > 0`：强制在 `p` 之前断开，使 `p` 成为新一组配对的起点；
-///   - 若 `p == 0`：当 `firstPageSingle == true` 时，覆盖首张单页规则，允许第 0 页与第 1 页配对。
+///   其前一页不会抢占该配对的起始页，后续页沿新边界继续配对。
 List<ReaderSpread> buildReaderSpreads({
   required List<ReaderSpreadPageEntry> pages,
   required bool spreadEnabled,
   required Map<String, Size> naturalSizes,
-  Map<String, List<int>> pairingRestarts = const {},
   Map<String, List<ReaderCustomSpreadPair>> customPairs = const {},
   bool firstPageSingle = true,
 }) {
@@ -167,7 +163,6 @@ List<ReaderSpread> buildReaderSpreads({
   while (index < pages.length) {
     final current = pages[index];
     final next = index + 1 < pages.length ? pages[index + 1] : null;
-    final breaks = pairingRestarts[current.chapterUuid] ?? const <int>[];
     final chapterCustomPairs =
         customPairs[current.chapterUuid] ?? const <ReaderCustomSpreadPair>[];
 
@@ -208,8 +203,7 @@ List<ReaderSpread> buildReaderSpreads({
         !nextStartsCustom &&
         current.chapterUuid == next.chapterUuid &&
         next.localIndex == current.localIndex + 1 &&
-        (!firstPageSingle || current.localIndex != 0 || breaks.contains(0)) &&
-        !breaks.contains(next.localIndex) &&
+        (!firstPageSingle || current.localIndex != 0) &&
         !isWideMangaImage(naturalSizes[current.source]) &&
         !isWideMangaImage(naturalSizes[next.source]);
 
@@ -258,58 +252,6 @@ int spreadIndexForGlobalPage(List<ReaderSpread> spreads, int globalIndex) {
     }
   }
   return globalIndex <= 0 ? 0 : spreads.length - 1;
-}
-
-/// 计算当前展示页组的「一键快速拼页纠偏」目标页码（0-based 章内页索引）。
-///
-/// 点击一次插入该断点（将错开的跨页重新对齐），再次点击移除该断点（还原），
-/// 行为完全按原图阅读顺序计算，不受 LTR/RTL 视觉反转影响。
-/// 返回 `null` 表示当前页组无法调整（例如横图单页或章末孤页）。
-int? readerQuickPairingTarget({
-  required List<ReaderSpreadPageEntry> pages,
-  required ReaderSpread? spread,
-  required Map<String, List<int>> pairingRestarts,
-  required Map<String, Size> naturalSizes,
-}) {
-  if (spread == null || spread.globalIndices.isEmpty) return null;
-  final firstIdx = spread.globalIndices.first;
-  if (firstIdx < 0 || firstIdx >= pages.length) return null;
-  final first = pages[firstIdx];
-  if (isWideMangaImage(naturalSizes[first.source])) return null;
-
-  final boundaries = pairingRestarts[first.chapterUuid] ?? const <int>[];
-  if (boundaries.contains(first.localIndex)) {
-    return first.localIndex;
-  }
-
-  final nextIdx = firstIdx + 1;
-  if (nextIdx >= pages.length) return null;
-  final next = pages[nextIdx];
-  if (next.chapterUuid != first.chapterUuid ||
-      next.localIndex != first.localIndex + 1 ||
-      isWideMangaImage(naturalSizes[next.source])) {
-    return null;
-  }
-
-  if (spread.isPaired) return next.localIndex;
-  if (boundaries.contains(next.localIndex)) return next.localIndex;
-  if (first.localIndex == 0) return 0;
-  return null;
-}
-
-/// 切换指定章节的配页断点，返回 (更新后的断点列表, 是否为新增调整)。
-({List<int> updated, bool added}) toggleChapterPairingRestart(
-  List<int> existing,
-  int targetLocalIndex,
-) {
-  if (existing.contains(targetLocalIndex)) {
-    return (
-      updated: existing.where((e) => e != targetLocalIndex).toList(),
-      added: false,
-    );
-  }
-  final next = [...existing, targetLocalIndex]..sort();
-  return (updated: next, added: true);
 }
 
 /// 翻页模式的展示条目：正常漫画页组、独立章末过渡页或末话隐形退出页。

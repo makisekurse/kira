@@ -35,12 +35,19 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
 
   void _changed() {
     if (!mounted) return;
-    final validNovelKeys = widget.novelDownloads.tasks.map(_novelKey).toSet();
-    final validComicKeys = widget.comicDownloads.tasks.map(_comicKey).toSet();
-    setState(() {
+    if (_selectedNovelKeys.isNotEmpty) {
+      final validNovelKeys = {
+        for (final task in widget.novelDownloads.tasks) _novelKey(task),
+      };
       _selectedNovelKeys.removeWhere((key) => !validNovelKeys.contains(key));
+    }
+    if (_selectedComicKeys.isNotEmpty) {
+      final validComicKeys = {
+        for (final task in widget.comicDownloads.tasks) _comicKey(task),
+      };
       _selectedComicKeys.removeWhere((key) => !validComicKeys.contains(key));
-    });
+    }
+    setState(() {});
   }
 
   String _novelKey(NovelDownloadTask task) =>
@@ -88,14 +95,46 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final comicTasks = _comicTasks;
-    final novelTasks = _novelTasks;
-    final allTotal =
-        widget.comicDownloads.tasks.length + widget.novelDownloads.tasks.length;
+    final allComicTasks = widget.comicDownloads.tasks;
+    final allNovelTasks = widget.novelDownloads.tasks;
+    var downloadingCount = 0;
+    var pausedCount = 0;
+    final comicTasks = _filter == _QueueFilter.all
+        ? allComicTasks
+        : <ComicDownloadTaskInfo>[];
+    for (final task in allComicTasks) {
+      if (task.status == ComicDownloadTaskStatus.downloading) {
+        downloadingCount++;
+        if (_filter == _QueueFilter.downloading) comicTasks.add(task);
+      } else if (task.status == ComicDownloadTaskStatus.paused) {
+        pausedCount++;
+        if (_filter == _QueueFilter.paused) comicTasks.add(task);
+      }
+    }
+    final novelTasks = _filter == _QueueFilter.all
+        ? allNovelTasks
+        : <NovelDownloadTask>[];
+    for (final task in allNovelTasks) {
+      if (task.status == NovelDownloadStatus.downloading) {
+        downloadingCount++;
+        if (_filter == _QueueFilter.downloading) novelTasks.add(task);
+      } else if (task.status == NovelDownloadStatus.paused) {
+        pausedCount++;
+        if (_filter == _QueueFilter.paused) novelTasks.add(task);
+      }
+    }
+    final allTotal = allComicTasks.length + allNovelTasks.length;
     final total = comicTasks.length + novelTasks.length;
     return Column(
       children: [
-        _filterBar(context, l10n),
+        _filterBar(
+          context,
+          l10n,
+          all: allTotal,
+          downloading: downloadingCount,
+          paused: pausedCount,
+          hasVisibleTasks: total > 0,
+        ),
         if (_isSelecting) _selectionBar(context, l10n),
         Expanded(
           child: allTotal == 0
@@ -177,26 +216,15 @@ class _UnifiedDownloadQueueViewState extends State<_UnifiedDownloadQueueView> {
     );
   }
 
-  Widget _filterBar(BuildContext context, AppLocalizations l10n) {
-    final all =
-        widget.comicDownloads.tasks.length + widget.novelDownloads.tasks.length;
-    final downloading =
-        widget.comicDownloads.tasks
-            .where((task) => task.status == ComicDownloadTaskStatus.downloading)
-            .length +
-        widget.novelDownloads.tasks
-            .where((task) => task.status == NovelDownloadStatus.downloading)
-            .length;
-    final paused =
-        widget.comicDownloads.tasks
-            .where((task) => task.status == ComicDownloadTaskStatus.paused)
-            .length +
-        widget.novelDownloads.tasks
-            .where((task) => task.status == NovelDownloadStatus.paused)
-            .length;
-
+  Widget _filterBar(
+    BuildContext context,
+    AppLocalizations l10n, {
+    required int all,
+    required int downloading,
+    required int paused,
+    required bool hasVisibleTasks,
+  }) {
     final allPaused = _allDownloadsPaused;
-    final hasVisibleTasks = _comicTasks.isNotEmpty || _novelTasks.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.symmetric(

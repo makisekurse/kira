@@ -427,8 +427,7 @@ class _ReaderPageState extends State<ReaderPage>
   Timer? _pageSettleTimer;
   VoidCallback? _deferredPageSettleWork;
 
-  // 双页拼页与翻页条目状态：按章节 UUID 记录自定义强制配对与错位纠偏断点，不跨章配对。
-  final Map<String, List<int>> _pairingRestarts = {};
+  // 双页拼页与翻页条目状态：按章节 UUID 记录自定义强制配对，不跨章配对。
   final Map<String, List<ReaderCustomSpreadPair>> _customSpreadPairs = {};
   List<ReaderSpreadPageEntry> _spreadPages = const [];
   List<ReaderSpread> _spreads = const [];

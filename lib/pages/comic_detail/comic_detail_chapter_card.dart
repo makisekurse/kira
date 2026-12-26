@@ -71,119 +71,129 @@ class ChapterCard extends StatelessWidget {
         ? cs.onPrimaryContainer.withValues(alpha: 0.8)
         : cs.onSurfaceVariant;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: AppRadius.mdR,
-        border: Border.all(
-          color: isSelected
-              ? cs.primary
-              : cs.outlineVariant.withValues(
-                  alpha: brightness == Brightness.dark ? 0.22 : 0.45,
-                ),
-          width: isSelected ? 1.4 : 0.6,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(
-              alpha: brightness == Brightness.dark ? 0.30 : 0.14,
-            ),
-            blurRadius: brightness == Brightness.dark ? 12 : 14,
-            spreadRadius: brightness == Brightness.dark ? 0 : -1,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Material(
-            color: Colors.transparent,
-            borderRadius: AppRadius.mdR,
-            child: InkWell(
-              borderRadius: AppRadius.mdR,
-              onTap: onTap,
-              onLongPress: onLongPress,
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          borderRadius: AppRadius.mdR,
+          border: Border.all(
+            color: isSelected
+                ? cs.primary
+                : cs.outlineVariant.withValues(
+                    alpha: brightness == Brightness.dark ? 0.22 : 0.45,
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: tt.bodySmall?.copyWith(
-                          color: foregroundColor,
-                          fontWeight: isLastRead || isSelected
-                              ? FontWeight.bold
-                              : FontWeight.normal,
-                        ),
-                      ),
-                      if (subtitle case final subtitle?) ...[
-                        const SizedBox(height: 2),
+            width: isSelected ? 1.4 : 0.6,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(
+                alpha: brightness == Brightness.dark ? 0.26 : 0.12,
+              ),
+              blurRadius: brightness == Brightness.dark ? 6 : 8,
+              spreadRadius: brightness == Brightness.dark ? 0 : -1,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            Material(
+              color: Colors.transparent,
+              borderRadius: AppRadius.mdR,
+              child: InkWell(
+                borderRadius: AppRadius.mdR,
+                onTap: onTap,
+                onLongPress: onLongPress,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          subtitle,
+                          name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: tt.labelSmall?.copyWith(
-                            color: subtitleColor,
-                            fontSize: 12,
+                          style: tt.bodySmall?.copyWith(
+                            color: foregroundColor,
+                            fontWeight: isLastRead || isSelected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
                           ),
                         ),
+                        if (subtitle case final subtitle?) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: tt.labelSmall?.copyWith(
+                              color: subtitleColor,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          if (hasSrCache)
-            Positioned(
-              top: 4,
-              left: 4,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: cs.primary,
-                  shape: BoxShape.circle,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(2),
-                  child: Icon(
-                    Icons.auto_awesome,
-                    size: 11,
-                    color: cs.onPrimary,
+            if (hasSrCache)
+              Positioned(
+                top: 4,
+                left: 4,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: cs.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(
+                      Icons.auto_awesome,
+                      size: 11,
+                      color: cs.onPrimary,
+                    ),
                   ),
                 ),
               ),
-            ),
-          if (isDownloaded)
-            const Positioned(top: 4, right: 4, child: _DownloadedBadge()),
-          if (progressRatio != null)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(10),
-                ),
-                child: LinearProgressIndicator(
-                  minHeight: 3,
-                  value: progressRatio,
+            if (isDownloaded)
+              const Positioned(top: 4, right: 4, child: _DownloadedBadge()),
+            if (progressRatio != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(10),
+                  ),
+                  child: LinearProgressIndicator(
+                    minHeight: 3,
+                    value: progressRatio,
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+/// 统一章节名截断助手，供漫画详情与离线漫画详情共用。
+String truncateChapterName(String name, {int maxLength = 10}) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return '';
+  final chars = trimmed.characters;
+  if (chars.length <= maxLength) return trimmed;
+  return '${chars.take(maxLength)}...';
 }
 
 class _DownloadedBadge extends StatelessWidget {

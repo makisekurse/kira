@@ -40,7 +40,9 @@ class _DiscoverTabState extends State<_DiscoverTab>
   bool _tagsExpanded = false;
   bool _loadingMore = false;
   bool _searching = false;
-  bool _canScrollUp = false;
+  final ValueNotifier<bool> _canScrollUp = ValueNotifier<bool>(false);
+  List<m.Theme>? _cachedTagNamesSource;
+  Map<String, String> _cachedTagNamesByPathWord = const {};
   bool _metadataLoading = false;
   bool _tagsFailed = false;
   bool _copyFiltersFailed = false;
@@ -111,6 +113,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
     _themeIndex.removeListener(_onFilterChanged);
     _user.general.removeListener(_onFilterChanged);
     _user.removeListener(_onUserChanged);
+    _canScrollUp.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -920,20 +923,22 @@ class _DiscoverTabState extends State<_DiscoverTab>
             _visibleComics.isEmpty) {
           return;
         }
-        final snapshot = List<Comic>.of(_visibleComics);
-        final updates = <String, String>{};
-        for (final comic in snapshot) {
-          final pw = comic.pathWord;
-          if (pw.isEmpty || _localProgressByPathWord.containsKey(pw)) continue;
-          final rec = await ReadingHistory.get(pw);
-          final name = rec?.chapterName.trim() ?? '';
-          updates[pw] = name;
-        }
-        if (!mounted || updates.isEmpty) continue;
+        final missing = <String>[
+          for (final comic in _visibleComics)
+            if (comic.pathWord.isNotEmpty &&
+                !_localProgressByPathWord.containsKey(comic.pathWord))
+              comic.pathWord,
+        ];
+        if (missing.isEmpty) continue;
+        final summaries = await ReadingHistory.readBookshelfSummariesForComics(
+          missing,
+        );
+        if (!mounted) return;
         var hasNonEmpty = false;
-        for (final entry in updates.entries) {
-          _localProgressByPathWord[entry.key] = entry.value;
-          if (entry.value.isNotEmpty) hasNonEmpty = true;
+        for (final pw in missing) {
+          final name = summaries.latestChapterNames[pw]?.trim() ?? '';
+          _localProgressByPathWord[pw] = name;
+          if (name.isNotEmpty) hasNonEmpty = true;
         }
         if (hasNonEmpty) {
           setState(() {});
@@ -942,6 +947,17 @@ class _DiscoverTabState extends State<_DiscoverTab>
     } finally {
       _syncingReadingProgress = false;
     }
+  }
+
+  Map<String, String> _resolveTagNamesByPathWord() {
+    if (identical(_cachedTagNamesSource, _tags)) {
+      return _cachedTagNamesByPathWord;
+    }
+    _cachedTagNamesSource = _tags;
+    return _cachedTagNamesByPathWord = <String, String>{
+      for (final t in _tags)
+        GeneralSettings.normalizeThemePathWord(t.pathWord): t.name,
+    };
   }
 
   @override
@@ -964,13 +980,10 @@ class _DiscoverTabState extends State<_DiscoverTab>
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
-    final tagNamesByPathWord = <String, String>{
-      for (final t in _tags)
-        GeneralSettings.normalizeThemePathWord(t.pathWord): t.name,
-    };
+    final tagNamesByPathWord = _resolveTagNamesByPathWord();
 
     void openComic(Comic comic, String heroTagBase) {
       context
@@ -996,9 +1009,7 @@ class _DiscoverTabState extends State<_DiscoverTab>
         RefreshIndicator(
           onRefresh: _refresh,
           child: ResultScrollListener(
-            canScrollUp: _canScrollUp,
-            onCanScrollUpChanged: (value) =>
-                setState(() => _canScrollUp = value),
+            canScrollUpNotifier: _canScrollUp,
             onLoadMore: _canLoadMore ? _loadMore : null,
             child: CustomScrollView(
               controller: _scrollController,
@@ -1119,13 +1130,17 @@ class _DiscoverTabState extends State<_DiscoverTab>
             ),
           ),
         ),
-        if (_canScrollUp)
-          Positioned(
-            right: AppSpacing.md,
-            // 叠加悬浮导航栏高度，底栏隐藏时按钮落到屏幕底部。
-            bottom: AppSpacing.md + NavBarInset.of(context),
-            child: BackToTopButton(onPressed: _scrollToTop),
+        Positioned(
+          right: AppSpacing.md,
+          // 叠加悬浮导航栏高度，底栏隐藏时按钮落到屏幕底部。
+          bottom: AppSpacing.md + NavBarInset.of(context),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _canScrollUp,
+            builder: (context, canScrollUp, _) => canScrollUp
+                ? BackToTopButton(onPressed: _scrollToTop)
+                : const SizedBox.shrink(),
           ),
+        ),
       ],
     );
   }

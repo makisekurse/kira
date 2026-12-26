@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
+import 'app_storage.dart';
 import 'log_sanitizer.dart';
 import 'serial_async_queue.dart';
 
@@ -168,8 +169,10 @@ class AppLogger {
   final int maxRotatedFiles;
 
   Directory? _directory;
-  Future<void>? _initFuture;
+  Future<void>? _settingsInitFuture;
+  Future<void>? _directoryInitFuture;
   Object? _initError;
+  int? _currentFileBytes;
 
   /// 写入、读取、清空共用的串行队列：文件操作彼此不交错。
   final SerialAsyncQueue _queue = SerialAsyncQueue();
@@ -185,31 +188,30 @@ class AppLogger {
   /// 目录不可用（初始化失败）时非空；供页面决定是否给出重试入口。
   bool get isUnavailable => _initError != null;
 
-  Future<void> init() {
-    return _initFuture ??= _init().catchError((Object error, StackTrace stack) {
-      _disabled = true;
-      _initError = error;
-      debugPrint(
-        'AppLogger init failed: '
-        '${LogSanitizer.text('$error', maxLength: 200)}',
-      );
-    });
-  }
+  /// 启动期仅加载日志偏好开关，不触发平台目录 IPC 与建目录磁盘 I/O；
+  /// 目录解析与创建推迟到首次真正写入、读取或清空日志时按需完成。
+  Future<void> init() => _settingsInitFuture ??= _loadSettings();
 
   /// 初始化失败后的显式重试入口（日志页「重试」按钮）。
   ///
   /// 不在每条后台记录里反复重试：那只会把失败成本摊到业务路径上。
-  Future<void> retryInit() {
-    if (_initError == null) return init();
+  Future<void> retryInit() async {
+    if (_initError == null) {
+      await init();
+      return _ensureDirectoryReady();
+    }
     _initError = null;
     _disabled = false;
-    _initFuture = null;
-    return init();
+    _directory = null;
+    _currentFileBytes = null;
+    _directoryInitFuture = null;
+    await init();
+    return _ensureDirectoryReady();
   }
 
   /// 重新读取日志设置(导入备份 / 清除数据后调用)。
   ///
-  /// [init] 把首次读取的结果记忆在 `_initFuture` 里,进程内不再重读;导入
+  /// [init] 把首次读取的结果记忆在 `_settingsInitFuture` 里,进程内不再重读;导入
   /// 备份后 prefs 已变,必须走这条路径才能让内存态跟上。目录解析结果与
   /// 日志文件无关,无需重建。
   Future<void> reloadFromPrefs() => _loadSettings();
@@ -321,7 +323,9 @@ class AppLogger {
     );
 
     return _enqueue(() async {
-      await _ensureReady();
+      await init();
+      if (!_shouldRecord(level)) return;
+      await _ensureDirectoryReady();
       if (!_shouldRecord(level)) return;
       await _writeEntry(entry);
     }).catchError((Object writeError, StackTrace stack) {
@@ -381,10 +385,11 @@ class AppLogger {
       if (directory == null || !await directory.exists()) return;
 
       await Future.wait(
-        _logFiles(
-          directory,
-        ).where((file) => file.existsSync()).map((file) => file.delete()),
+        _logFiles(directory)
+            .where((file) => file.existsSync())
+            .map((file) => file.delete()),
       );
+      _currentFileBytes = 0;
     });
   }
 
@@ -394,8 +399,22 @@ class AppLogger {
   /// Future 仍然会抛出，读取/清空的失败因此可观察。
   Future<T> _enqueue<T>(Future<T> Function() action) => _queue.enqueue(action);
 
-  Future<void> _init() async {
-    await _loadSettings();
+  Future<void> _ensureDirectoryReady() {
+    if (_directory != null || _initError != null) return _noopFuture;
+    return _directoryInitFuture ??= _initDirectory().catchError((
+      Object error,
+      StackTrace stack,
+    ) {
+      _disabled = true;
+      _initError = error;
+      debugPrint(
+        'AppLogger init failed: '
+        '${LogSanitizer.text('$error', maxLength: 200)}',
+      );
+    });
+  }
+
+  Future<void> _initDirectory() async {
     final directory = await _directoryProvider();
     if (!await directory.exists()) {
       await directory.create(recursive: true);
@@ -403,7 +422,10 @@ class AppLogger {
     _directory = directory;
   }
 
-  Future<void> _ensureReady() => init();
+  Future<void> _ensureReady() async {
+    await init();
+    await _ensureDirectoryReady();
+  }
 
   void _throwIfUnavailable() {
     final error = _initError;
@@ -413,16 +435,18 @@ class AppLogger {
   Future<void> _writeEntry(AppLogEntry entry) async {
     final directory = _directory;
     if (_disabled || directory == null) return;
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
 
-    final line = jsonEncode(entry.toJson());
-    final additionalBytes = utf8.encode('$line\n').length;
+    final line = '${jsonEncode(entry.toJson())}\n';
+    final additionalBytes = utf8.encode(line).length;
     await _rotateIfNeeded(directory, additionalBytes);
-    await _currentLogFile(
-      directory,
-    ).writeAsString('$line\n', mode: FileMode.append, flush: true);
+    final file = _currentLogFile(directory);
+    try {
+      await file.writeAsString(line, mode: FileMode.append);
+    } on PathNotFoundException {
+      await directory.create(recursive: true);
+      await file.writeAsString(line, mode: FileMode.append);
+    }
+    _currentFileBytes = (_currentFileBytes ?? 0) + additionalBytes;
   }
 
   Future<List<AppLogEntry>> _readEntries(int? limit) async {
@@ -505,13 +529,24 @@ class AppLogger {
 
   Future<void> _rotateIfNeeded(Directory directory, int additionalBytes) async {
     final current = _currentLogFile(directory);
-    if (!await current.exists()) return;
-
-    final currentLength = await current.length();
+    var currentLength = _currentFileBytes;
+    if (currentLength == null) {
+      if (!await current.exists()) {
+        _currentFileBytes = 0;
+        return;
+      }
+      currentLength = await current.length();
+      _currentFileBytes = currentLength;
+    }
     if (currentLength + additionalBytes <= maxFileSizeBytes) return;
+    if (!await current.exists()) {
+      _currentFileBytes = 0;
+      return;
+    }
 
     if (maxRotatedFiles == 0) {
       await current.delete();
+      _currentFileBytes = 0;
       return;
     }
 
@@ -535,6 +570,7 @@ class AppLogger {
       await firstRotated.delete();
     }
     await current.rename(firstRotated.path);
+    _currentFileBytes = 0;
   }
 
   Iterable<File> _logFiles(Directory directory) sync* {
@@ -557,7 +593,7 @@ class AppLogger {
   static Future<Directory> _defaultLogDirectory() async {
     Directory baseDirectory;
     try {
-      baseDirectory = await getApplicationSupportDirectory();
+      baseDirectory = await AppStorage.applicationSupportDirectory();
     } catch (_) {
       baseDirectory = await getApplicationDocumentsDirectory();
     }

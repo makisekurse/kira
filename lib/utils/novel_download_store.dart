@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -37,6 +38,8 @@ class NovelDownloadStore {
   static const directoryName = 'novel_downloads';
   static const manifestName = 'manifest_v1.json';
   static const version = 1;
+  static const int _isolateThreshold = 32 * 1024;
+  static const int _startupProbeConcurrency = 6;
   final Future<Directory> Function() _directory;
   final Future<void> Function(String path)? beforeWrite;
   final Future<void> Function(File source, File destination)? copyFile;
@@ -80,7 +83,7 @@ class NovelDownloadStore {
       }
       final parsed = <String, _LocalBook>{};
       for (final raw in jsonList(json, 'books')) {
-        final value = jsonMap({'v': raw}, 'v');
+        final value = asJsonMap(raw);
         if (value == null) throw const FormatException('小说下载书籍记录无效');
         final book = _LocalBook.fromJson(value);
         if (parsed.containsKey(book.book.pathWord)) {
@@ -89,6 +92,8 @@ class NovelDownloadStore {
         parsed[book.book.pathWord] = book;
       }
       _books.addAll(parsed);
+      final verifiedDirs = <String>{};
+      final probeTargets = <({_LocalBook book, _LocalVolume volume})>[];
       for (final book in _books.values) {
         if (book.cover != null) {
           try {
@@ -97,18 +102,38 @@ class NovelDownloadStore {
                 '${_bookPath(book.book.pathWord)}/cover_${cover.digest}.bin') {
               throw const FormatException('小说封面路径归属无效');
             }
-            await _readAsset(
-              cover,
-              expectedPrefix: '${_bookPath(book.book.pathWord)}/',
-            );
+            if (!await _assetIntact(cover, verifiedDirs: verifiedDirs)) {
+              throw const FormatException('小说封面文件缺失或长度不符');
+            }
           } catch (error, stack) {
             _log(error, stack);
             book.cover = null;
           }
         }
         for (final volume in book.downloaded.values) {
-          await _probeVolume(book, volume);
+          probeTargets.add((book: book, volume: volume));
         }
+      }
+      if (probeTargets.isNotEmpty) {
+        var cursor = 0;
+        final workerCount = probeTargets.length < _startupProbeConcurrency
+            ? probeTargets.length
+            : _startupProbeConcurrency;
+        await Future.wait([
+          for (var w = 0; w < workerCount; w++)
+            () async {
+              while (true) {
+                final i = cursor++;
+                if (i >= probeTargets.length) return;
+                final target = probeTargets[i];
+                await _probeVolume(
+                  target.book,
+                  target.volume,
+                  verifiedDirs: verifiedDirs,
+                );
+              }
+            }(),
+        ]);
       }
     } catch (error, stack) {
       manifestError = '小说下载清单损坏，请保留目录并修复';
@@ -162,6 +187,21 @@ class NovelDownloadStore {
     });
   }
 
+  /// 仅做 stat 长度与路径归属检查，不读盘也不算 SHA-256，用于下载续传跳过已存在插图。
+  Future<bool> hasIntactImage(
+    String pathWord,
+    String volumeId,
+    String url,
+  ) async {
+    await init();
+    final record = _books[pathWord]?.downloaded[volumeId];
+    final asset = record?.images[url];
+    if (record == null || asset == null) return false;
+    final expectedPrefix = '${_volumePath(pathWord, volumeId)}/images/';
+    if (!asset.path.startsWith(expectedPrefix)) return false;
+    return _assetIntact(asset);
+  }
+
   Future<Uint8List?> readImageBytes(
     String pathWord,
     String volumeId,
@@ -202,8 +242,14 @@ class NovelDownloadStore {
     snapshot.validate(pathWord: pathWord, volumeId: volumeId);
     await _serialize(_volumeKey(pathWord, volumeId), () async {
       _checkCurrent(isCurrent);
-      final bytes = utf8.encode(jsonEncode(snapshot.toJson()));
-      final digest = _digest(bytes);
+      final ({Uint8List bytes, String digest}) encoded;
+      if (snapshot.text.length >= _isolateThreshold) {
+        encoded = await Isolate.run(() => _encodeSnapshotAndHashSync(snapshot));
+      } else {
+        encoded = _encodeSnapshotAndHashSync(snapshot);
+      }
+      final bytes = encoded.bytes;
+      final digest = encoded.digest;
       final relative =
           '${_volumePath(pathWord, volumeId)}/snapshot_$digest.json';
       final file = await _file(relative);
@@ -252,9 +298,13 @@ class NovelDownloadStore {
     String url,
     List<int> bytes, {
     bool Function()? isCurrent,
+    bool flushManifest = true,
   }) async {
     _checkWritable();
     if (bytes.isEmpty) throw const FormatException('小说插图文件为空');
+    final digest = bytes.length >= _isolateThreshold
+        ? await Isolate.run(() => _digest(bytes))
+        : _digest(bytes);
     await _serialize(_volumeKey(pathWord, volumeId), () async {
       _checkCurrent(isCurrent);
       final book = _books[pathWord];
@@ -285,11 +335,12 @@ class NovelDownloadStore {
         throw const NovelDownloadWriteCancelled();
       }
       final previous = record.images[url];
-      record.images[url] = _Asset(relative, bytes.length, _digest(bytes));
+      record.images[url] = _Asset(relative, bytes.length, digest);
       record.completed = 1 + record.images.length;
       record.status = record.completed == record.total
           ? NovelDownloadStatus.completed
           : NovelDownloadStatus.partial;
+      if (!flushManifest) return;
       try {
         // 根清单仅保存书籍与卷目录列表，不含单卷插图索引；只需原子更新卷清单即可。
         await _saveVolume(pathWord, record);
@@ -306,6 +357,16 @@ class NovelDownloadStore {
     });
   }
 
+  /// 将通过 `saveImage(..., flushManifest: false)` 批量落盘的卷插图索引一次原子刷入卷清单。
+  Future<void> flushVolumeManifest(String pathWord, String volumeId) async {
+    _checkWritable();
+    await _serialize(_volumeKey(pathWord, volumeId), () async {
+      final record = _books[pathWord]?.downloaded[volumeId];
+      if (record == null) return;
+      await _saveVolume(pathWord, record);
+    });
+  }
+
   Future<void> saveCover(
     String pathWord,
     List<int> bytes, {
@@ -313,11 +374,13 @@ class NovelDownloadStore {
   }) async {
     _checkWritable();
     if (bytes.isEmpty) throw const FormatException('小说封面为空');
+    final digest = bytes.length >= _isolateThreshold
+        ? await Isolate.run(() => _digest(bytes))
+        : _digest(bytes);
     await _serialize('book:$pathWord', () async {
       _checkCurrent(isCurrent);
       final book = _books[pathWord];
       if (book == null) return;
-      final digest = _digest(bytes);
       final relative = '${_bookPath(pathWord)}/cover_$digest.bin';
       final file = await _file(relative);
       final existed = await file.exists();
@@ -359,6 +422,38 @@ class NovelDownloadStore {
     });
   }
 
+  /// 批量删除同一本书的多个本地卷：一次写根清单 fsync，随后清理已登记文件。
+  Future<void> deleteVolumes(
+    String pathWord,
+    Iterable<String> volumeIds,
+  ) async {
+    await init();
+    _checkWritable();
+    final ids = volumeIds.toSet();
+    if (ids.isEmpty) return;
+    await _serialize('book:$pathWord', () async {
+      final book = _books[pathWord];
+      if (book == null) return;
+      final removed = <String, _LocalVolume>{};
+      for (final id in ids) {
+        final record = book.downloaded.remove(id);
+        if (record != null) removed[id] = record;
+      }
+      if (removed.isEmpty) return;
+      try {
+        await _saveManifest();
+      } catch (error) {
+        book.downloaded.addAll(removed);
+        rethrow;
+      }
+      for (final record in removed.values) {
+        for (final relative in _volumeFiles(pathWord, record)) {
+          await _deleteOwned(relative);
+        }
+      }
+    });
+  }
+
   Future<void> deleteNovel(String pathWord) async {
     await init();
     _checkWritable();
@@ -393,18 +488,18 @@ class NovelDownloadStore {
 
   /// Startup probe: confirms each indexed file still exists at its recorded
   /// length, without reading a single byte of content.
-  ///
-  /// Validation used to read, hash and text-parse every volume at launch, so
-  /// startup time scaled with the size of the offline library — one user with
-  /// many downloaded novels stared at a blank screen for tens of seconds. The
-  /// digest and snapshot parse now happen lazily in [readVolumeSnapshot] and
-  /// [readImageBytes], which repair the record when bytes no longer match;
-  /// startup only proves the files are still on disk.
-  Future<void> _probeVolume(_LocalBook book, _LocalVolume record) async {
+  Future<void> _probeVolume(
+    _LocalBook book,
+    _LocalVolume record, {
+    Set<String>? verifiedDirs,
+  }) async {
     try {
       final pathWord = book.book.pathWord;
       final json = await _readJson(
-        await _file(_volumeManifest(pathWord, record.volume.id)),
+        await _file(
+          _volumeManifest(pathWord, record.volume.id),
+          verifiedDirs: verifiedDirs,
+        ),
       );
       if (jsonInt(json, 'version') != version ||
           jsonString(json, 'path_word') != pathWord ||
@@ -416,7 +511,7 @@ class NovelDownloadStore {
       if (snapshot.path != '$base/snapshot_${snapshot.digest}.json') {
         throw const FormatException('小说正文快照路径无效');
       }
-      if (!await _assetIntact(snapshot)) {
+      if (!await _assetIntact(snapshot, verifiedDirs: verifiedDirs)) {
         throw const FormatException('小说正文快照文件缺失或长度不符');
       }
       record.snapshot = snapshot;
@@ -427,11 +522,11 @@ class NovelDownloadStore {
       final validImages = <String, _Asset>{};
       for (final entry in manifestImages.entries) {
         try {
-          final image = _Asset.fromJson(jsonMap({'v': entry.value}, 'v') ?? {});
+          final image = _Asset.fromJson(asJsonMap(entry.value) ?? {});
           if (image.path != '$base/images/${_hash(entry.key)}.bin') {
             throw const FormatException('小说插图路径无效');
           }
-          if (!await _assetIntact(image)) {
+          if (!await _assetIntact(image, verifiedDirs: verifiedDirs)) {
             throw const FormatException('小说插图文件缺失或长度不符');
           }
           validImages[entry.key] = image;
@@ -458,9 +553,12 @@ class NovelDownloadStore {
 
   /// Existence and recorded length only; contents and digest are checked when
   /// the asset is actually read.
-  Future<bool> _assetIntact(_Asset asset) async {
+  Future<bool> _assetIntact(_Asset asset, {Set<String>? verifiedDirs}) async {
     try {
-      final stat = await (await _file(asset.path)).stat();
+      final stat = await (await _file(
+        asset.path,
+        verifiedDirs: verifiedDirs,
+      )).stat();
       return stat.type == FileSystemEntityType.file &&
           stat.size == asset.length;
     } catch (_) {
@@ -479,15 +577,33 @@ class NovelDownloadStore {
       if (asset.path != '$base/snapshot_${asset.digest}.json') {
         throw const FormatException('小说正文快照路径无效');
       }
-      final bytes = await _readAsset(asset, expectedPrefix: '$base/');
-      final raw = jsonDecode(utf8.decode(bytes));
-      final json = jsonMap({'v': raw}, 'v');
-      if (json == null) throw const FormatException('小说正文快照无效');
-      final snapshot = NovelVolumeSnapshot.fromJson(json);
-      snapshot.validate(
-        pathWord: book.book.pathWord,
-        volumeId: record.volume.id,
-      );
+      final verifiedDirs = <String>{};
+      final file = await _file(asset.path, verifiedDirs: verifiedDirs);
+      final bytes = await file.readAsBytes();
+      if (bytes.length != asset.length || bytes.isEmpty) {
+        throw const FormatException('小说资源文件校验失败');
+      }
+      final pathWord = book.book.pathWord;
+      final volumeId = record.volume.id;
+      final expectedDigest = asset.digest;
+      final NovelVolumeSnapshot snapshot;
+      if (bytes.length >= _isolateThreshold) {
+        snapshot = await Isolate.run(
+          () => _verifyAndDecodeSnapshotSync(
+            bytes,
+            expectedDigest: expectedDigest,
+            pathWord: pathWord,
+            volumeId: volumeId,
+          ),
+        );
+      } else {
+        snapshot = _verifyAndDecodeSnapshotSync(
+          bytes,
+          expectedDigest: expectedDigest,
+          pathWord: pathWord,
+          volumeId: volumeId,
+        );
+      }
       record.updateVolume(snapshot.detail.volume);
       // 打开正文仅按路径与文件长度检查插图完整性，避免每次翻卷重复读取并哈希数十 MB 插图；
       // 真正读取某张插图时 readImageBytes 仍会执行完整 SHA-256 校验。
@@ -499,7 +615,7 @@ class NovelDownloadStore {
           if (image.path != '$base/images/${_hash(url)}.bin') {
             throw const FormatException('小说插图路径无效');
           }
-          if (!await _assetIntact(image)) {
+          if (!await _assetIntact(image, verifiedDirs: verifiedDirs)) {
             throw const FormatException('小说插图文件缺失或长度不符');
           }
           validImages[url] = image;
@@ -561,33 +677,46 @@ class NovelDownloadStore {
 
   /// All paths are both lexically contained and checked for symlink ancestors.
   /// IDs never become path segments; only SHA-256 digests do.
-  Future<File> _file(String relative, {Directory? root}) async {
+  Future<File> _file(
+    String relative, {
+    Directory? root,
+    Set<String>? verifiedDirs,
+  }) async {
     final directory = root ?? _root;
     if (directory == null) throw StateError('小说下载存储尚未初始化');
     if (relative.isEmpty ||
         relative.contains('\\') ||
-        p.posix.isAbsolute(relative) ||
-        relative
-            .split('/')
-            .any(
-              (part) =>
-                  part.isEmpty ||
-                  part == '.' ||
-                  part == '..' ||
-                  part.contains(':'),
-            )) {
+        p.posix.isAbsolute(relative)) {
       throw const FormatException('小说下载路径越界');
+    }
+    final parts = relative.split('/');
+    for (final part in parts) {
+      if (part.isEmpty || part == '.' || part == '..' || part.contains(':')) {
+        throw const FormatException('小说下载路径越界');
+      }
     }
     final target = p.normalize(p.join(directory.path, relative));
     if (!p.isWithin(directory.path, target)) {
       throw const FormatException('小说下载路径越界');
     }
     var current = directory.path;
-    for (final part in relative.split('/')) {
-      current = p.join(current, part);
-      if (await FileSystemEntity.type(current, followLinks: false) ==
-          FileSystemEntityType.link) {
+    final lastIdx = parts.length - 1;
+    for (var i = 0; i < parts.length; i++) {
+      current = p.join(current, parts[i]);
+      final isAncestorDir = i < lastIdx;
+      if (isAncestorDir &&
+          verifiedDirs != null &&
+          verifiedDirs.contains(current)) {
+        continue;
+      }
+      final type = await FileSystemEntity.type(current, followLinks: false);
+      if (type == FileSystemEntityType.link) {
         throw const FormatException('小说下载路径包含符号链接');
+      }
+      if (isAncestorDir &&
+          verifiedDirs != null &&
+          type == FileSystemEntityType.directory) {
+        verifiedDirs.add(current);
       }
     }
     return File(target);
@@ -601,9 +730,13 @@ class NovelDownloadStore {
       throw const FormatException('小说资源路径归属无效');
     }
     final bytes = await (await _file(asset.path)).readAsBytes();
-    if (bytes.length != asset.length ||
-        _digest(bytes) != asset.digest ||
-        bytes.isEmpty) {
+    if (bytes.length != asset.length || bytes.isEmpty) {
+      throw const FormatException('小说资源文件校验失败');
+    }
+    final digest = bytes.length >= _isolateThreshold
+        ? await Isolate.run(() => _digest(bytes))
+        : _digest(bytes);
+    if (digest != asset.digest) {
       throw const FormatException('小说资源文件校验失败');
     }
     return bytes;
@@ -631,7 +764,7 @@ class NovelDownloadStore {
 
   static Future<Map<String, dynamic>> _readJson(File file) async {
     final raw = jsonDecode(await file.readAsString());
-    final json = jsonMap({'v': raw}, 'v');
+    final json = asJsonMap(raw);
     if (json == null) throw const FormatException('小说下载 JSON 无效');
     return json;
   }
@@ -941,4 +1074,32 @@ class _LocalBook {
     }
     return local;
   }
+}
+
+({Uint8List bytes, String digest}) _encodeSnapshotAndHashSync(
+  NovelVolumeSnapshot snapshot,
+) {
+  final bytes = Uint8List.fromList(utf8.encode(jsonEncode(snapshot.toJson())));
+  final digest = sha256.convert(bytes).toString();
+  return (bytes: bytes, digest: digest);
+}
+
+NovelVolumeSnapshot _verifyAndDecodeSnapshotSync(
+  Uint8List bytes, {
+  required String expectedDigest,
+  required String pathWord,
+  required String volumeId,
+}) {
+  final digest = sha256.convert(bytes).toString();
+  if (digest != expectedDigest) {
+    throw const FormatException('小说资源文件校验失败');
+  }
+  final decoded = jsonDecode(utf8.decode(bytes));
+  final map = asJsonMap(decoded);
+  if (map == null) {
+    throw const FormatException('小说卷快照格式无效');
+  }
+  final snapshot = NovelVolumeSnapshot.fromJson(map, validate: false);
+  snapshot.validate(pathWord: pathWord, volumeId: volumeId);
+  return snapshot;
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
@@ -23,7 +24,8 @@ import 'novel_reading_store.dart';
 class ReadingStats {
   static const _dataKey = 'reading_stats_v1';
   static const _dailyRetentionDays = 730;
-  static const _debounceDelay = Duration(milliseconds: 800);
+  static const _debounceDelay = Duration(seconds: 2);
+  static const _largeJsonThresholdChars = 32 * 1024;
 
   static _StatsData? _cache;
   static bool _dirty = false;
@@ -448,7 +450,11 @@ class ReadingStats {
     final raw = prefs.getString(_dataKey);
     if (raw == null || raw.isEmpty) return _cache = _StatsData.empty();
     try {
-      final json = jsonDecode(raw);
+      final json = raw.length >= _largeJsonThresholdChars
+          ? await Isolate.run(() => jsonDecode(raw))
+          : jsonDecode(raw);
+      if (generation != _generation) return _StatsData.empty();
+      if (_cache != null) return _cache!;
       if (json is! Map<String, dynamic>) {
         throw const FormatException('reading_stats 顶层不是 JSON 对象');
       }
@@ -488,12 +494,21 @@ class ReadingStats {
     }
   }
 
+  static bool _shouldOffloadStatsEncode(_StatsData data) =>
+      data.comicMeta.length + data.novelMeta.length >= 60 ||
+      data.daily.length + data.novelDaily.length >= 180;
+
   static Future<void> _writeCache(_StatsData data, int gen) async {
     final prefs = await AppStorage.sharedPreferences();
     if (gen != _generation) return;
     _dirty = false;
     try {
-      if (!await prefs.setString(_dataKey, jsonEncode(data.toJson()))) {
+      final payload = data.toJson();
+      final encoded = _shouldOffloadStatsEncode(data)
+          ? await Isolate.run(() => jsonEncode(payload))
+          : jsonEncode(payload);
+      if (gen != _generation) return;
+      if (!await prefs.setString(_dataKey, encoded)) {
         throw StateError('reading_stats persistence failed');
       }
     } catch (_) {

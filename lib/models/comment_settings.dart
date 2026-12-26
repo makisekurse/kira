@@ -57,37 +57,45 @@ class CommentSettings extends PrefsStore {
   // ── Setters ────────────────────────────────────────────────────────
 
   Future<void> setCompactLayout(bool value) async {
+    if (_compactLayout == value) return;
     _compactLayout = value;
     await setBool(_keyCompactLayout, value);
   }
 
   Future<void> setShowAvatar(bool value) async {
+    if (_showAvatar == value) return;
     _showAvatar = value;
     await setBool(_keyShowAvatar, value);
   }
 
   Future<void> setShowUserName(bool value) async {
+    if (_showUserName == value) return;
     _showUserName = value;
     await setBool(_keyShowUserName, value);
   }
 
   Future<void> setShowTime(bool value) async {
+    if (_showTime == value) return;
     _showTime = value;
     await setBool(_keyShowTime, value);
   }
 
   Future<void> setFontScale(double value) async {
+    if (_fontScale == value) return;
     _fontScale = value;
     await setDouble(_keyFontScale, value);
   }
 
   Future<void> setPreload(bool value) async {
+    if (_preload == value) return;
     _preload = value;
     await setBool(_keyPreload, value);
   }
 
   Future<void> setInitialPages(int value) async {
-    _initialPages = normalizeChapterCommentPages(value);
+    final normalized = normalizeChapterCommentPages(value);
+    if (_initialPages == normalized && value == normalized) return;
+    _initialPages = normalized;
     await setInt(_keyInitialPages, _initialPages);
   }
 }

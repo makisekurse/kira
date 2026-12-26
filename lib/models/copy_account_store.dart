@@ -160,6 +160,32 @@ class CopyAccountSession {
   int get hashCode => id?.hashCode ?? identityHashCode(this);
 }
 
+bool _copySessionsEqual(
+  CopyAccountSession a,
+  CopyAccountSession b, {
+  bool ignoreAccountId = false,
+}) =>
+    a.token == b.token &&
+    (ignoreAccountId || a.accountId == b.accountId) &&
+    a.userId == b.userId &&
+    a.username == b.username &&
+    a.nickname == b.nickname &&
+    a.avatar == b.avatar &&
+    a.label == b.label &&
+    listEquals(a.mergedAccountIds, b.mergedAccountIds);
+
+bool _copyAccountListsEqual(
+  List<CopyAccountSession> a,
+  List<CopyAccountSession> b,
+) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!_copySessionsEqual(a[i], b[i])) return false;
+  }
+  return true;
+}
+
 String? _resolveAccountId(List<CopyAccountSession> accounts, String? id) {
   if (id == null || id.isEmpty) return null;
   final current = accounts.where((account) => account.id == id).toList();
@@ -289,8 +315,7 @@ CopyAccountMerge mergeCopyAccounts(
         group.length == 1 &&
         stable.accountId == null &&
         !conflictingIds.contains(stable.id) &&
-        jsonEncode(stable.toJson()..remove('account_id')) ==
-            jsonEncode(entry.toJson()..remove('account_id'))) {
+        _copySessionsEqual(stable, entry, ignoreAccountId: true)) {
       // Merely loading an unchanged legacy record must not pin its derived id
       // or rewrite storage. Pin it when identity/profile/token actually changes.
       entry = stable;
@@ -473,8 +498,7 @@ class CopyAccountStore extends ChangeNotifier {
           preferredSession: persistMigrations ? legacySession : null,
         );
         final changed =
-            jsonEncode(originalAccounts.map((a) => a.toJson()).toList()) !=
-                jsonEncode(merge.accounts.map((a) => a.toJson()).toList()) ||
+            !_copyAccountListsEqual(originalAccounts, merge.accounts) ||
             originalActiveId != merge.activeId;
         var primaryPrepared = false;
         var copyWritten = false;

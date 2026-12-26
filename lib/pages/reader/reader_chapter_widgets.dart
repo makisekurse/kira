@@ -141,7 +141,9 @@ class _MinimalChapterBreak extends StatelessWidget {
       alignment: Alignment.center,
       child: Row(
         children: [
-          Expanded(child: Divider(height: 1, color: ReaderChrome.actionBorder)),
+          const Expanded(
+            child: Divider(height: 1, color: ReaderChrome.actionBorder),
+          ),
           if (onNextChapter != null) ...[
             const SizedBox(width: 10),
             TextButton.icon(
@@ -170,7 +172,9 @@ class _MinimalChapterBreak extends StatelessWidget {
             ),
             const SizedBox(width: 10),
           ],
-          Expanded(child: Divider(height: 1, color: ReaderChrome.actionBorder)),
+          const Expanded(
+            child: Divider(height: 1, color: ReaderChrome.actionBorder),
+          ),
         ],
       ),
     );
@@ -291,17 +295,6 @@ class _PrevChapterHead extends StatelessWidget {
   }
 }
 
-/// End-of-chapter action row: catalog, comments, and optional next chapter.
-class _ChapterEndActionsRow extends _ChapterDividerActions {
-  const _ChapterEndActionsRow({
-    required super.hasNext,
-    required super.commentCount,
-    required super.onCatalog,
-    required super.onComments,
-    super.onNextChapter,
-  });
-}
-
 /// 翻页模式独立章末过渡页：全屏居中展示章节完成信息与目录/评论/下一话操作，
 /// 避免将操作栏直接塞进末页图片底部而把图片压扁顶到屏幕上半截。
 class _PageModeChapterEndPage extends StatelessWidget {
@@ -360,7 +353,7 @@ class _PageModeChapterEndPage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                _ChapterEndActionsRow(
+                _ChapterDividerActions(
                   hasNext: hasNext,
                   commentCount: commentCount,
                   onCatalog: onCatalog,
@@ -430,7 +423,7 @@ class _NextChapterTail extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
-          _ChapterEndActionsRow(
+          _ChapterDividerActions(
             hasNext: hasNext,
             commentCount: commentCount,
             onCatalog: onCatalog,
