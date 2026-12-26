@@ -8,8 +8,8 @@ extension _ComicMerged on _ComicCommentsSheetState {
     final l10n = AppLocalizations.of(context)!;
     final comments = [...entry.comments]
       ..sort((a, b) {
-        final ta = _ComicCommentsSheetState._parseCommentTime(a.createAt);
-        final tb = _ComicCommentsSheetState._parseCommentTime(b.createAt);
+        final ta = TimeFormat.tryParse(a.createAt);
+        final tb = TimeFormat.tryParse(b.createAt);
         if (ta == null && tb == null) return 0;
         if (ta == null) return 1;
         if (tb == null) return -1;
@@ -38,13 +38,13 @@ extension _ComicMerged on _ComicCommentsSheetState {
     final tt = Theme.of(context).textTheme;
     final name = comment.userName.trim();
     final displayName = name.isEmpty ? l10n.commentSettingsAnonymousUser : name;
-    final userStyle = _buildMergedCommentUserStyle(
+    final userStyle = buildCommentUserStyle(
       tt,
       cs,
       compact: true,
     )?.copyWith(color: cs.onSurface);
     final timeStyle = tt.labelSmall?.copyWith(color: cs.onSurfaceVariant);
-    final borderRadius = BorderRadius.circular(_mergedCardCornerRadius);
+    final borderRadius = BorderRadius.circular(kCommentCardCornerRadius);
     const avatarGap = 6.0;
 
     return ConstrainedBox(
@@ -55,11 +55,11 @@ extension _ComicMerged on _ComicCommentsSheetState {
           borderRadius: borderRadius,
           clipBehavior: Clip.antiAlias,
           child: Ink(
-            decoration: _buildMergedCommentCardDecoration(
+            decoration: buildCommentCardDecoration(
               cs,
               highlightAsHot: false,
               withShadow: false,
-              backgroundColor: _comicCommentCardInsetColor(cs),
+              backgroundColor: cs.surfaceContainerHighest,
             ),
             child: InkWell(
               key: ValueKey('comic-merged-member-${comment.id}'),
@@ -74,9 +74,11 @@ extension _ComicMerged on _ComicCommentsSheetState {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (_user.commentShowAvatar) ...[
-                        _ComicCommentAvatar(
-                          imageUrl: comment.userAvatar,
-                          size: 20,
+                        AccountAvatar(
+                          avatar: comment.userAvatar,
+                          radius: 10,
+                          backgroundColor: cs.surfaceContainerHighest,
+                          iconColor: cs.onSurfaceVariant,
                         ),
                         const SizedBox(width: avatarGap),
                       ],

@@ -29,7 +29,6 @@ class CopySignature {
   static const _envKeyName = 'COPY_AUTH_KEY';
 
   static String? _cached;
-  static bool _warnedMissing = false;
 
   /// 测试注入的密钥；非 null 时优先于缓存、编译期与环境变量。
   /// 空白值显式模拟未配置，null 则恢复正常取值，不改写生产缓存。
@@ -56,13 +55,6 @@ class CopySignature {
   /// 是否已配置密钥。未配置时接口签名无法通过校验，登录必然失败，
   /// 调用方应给出明确提示而不是让用户面对「账号密码都对却登不上」。
   static bool get isConfigured => authKey != null;
-
-  /// 本次进程是否已经就「密钥缺失」提醒过一次，避免刷屏。
-  static bool markMissingKeyReported() {
-    if (_warnedMissing) return false;
-    _warnedMissing = true;
-    return true;
-  }
 
   /// 签名头：`X-Auth-Timestamp` + `X-Auth-Signature`。
   ///

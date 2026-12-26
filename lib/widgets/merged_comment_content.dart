@@ -9,6 +9,62 @@ import '../theme/app_spacing.dart';
 import '../theme/app_status_colors.dart';
 import '../utils/adaptive_motion.dart';
 
+const double kCommentCardCornerRadius = 10.0;
+
+bool isHotMergedComment(int count) => count >= 10;
+
+BoxDecoration buildCommentCardDecoration(
+  ColorScheme colorScheme, {
+  required bool highlightAsHot,
+  bool withShadow = true,
+  Color? backgroundColor,
+}) {
+  final borderRadius = BorderRadius.circular(kCommentCardCornerRadius);
+  final shadows = withShadow
+      ? <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 14,
+            spreadRadius: -1,
+            offset: const Offset(0, 4),
+          ),
+          if (highlightAsHot)
+            BoxShadow(
+              color: AppStatusColors.hotAccent.withValues(alpha: 0.16),
+              blurRadius: 16,
+              spreadRadius: -2,
+              offset: const Offset(0, 4),
+            ),
+        ]
+      : null;
+  final surface = backgroundColor ?? colorScheme.surfaceContainerHigh;
+  return BoxDecoration(
+    color: surface,
+    borderRadius: borderRadius,
+    border: Border.all(
+      color: highlightAsHot
+          ? AppStatusColors.hotAccent.withValues(alpha: 0.56)
+          : colorScheme.outlineVariant.withValues(alpha: 0.6),
+      width: highlightAsHot ? 1.0 : 0.8,
+    ),
+    boxShadow: shadows,
+  );
+}
+
+TextStyle? buildCommentUserStyle(
+  TextTheme textTheme,
+  ColorScheme colorScheme, {
+  required bool compact,
+}) {
+  final metaColor = colorScheme.onSurfaceVariant.withValues(
+    alpha: compact ? 0.72 : 0.78,
+  );
+  return (compact ? textTheme.labelSmall : textTheme.labelMedium)?.copyWith(
+    color: metaColor,
+    fontWeight: FontWeight.w500,
+  );
+}
+
 /// 漫画与小说共用合并卡片内容，正文仍由各域提供原有组件。
 class MergedCommentContent extends StatelessWidget {
   const MergedCommentContent({
@@ -63,9 +119,9 @@ class MergedCommentContent extends StatelessWidget {
                           height: avatarSize,
                           padding: EdgeInsets.all(compact ? 1.5 : 2),
                           decoration: BoxDecoration(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.surfaceContainerHigh,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHigh,
                             shape: BoxShape.circle,
                           ),
                           child: avatarItems[i],
@@ -182,7 +238,7 @@ class _MergedCommentCountTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final hot = count >= 10;
+    final hot = isHotMergedComment(count);
     const hotColor = AppStatusColors.hotAccent;
     final foreground = hot ? hotColor : cs.onPrimary;
     return Container(

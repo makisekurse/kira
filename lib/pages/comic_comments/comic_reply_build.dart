@@ -50,7 +50,12 @@ extension _ComicReplyBuild on _ComicCommentsSheetState {
           ? l10n.commentSettingsAnonymousUser
           : reply.userName,
       avatar: user.commentShowAvatar
-          ? _ComicCommentAvatar(imageUrl: reply.userAvatar, size: 22)
+          ? AccountAvatar(
+              avatar: reply.userAvatar,
+              radius: 11,
+              backgroundColor: cs.surfaceContainerHighest,
+              iconColor: cs.onSurfaceVariant,
+            )
           : null,
       replyTargetName: !isReplyToOp && parentUserName.isNotEmpty
           ? parentUserName
@@ -64,7 +69,7 @@ extension _ComicReplyBuild on _ComicCommentsSheetState {
           tt,
           compact: true,
         )?.copyWith(height: 1.45),
-        backgroundColor: _comicCommentCardColor(cs),
+        backgroundColor: cs.surfaceContainerHigh,
       ),
       onTap: () => _showPostCommentDialog(replyTo: reply),
       onLongPress: () => _showCommentActionMenu(reply),

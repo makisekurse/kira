@@ -28,154 +28,22 @@ double _estimateMergedCountTagWidth(
 }) {
   final textTheme = Theme.of(context).textTheme;
   final textScaler = MediaQuery.textScalerOf(context);
-  final isHot = _isHotMergedComment(count);
-  final label = _formatMergedCount(count);
+  final isHot = isHotMergedComment(count);
+  final label = '$count';
   final labelWidth = _measureTextWidth(
     label,
     textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
     textScaler,
     maxWidth,
   );
-  final minWidth = _mergedCountTagMinWidth(compact: compact, isHot: isHot);
-  final horizontalPadding = _mergedCountTagHorizontalPadding(compact: compact);
-  final iconWidth = isHot ? _hotCommentTagIconSize(compact: compact) + 4 : 0.0;
+  final minWidth = !isHot ? (compact ? 24.0 : 28.0) : (compact ? 34.0 : 40.0);
+  final horizontalPadding = compact ? 12.0 : 16.0;
+  final iconWidth = isHot ? (compact ? 14.0 : 16.0) + 4 : 0.0;
   final intrinsicWidth = labelWidth + horizontalPadding + iconWidth;
   return intrinsicWidth < minWidth ? minWidth : intrinsicWidth;
 }
 
-String _formatMergedCount(int count) => '$count';
-
 bool _shouldShowMergedCountTag(int count) => count > 1;
-
-bool _isHotMergedComment(int count) => count >= 10;
-
-const _commentCardCornerRadius = 10.0;
-
-const _hotCommentAccentColor = AppStatusColors.hotAccent;
-
-/// 评论卡片底色。
-///
-/// 评论区容器是 [ColorScheme.surfaceContainerLow]（也是弹层底色），卡片必须
-/// 比它亮一档，否则卡片和容器糊成一片、看不出层次。[surfaceContainerHigh]
-/// 正好高两档：亮色 T92（比全局卡片 surfaceBright T98 稍低，长列表不刺眼），
-/// 暗色 T17（比容器 T10 明显亮）。亮暗共用同一令牌，无需按亮度分支。
-Color _commentCardColor(ColorScheme cs) => cs.surfaceContainerHigh;
-
-/// 卡片内部的次级色块（头像底衬、图片占位等）：再亮一档，从卡片底上浮起。
-Color _commentCardInsetColor(ColorScheme cs) => cs.surfaceContainerHighest;
-
-double _hotCommentTagIconSize({required bool compact}) => compact ? 14.0 : 16.0;
-
-double _mergedCountTagHeight({required bool compact}) => compact ? 24.0 : 28.0;
-
-double _mergedCountTagMinWidth({required bool compact, required bool isHot}) {
-  if (!isHot) return compact ? 24.0 : 28.0;
-  return compact ? 34.0 : 40.0;
-}
-
-double _mergedCountTagHorizontalPadding({required bool compact}) =>
-    compact ? 12.0 : 16.0;
-
-_MergedCountTagColors _mergedCountTagColors(
-  ColorScheme colorScheme, {
-  required bool isHot,
-}) {
-  if (!isHot) {
-    return _MergedCountTagColors(foreground: colorScheme.onPrimary);
-  }
-  return const _MergedCountTagColors(foreground: _hotCommentAccentColor);
-}
-
-BoxDecoration _buildMergedCountTagDecoration(
-  ColorScheme colorScheme, {
-  required bool isHot,
-}) {
-  if (!isHot) {
-    return BoxDecoration(
-      color: colorScheme.primary,
-      borderRadius: AppRadius.fullR,
-    );
-  }
-
-  return BoxDecoration(
-    color: Color.lerp(
-      colorScheme.surfaceContainerLow,
-      _hotCommentAccentColor,
-      0.08,
-    ),
-    borderRadius: AppRadius.fullR,
-    border: Border.all(color: _hotCommentAccentColor.withValues(alpha: 0.58)),
-  );
-}
-
-BoxDecoration _buildCommentCardDecoration(
-  ColorScheme colorScheme, {
-  required bool highlightAsHot,
-  bool withShadow = true,
-  Color? backgroundColor,
-}) {
-  final borderRadius = BorderRadius.circular(_commentCardCornerRadius);
-  final shadows = withShadow
-      ? _buildCommentCardShadows(highlightAsHot: highlightAsHot)
-      : null;
-  final surface = backgroundColor ?? _commentCardColor(colorScheme);
-  if (!highlightAsHot) {
-    return BoxDecoration(
-      color: surface,
-      borderRadius: borderRadius,
-      border: Border.all(
-        color: colorScheme.outlineVariant.withValues(alpha: 0.6),
-        width: 0.8,
-      ),
-      boxShadow: shadows,
-    );
-  }
-
-  return BoxDecoration(
-    color: surface,
-    borderRadius: borderRadius,
-    border: Border.all(color: _hotCommentAccentColor.withValues(alpha: 0.56)),
-    boxShadow: shadows,
-  );
-}
-
-List<BoxShadow> _buildCommentCardShadows({required bool highlightAsHot}) {
-  final shadows = <BoxShadow>[
-    BoxShadow(
-      color: Colors.black.withValues(alpha: 0.14),
-      blurRadius: 14,
-      spreadRadius: -1,
-      offset: const Offset(0, 4),
-    ),
-  ];
-
-  if (highlightAsHot) {
-    shadows.add(
-      BoxShadow(
-        color: _hotCommentAccentColor.withValues(alpha: 0.16),
-        blurRadius: 16,
-        spreadRadius: -2,
-        offset: const Offset(0, 4),
-      ),
-    );
-  }
-
-  return shadows;
-}
-
-TextStyle? _buildCommentUserStyle(
-  TextTheme textTheme,
-  ColorScheme colorScheme, {
-  required bool compact,
-}) {
-  final metaColor = colorScheme.onSurfaceVariant.withValues(
-    alpha: compact ? 0.72 : 0.78,
-  );
-  return (compact ? textTheme.labelSmall : textTheme.labelMedium)?.copyWith(
-    color: metaColor,
-    fontWeight: FontWeight.w500,
-  );
-}
 
 TextStyle? _buildCommentTimeStyle(
   TextTheme textTheme,
@@ -237,8 +105,6 @@ double _avatarStackWidth(
   if (count <= 0) return avatarSize;
   return avatarSize + (count - 1) * (avatarSize - overlap);
 }
-
-double _avatarInset(double avatarSize) => avatarSize <= 22 ? 1.5 : 2;
 
 /// 评论字体缩放作用域：把评论字体设置套到子树 [MediaQuery] 的文字缩放上，
 /// 使用户名、时间、AI 总结等所有评论内容文本跟随设置缩放，

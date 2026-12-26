@@ -237,16 +237,6 @@ extension SrQueueManagerBatchOps on SrQueueManager {
     }
   }
 
-  void clearAllBatch() {
-    if (_p2Tasks.isEmpty) return;
-    _p2Tasks.clear();
-    _chapterDetailCache.clear();
-    if (_inFlightPriority == SrPriority.p2Batch) {
-      _bumpGeneration();
-    }
-    _notifyAndPersist(immediate: true);
-  }
-
   SrChapterTask? _findTask(String taskId) {
     for (final task in _p2Tasks) {
       if (task.taskId == taskId) return task;

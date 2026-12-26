@@ -939,16 +939,6 @@ class _ChapterLruCandidate {
   });
 }
 
-Map<String, dynamic>? _readMetaSync(String dirPath) {
-  try {
-    final file = File(p.join(dirPath, SrDiskCache._metaFileName));
-    if (!file.existsSync()) return null;
-    final decoded = jsonDecode(file.readAsStringSync());
-    if (decoded is Map<String, dynamic>) return decoded;
-  } catch (_) {}
-  return null;
-}
-
 ({int totalBytes, List<_ChapterLruCandidate> candidates})
 _scanLruCandidatesSync(String rootPath) {
   final rootDir = Directory(rootPath);
@@ -960,14 +950,16 @@ _scanLruCandidatesSync(String rootPath) {
 
   for (final comicEntity in rootDir.listSync(followLinks: false)) {
     if (comicEntity is! Directory) continue;
-    final comicMeta = _readMetaSync(comicEntity.path);
+    final comicMeta = SrDiskCacheInventoryOps._readMetaSync(comicEntity.path);
     final comicKey =
         SrDiskCache._readMetaString(comicMeta, 'comicPathWord') ??
         p.basename(comicEntity.path);
 
     for (final chapterEntity in comicEntity.listSync(followLinks: false)) {
       if (chapterEntity is! Directory) continue;
-      final chapterMeta = _readMetaSync(chapterEntity.path);
+      final chapterMeta = SrDiskCacheInventoryOps._readMetaSync(
+        chapterEntity.path,
+      );
       final chapterKey =
           SrDiskCache._readMetaString(chapterMeta, 'chapterUuid') ??
           p.basename(chapterEntity.path);

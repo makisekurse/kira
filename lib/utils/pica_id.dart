@@ -44,11 +44,6 @@ abstract final class PicaId {
     return (comicId: comicId, order: order);
   }
 
-  static bool isPicaThemePathWord(String? pathWord) =>
-      pathWord != null &&
-      (pathWord.startsWith(categoryThemePrefix) ||
-          pathWord.startsWith(tagThemePrefix));
-
   static String categoryThemePathWord(String category) =>
       '$categoryThemePrefix${category.trim()}';
 

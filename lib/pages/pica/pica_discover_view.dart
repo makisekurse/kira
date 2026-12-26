@@ -2,30 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../api/pica/pica_api.dart';
 import '../../l10n/app_localizations.dart';
-import '../../models/general_settings.dart';
 import '../../models/pica_models.dart';
-import '../../models/pica_settings.dart';
 import '../../theme/app_spacing.dart';
 import '../../utils/app_logger.dart';
-import '../../utils/comic_content_filter.dart';
 import '../../utils/download_manager.dart';
 import '../../utils/pica_id.dart';
 import '../../utils/screen_layout.dart';
-import '../../widgets/back_to_top_button.dart';
 import '../../widgets/branch_bottom_slack.dart';
-import '../../widgets/comic_card_skeleton.dart';
 import '../../widgets/comic_detailed_list_card.dart';
 import '../../widgets/comic_filter_widgets.dart';
 import '../../widgets/comic_hero_tags.dart';
 import '../../widgets/error_retry_view.dart';
 import '../../widgets/filter_chip_row.dart';
-import '../../widgets/load_more_footer.dart';
 import '../../widgets/result_scroll_listener.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/sliver_comic_grid_skeleton.dart';
-import '../home_page.dart' show ComicCard;
 import 'pica_ui_helpers.dart';
 
 /// 「发现」标签页切换到「哔咔」源时的分区浏览视图。
@@ -48,42 +40,27 @@ class PicaDiscoverView extends StatefulWidget {
   State<PicaDiscoverView> createState() => _PicaDiscoverViewState();
 }
 
-class _PicaDiscoverViewState extends State<PicaDiscoverView> {
-  final _api = PicaApi();
-  final _pica = PicaSettings();
-  final _general = GeneralSettings();
-  final _scrollController = ScrollController();
-
+class _PicaDiscoverViewState extends State<PicaDiscoverView>
+    with PicaPagedListMixin {
   String? _selectedCategory;
   PicaSortType _sort = PicaSortType.dd;
   bool _tagsExpanded = false;
   List<PicaCategory> _apiCategories = const [];
-  List<PicaComicSummary> _raw = [];
-  List<PicaComicSummary> _visible = const [];
   bool _loading = true;
-  bool _loadingMore = false;
-  String? _error;
-  String? _loadMoreError;
-  int _page = 1;
-  int _totalPages = 1;
-  int _epoch = 0;
-  bool _canScrollUp = false;
-  late bool _wasLoggedIn;
-  late String _lastToken;
 
-  bool get _hasMore => _page < _totalPages;
   bool get _canResetFilters =>
       _selectedCategory != null || _sort != PicaSortType.dd;
 
   @override
+  Set<String> get exemptPicaCategories =>
+      _selectedCategory == null ? const {} : {_selectedCategory!};
+
+  @override
   void initState() {
     super.initState();
-    _wasLoggedIn = _pica.isLoggedIn;
-    _lastToken = _pica.token;
-    _pica.addListener(_onFilterChanged);
-    _general.addListener(_onFilterChanged);
-    if (_pica.isLoggedIn) {
-      final cachedCats = _api.cachedCategories;
+    initPicaPaging();
+    if (picaSettings.isLoggedIn) {
+      final cachedCats = picaApi.cachedCategories;
       if (cachedCats != null) {
         _apiCategories = List.of(cachedCats);
       } else {
@@ -97,62 +74,27 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
 
   @override
   void dispose() {
-    _pica.removeListener(_onFilterChanged);
-    _general.removeListener(_onFilterChanged);
-    _scrollController.dispose();
+    disposePicaPaging();
     super.dispose();
   }
 
-  void _onFilterChanged() {
-    if (!mounted) return;
-    final loggedIn = _pica.isLoggedIn;
-    final token = _pica.token;
-    final sessionChanged = loggedIn != _wasLoggedIn || token != _lastToken;
-    _wasLoggedIn = loggedIn;
-    _lastToken = token;
-    if (sessionChanged) {
-      if (loggedIn) {
-        unawaited(_loadCategories());
-        unawaited(_loadFirstPage());
-      } else {
-        ++_epoch;
-        setState(() {
-          _raw = [];
-          _visible = const [];
-          _loading = false;
-          _loadingMore = false;
-          _error = null;
-          _loadMoreError = null;
-          _page = 1;
-          _totalPages = 1;
-        });
-      }
-      return;
-    }
-    setState(_recomputeVisible);
+  @override
+  void onPicaSessionLogin() {
+    unawaited(_loadCategories());
+    unawaited(_loadFirstPage());
   }
 
-  void _appendUniqueRaw(Iterable<PicaComicSummary> incoming) {
-    final existing = {for (final item in _raw) item.id};
-    for (final item in incoming) {
-      if (existing.add(item.id)) _raw.add(item);
-    }
-  }
-
-  void _recomputeVisible() {
-    _visible = ComicContentFilter.filterPicaComics(
-      _raw,
-      settings: _general,
-      picaSettings: _pica,
-      exemptCategories: _selectedCategory == null
-          ? const {}
-          : {_selectedCategory!},
-    ).visible;
+  @override
+  void onPicaSessionLogout() {
+    setState(() {
+      resetPicaListFields();
+      _loading = false;
+    });
   }
 
   Future<void> _loadCategories() async {
     try {
-      final list = await _api.getCategories();
+      final list = await picaApi.getCategories();
       if (!mounted) return;
       setState(() => _apiCategories = List.of(list));
     } catch (e, stack) {
@@ -171,7 +113,7 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     final result = <String>[];
     void addTitle(String raw) {
       final title = raw.trim();
-      if (title.isEmpty || _pica.isCategoryHidden(title)) return;
+      if (title.isEmpty || picaSettings.isCategoryHidden(title)) return;
       if (seen.add(title.toLowerCase())) {
         result.add(title);
       }
@@ -224,7 +166,7 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
       selected: _selectedCategory == null,
     ),
     for (final cat in allCategories)
-      if (_selectedCategory == cat || !_pica.isCategoryBlocked(cat))
+      if (_selectedCategory == cat || !picaSettings.isCategoryBlocked(cat))
         FilterChipOption(
           label: cat,
           value: cat,
@@ -270,35 +212,37 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     }
   }
 
+  Future<PicaComicPage> _fetchDiscoverPage(int targetPage) => picaApi.getComics(
+    category: _selectedCategory,
+    sort: _sort,
+    page: targetPage,
+  );
+
   Future<void> _loadFirstPage() async {
-    if (!_pica.isLoggedIn) {
+    if (!picaSettings.isLoggedIn) {
       setState(() => _loading = false);
       return;
     }
-    final epoch = ++_epoch;
+    final epoch = ++requestEpoch;
     setState(() {
+      resetPicaListFields();
       _loading = true;
-      _error = null;
-      _loadMoreError = null;
-      _raw = [];
-      _visible = const [];
-      _page = 1;
-      _totalPages = 1;
     });
     try {
-      final res = await _api.getComics(
-        category: _selectedCategory,
-        sort: _sort,
-      );
-      if (!mounted || epoch != _epoch) return;
+      final res = await _fetchDiscoverPage(1);
+      if (!mounted || epoch != requestEpoch) return;
       setState(() {
-        _raw = List.of(res.items);
-        _page = res.page;
-        _totalPages = res.totalPages;
-        _recomputeVisible();
+        rawItems = List.of(res.items);
+        page = res.page;
+        totalPages = res.totalPages;
+        recomputeVisiblePicaItems();
         _loading = false;
       });
-      await _autoFillIfNeeded(epoch);
+      await autoFillPicaPages(
+        epoch,
+        _fetchDiscoverPage,
+        logSource: 'pica_discover.auto_fill',
+      );
     } catch (e, stack) {
       unawaited(
         AppLogger.instance.recordWarning(
@@ -307,91 +251,29 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
           source: 'pica_discover.load_first',
         ),
       );
-      if (!mounted || epoch != _epoch) return;
+      if (!mounted || epoch != requestEpoch) return;
       setState(() {
         _loading = false;
-        _error = e.toString();
+        loadError = e.toString();
       });
     }
   }
 
-  Future<void> _autoFillIfNeeded(int epoch) async {
-    var used = 0;
-    while (used < ComicContentFilter.maxAutoFillPages &&
-        _hasMore &&
-        _visible.length < ComicContentFilter.minInitialVisibleCount) {
-      used++;
-      try {
-        final next = await _api.getComics(
-          category: _selectedCategory,
-          sort: _sort,
-          page: _page + 1,
-        );
-        if (!mounted || epoch != _epoch) return;
-        setState(() {
-          _appendUniqueRaw(next.items);
-          _page = next.page;
-          _totalPages = next.totalPages;
-          _recomputeVisible();
-        });
-        if (next.items.isEmpty) break;
-      } catch (e, stack) {
-        unawaited(
-          AppLogger.instance.recordWarning(
-            e,
-            stackTrace: stack,
-            source: 'pica_discover.auto_fill',
-          ),
-        );
-        break;
-      }
-    }
-  }
-
-  Future<void> _loadMore() async {
-    if (_loading || _loadingMore || !_hasMore) return;
-    final epoch = _epoch;
-    setState(() {
-      _loadingMore = true;
-      _loadMoreError = null;
-    });
-    try {
-      final res = await _api.getComics(
-        category: _selectedCategory,
-        sort: _sort,
-        page: _page + 1,
-      );
-      if (!mounted || epoch != _epoch) return;
-      setState(() {
-        _appendUniqueRaw(res.items);
-        _page = res.page;
-        _totalPages = res.totalPages;
-        _recomputeVisible();
-        _loadingMore = false;
-      });
-    } catch (e, stack) {
-      unawaited(
-        AppLogger.instance.recordWarning(
-          e,
-          stackTrace: stack,
-          source: 'pica_discover.load_more',
-        ),
-      );
-      if (!mounted || epoch != _epoch) return;
-      setState(() {
-        _loadingMore = false;
-        _loadMoreError = e.toString();
-      });
-    }
-  }
+  Future<void> _loadMore() => loadMorePicaPage(
+    _fetchDiscoverPage,
+    logSource: 'pica_discover.load_more',
+    canLoad: !_loading,
+  );
 
   Widget _buildSortRow(AppLocalizations l10n) {
     final viewSwitcher =
         widget.viewModeSwitcher ??
         DiscoverViewModeButton(
-          isListView: _general.discoverListView,
+          isListView: generalSettings.discoverListView,
           onToggle: () => unawaited(
-            _general.setDiscoverListView(!_general.discoverListView),
+            generalSettings.setDiscoverListView(
+              !generalSettings.discoverListView,
+            ),
           ),
         );
     return FilterChipRow(
@@ -417,7 +299,7 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     final allCategories = _allVisibleCategories();
     final blockedForGrid = <String>{
       for (final cat in allCategories)
-        if (_pica.isCategoryBlocked(cat)) cat.trim().toLowerCase(),
+        if (picaSettings.isCategoryBlocked(cat)) cat.trim().toLowerCase(),
     };
 
     return Padding(
@@ -508,10 +390,10 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
     final cardExtent = ScreenLayout.cardExtent(screenWidth);
-    final route = _pica.effectiveImageRoute;
-    final isListView = _general.discoverListView;
+    final route = picaSettings.effectiveImageRoute;
+    final isListView = generalSettings.discoverListView;
 
-    if (!_pica.isLoggedIn) {
+    if (!picaSettings.isLoggedIn) {
       return Column(
         children: [
           if (widget.sourceSwitcher != null)
@@ -540,23 +422,23 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
     }
 
     final downloads = DownloadManager();
+    final comics = resolveKiraComics(route);
 
     return Stack(
       children: [
         RefreshIndicator(
           onRefresh: _loadFirstPage,
           child: ResultScrollListener(
-            canScrollUp: _canScrollUp,
-            onCanScrollUpChanged: (v) => setState(() => _canScrollUp = v),
+            canScrollUpNotifier: canScrollUp,
             onLoadMore:
                 (!_loading &&
-                    !_loadingMore &&
-                    _hasMore &&
-                    _loadMoreError == null)
+                    !loadingMore &&
+                    hasMorePages &&
+                    loadMoreError == null)
                 ? _loadMore
                 : null,
             child: CustomScrollView(
-              controller: _scrollController,
+              controller: scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(child: _buildFilters(context, hp)),
@@ -567,19 +449,22 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
                           horizontalPadding: hp,
                           cardExtent: cardExtent,
                         )
-                else if (_error != null)
-                  SliverErrorRetryView(message: _error, onRetry: _loadFirstPage)
-                else if (_raw.isEmpty)
+                else if (loadError != null)
+                  SliverErrorRetryView(
+                    message: loadError,
+                    onRetry: _loadFirstPage,
+                  )
+                else if (rawItems.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: Center(child: Text(l10n.searchEmptyResults)),
                   )
-                else if (_visible.isEmpty)
+                else if (visibleItems.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: ComicAllHiddenView(
-                      hasMore: _hasMore,
-                      loadingMore: _loadingMore,
+                      hasMore: hasMorePages,
+                      loadingMore: loadingMore,
                       onLoadMore: _loadMore,
                     ),
                   )
@@ -588,28 +473,20 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(hp, 8, hp, 0),
                       sliver: SliverList.separated(
-                        itemCount: _visible.length + (_loadingMore ? 3 : 0),
+                        itemCount: visibleItems.length + (loadingMore ? 3 : 0),
                         separatorBuilder: (_, _) =>
                             const SizedBox(height: AppSpacing.sm),
                         itemBuilder: (_, i) {
-                          if (i >= _visible.length) {
+                          if (i >= visibleItems.length) {
                             return const ComicDetailedListCardSkeleton();
                           }
-                          final item = _visible[i];
-                          final comic = item.toKiraComic(route);
+                          final item = visibleItems[i];
+                          final comic = comics[i];
                           final heroBase = ComicHeroTags.base(
                             scope: 'pica-discover-list',
                             pathWord: comic.pathWord,
                             index: i,
                           );
-                          final episodeSummary =
-                              item.epsCount > 0 && item.pagesCount > 0
-                              ? '${item.epsCount} 话 · ${item.pagesCount} 页'
-                              : item.epsCount > 0
-                              ? '${item.epsCount} 话'
-                              : item.pagesCount > 0
-                              ? '${item.pagesCount} 页'
-                              : null;
                           final downloadedCount =
                               downloads.hasDownloadedChapters(comic.pathWord)
                               ? downloads
@@ -619,7 +496,7 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
                           return ComicDetailedListCard(
                             comic: comic,
                             heroTagBase: heroBase,
-                            extraSubtitle: episodeSummary,
+                            extraSubtitle: picaEpisodeSummary(item),
                             statusLabel: item.finished ? '已完结' : null,
                             downloadedCount: downloadedCount,
                             onTap: () => openPicaComicDetail(
@@ -632,52 +509,23 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
                       ),
                     )
                   else
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(hp, 8, hp, 0),
-                      sliver: SliverGrid(
-                        delegate: SliverChildBuilderDelegate(
-                          (_, i) {
-                            if (i >= _visible.length) {
-                              return const ComicCardSkeleton();
-                            }
-                            final item = _visible[i];
-                            final comic = item.toKiraComic(route);
-                            final heroBase = ComicHeroTags.base(
-                              scope: 'pica-discover',
-                              pathWord: comic.pathWord,
-                              index: i,
-                            );
-                            return ComicCard(
-                              comic: comic,
-                              heroTagBase: heroBase,
-                              onTap: () => openPicaComicDetail(
-                                context,
-                                item,
-                                heroTagBase: heroBase,
-                              ),
-                            );
-                          },
-                          childCount: _visible.length + (_loadingMore ? 6 : 0),
-                        ),
-                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: cardExtent,
-                          childAspectRatio: 0.55,
-                          mainAxisSpacing: 12,
-                          crossAxisSpacing: 12,
-                        ),
-                      ),
+                    PicaComicGridSliver(
+                      items: visibleItems,
+                      comics: comics,
+                      horizontalPadding: hp,
+                      cardExtent: cardExtent,
+                      heroScope: 'pica-discover',
+                      loadingMore: loadingMore,
                     ),
-                  if (_hasMore || _loadingMore)
-                    SliverToBoxAdapter(
-                      child: LoadMoreFooter(
-                        loading: _loadingMore,
-                        onPressed: _loadMore,
-                        label: _loadMoreError != null
-                            ? l10n.retryButton
-                            : l10n.loadMoreProgress(_page, _totalPages),
-                        detail: _loadMoreError,
-                        horizontalPadding: hp,
-                      ),
+                  if (hasMorePages || loadingMore)
+                    buildPicaLoadMoreSliver(
+                      context,
+                      loadingMore: loadingMore,
+                      onLoadMore: _loadMore,
+                      loadMoreError: loadMoreError,
+                      page: page,
+                      totalPages: totalPages,
+                      horizontalPadding: hp,
                     ),
                 ],
                 const SliverToBoxAdapter(
@@ -687,24 +535,10 @@ class _PicaDiscoverViewState extends State<PicaDiscoverView> {
             ),
           ),
         ),
-        if (_canScrollUp)
-          Positioned(
-            right: AppSpacing.lg,
-            bottom: 84,
-            child: BackToTopButton(
-              onPressed: () {
-                if (_scrollController.hasClients) {
-                  unawaited(
-                    _scrollController.animateTo(
-                      0,
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeOutCubic,
-                    ),
-                  );
-                }
-              },
-            ),
-          ),
+        PicaBackToTopOverlay(
+          scrollController: scrollController,
+          visible: canScrollUp,
+        ),
       ],
     );
   }

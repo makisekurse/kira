@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,12 +20,16 @@ import '../utils/log_sanitizer.dart';
 import '../utils/network_error.dart';
 import '../utils/time_format.dart';
 import '../utils/toast.dart';
+import '../widgets/account_avatar.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_sheet.dart';
 import '../widgets/comment_shared_widgets.dart';
+import '../widgets/comment_skeleton.dart';
 import '../widgets/confetti_celebration.dart';
 import '../widgets/load_more_footer.dart';
+import '../widgets/merged_comment_content.dart';
 import '../widgets/settings_section.dart';
+import '../widgets/shimmer_skeleton.dart';
 import '../widgets/text_controller_scope.dart';
 import 'chapter_comment_display.dart';
 import 'chapter_comments/comment_paging.dart';
@@ -230,12 +233,6 @@ class _ChapterCommentsSheetState extends State<ChapterCommentsSheet>
       if (height == null || height == _commentToolbarHeight) return;
       setState(() => _commentToolbarHeight = height);
     });
-  }
-
-  /// 解析评论时间字符串，失败返回 null（与 TimeFormat.relativeOf 一致地处理空格分隔）。
-  static DateTime? _parseCommentTime(String dateStr) {
-    if (dateStr.isEmpty) return null;
-    return DateTime.tryParse(dateStr.replaceFirst(' ', 'T'));
   }
 
   @override

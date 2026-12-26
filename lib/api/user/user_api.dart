@@ -349,8 +349,7 @@ class UserApi {
         'Accept': 'application/json',
         'platform': '3',
         'version': '2024.04.28',
-        'User-Agent':
-            'Mozilla/5.0 (Linux; Android 15; 23113RKC6C Build/AQ3A.240812.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.200 Mobile Safari/537.36',
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 15; 23113RKC6C Build/AQ3A.240812.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.200 Mobile Safari/537.36',
         'X-Requested-With': 'com.manga2020.app',
         'webp': '1',
         'Authorization': 'Token $token',
@@ -520,11 +519,6 @@ class UserApi {
     } finally {
       dio.close();
     }
-  }
-
-  /// 获取个人信息
-  Future<Map<String, dynamic>> getUserInfo() async {
-    return _t.get('/api/v3/member/info');
   }
 
   Future<void> logout() async {

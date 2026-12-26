@@ -4,31 +4,23 @@ import 'package:flutter/material.dart';
 
 import '../../api/pica/pica_api.dart';
 import '../../l10n/app_localizations.dart';
+import '../../models/comic.dart' hide Theme;
 import '../../models/pica_models.dart';
 import '../../models/pica_settings.dart';
 import '../../theme/app_icon_sizes.dart';
 import '../../theme/app_radius.dart';
 import '../../theme/app_spacing.dart';
-import '../../theme/app_typography.dart';
 import '../../utils/app_logger.dart';
-import '../../utils/cover_brightness_filter.dart';
 import '../../utils/screen_layout.dart';
-import '../../utils/time_format.dart';
 import '../../utils/zh_search_normalizer.dart';
-import '../../widgets/app_hero.dart';
 import '../../widgets/app_sheet.dart';
-import '../../widgets/back_to_top_button.dart';
 import '../../widgets/branch_bottom_slack.dart';
-import '../../widgets/comic_card_skeleton.dart';
-import '../../widgets/comic_card_surface.dart';
+import '../../widgets/comic_detailed_list_card.dart';
 import '../../widgets/comic_hero_tags.dart';
-import '../../widgets/cover_image.dart';
 import '../../widgets/error_retry_view.dart';
-import '../../widgets/load_more_footer.dart';
 import '../../widgets/result_scroll_listener.dart';
 import '../../widgets/sliver_comic_grid_skeleton.dart';
 import '../bookshelf_page.dart' show BookshelfViewMode;
-import '../home_page.dart' show ComicCard;
 import 'pica_ui_helpers.dart';
 
 /// 书架「哔咔收藏」视图：直接同步哔咔官方云端收藏（`users/favourite`）。
@@ -61,10 +53,16 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
   final _pica = PicaSettings();
   final _scrollController = ScrollController();
   final _searchController = TextEditingController();
+  final ValueNotifier<bool> _canScrollUp = ValueNotifier<bool>(false);
 
   PicaSortType _sort = PicaSortType.dd;
   List<PicaComicSummary> _items = [];
   String _query = '';
+  String _normQuery = '';
+  final Map<String, String> _searchIndex = {};
+  List<PicaComicSummary>? _cachedComicSource;
+  PicaApiRoute? _cachedComicRoute;
+  List<Comic> _cachedComics = const [];
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
@@ -73,7 +71,6 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
   int _totalPages = 1;
   int _total = 0;
   int _epoch = 0;
-  bool _canScrollUp = false;
   late bool _wasLoggedIn;
   late String _lastToken;
 
@@ -88,7 +85,12 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
     PicaApi.favouriteChanges.addListener(_onFavouriteChanged);
     _searchController.addListener(() {
       final next = _searchController.text.trim();
-      if (next != _query && mounted) setState(() => _query = next);
+      if (next != _query && mounted) {
+        setState(() {
+          _query = next;
+          _normQuery = ZhSearchNormalizer.normalize(next);
+        });
+      }
     });
     if (_pica.isLoggedIn) {
       unawaited(_loadFirst());
@@ -103,7 +105,28 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
     _pica.removeListener(_onPicaChanged);
     _scrollController.dispose();
     _searchController.dispose();
+    _canScrollUp.dispose();
     super.dispose();
+  }
+
+  String _normalizedSearchHay(PicaComicSummary item) =>
+      _searchIndex.putIfAbsent(
+        item.id,
+        () => ZhSearchNormalizer.normalize('${item.title} ${item.author}'),
+      );
+
+  List<Comic> _resolveComics(
+    List<PicaComicSummary> filtered,
+    PicaApiRoute route,
+  ) {
+    if (identical(_cachedComicSource, filtered) && _cachedComicRoute == route) {
+      return _cachedComics;
+    }
+    _cachedComicSource = filtered;
+    _cachedComicRoute = route;
+    return _cachedComics = [
+      for (final item in filtered) item.toKiraComic(route),
+    ];
   }
 
   void _onPicaChanged() {
@@ -451,7 +474,7 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
     double screenWidth,
     double cardExtent,
     List<PicaComicSummary> filtered,
-    PicaApiRoute route,
+    List<Comic> comics,
   ) {
     if (widget.viewMode == BookshelfViewMode.list) {
       return SliverPadding(
@@ -461,16 +484,16 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
           separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
           itemBuilder: (_, i) {
             final item = filtered[i];
-            final comic = item.toKiraComic(route);
+            final comic = comics[i];
             final heroBase = ComicHeroTags.base(
               scope: 'pica-shelf-list',
               pathWord: comic.pathWord,
               index: i,
             );
-            return _PicaBookshelfListCard(
-              item: item,
-              coverUrl: comic.cover,
+            return ComicDetailedListCard(
+              comic: comic,
               heroTagBase: heroBase,
+              extraSubtitle: picaEpisodeSummary(item),
               onTap: () =>
                   openPicaComicDetail(context, item, heroTagBase: heroBase),
             );
@@ -494,32 +517,16 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
             crossAxisSpacing: AppSpacing.md,
           );
 
-    return SliverPadding(
-      padding: EdgeInsets.fromLTRB(hp, AppSpacing.xs, hp, 0),
-      sliver: SliverGrid(
-        delegate: SliverChildBuilderDelegate(
-          (_, i) {
-            if (i >= filtered.length) {
-              return const ComicCardSkeleton();
-            }
-            final item = filtered[i];
-            final comic = item.toKiraComic(route);
-            final heroBase = ComicHeroTags.base(
-              scope: 'pica-shelf',
-              pathWord: comic.pathWord,
-              index: i,
-            );
-            return ComicCard(
-              comic: comic,
-              heroTagBase: heroBase,
-              onTap: () =>
-                  openPicaComicDetail(context, item, heroTagBase: heroBase),
-            );
-          },
-          childCount: filtered.length + (_loadingMore ? (compact ? 8 : 6) : 0),
-        ),
-        gridDelegate: delegate,
-      ),
+    return PicaComicGridSliver(
+      items: filtered,
+      comics: comics,
+      horizontalPadding: hp,
+      cardExtent: cardExtent,
+      heroScope: 'pica-shelf',
+      loadingMore: _loadingMore,
+      skeletonCount: compact ? 8 : 6,
+      topPadding: AppSpacing.xs,
+      gridDelegate: delegate,
     );
   }
 
@@ -564,15 +571,12 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
       );
     }
 
-    final normQuery = ZhSearchNormalizer.normalize(_query);
-    final filtered = normQuery.isEmpty
+    final filtered = _normQuery.isEmpty
         ? _items
-        : _items.where((item) {
-            final hay = ZhSearchNormalizer.normalize(
-              '${item.title} ${item.author}',
-            );
-            return hay.contains(normQuery);
-          }).toList();
+        : _items
+              .where((item) => _normalizedSearchHay(item).contains(_normQuery))
+              .toList(growable: false);
+    final comics = _resolveComics(filtered, route);
 
     return Stack(
       children: [
@@ -580,8 +584,7 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
           onRefresh: _loadFirst,
           edgeOffset: MediaQuery.paddingOf(context).top,
           child: ResultScrollListener(
-            canScrollUp: _canScrollUp,
-            onCanScrollUpChanged: (v) => setState(() => _canScrollUp = v),
+            canScrollUpNotifier: _canScrollUp,
             onLoadMore:
                 (!_loading &&
                     !_loadingMore &&
@@ -629,19 +632,17 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
                     screenWidth,
                     cardExtent,
                     filtered,
-                    route,
+                    comics,
                   ),
                   if (_hasMore || _loadingMore)
-                    SliverToBoxAdapter(
-                      child: LoadMoreFooter(
-                        loading: _loadingMore,
-                        onPressed: _loadMore,
-                        label: _loadMoreError != null
-                            ? l10n.retryButton
-                            : l10n.loadMoreProgress(_page, _totalPages),
-                        detail: _loadMoreError,
-                        horizontalPadding: hp,
-                      ),
+                    buildPicaLoadMoreSliver(
+                      context,
+                      loadingMore: _loadingMore,
+                      onLoadMore: _loadMore,
+                      loadMoreError: _loadMoreError,
+                      page: _page,
+                      totalPages: _totalPages,
+                      horizontalPadding: hp,
                     ),
                 ],
                 const SliverToBoxAdapter(
@@ -651,166 +652,11 @@ class _PicaBookshelfViewState extends State<PicaBookshelfView> {
             ),
           ),
         ),
-        if (_canScrollUp)
-          Positioned(
-            right: AppSpacing.lg,
-            bottom: 84,
-            child: BackToTopButton(
-              onPressed: () {
-                if (_scrollController.hasClients) {
-                  unawaited(
-                    _scrollController.animateTo(
-                      0,
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeOutCubic,
-                    ),
-                  );
-                }
-              },
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _PicaBookshelfListCard extends StatelessWidget {
-  const _PicaBookshelfListCard({
-    required this.item,
-    required this.coverUrl,
-    required this.heroTagBase,
-    required this.onTap,
-  });
-
-  final PicaComicSummary item;
-  final String coverUrl;
-  final String heroTagBase;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final updatedTime = item.updatedAt.isNotEmpty
-        ? TimeFormat.relativeOf(item.updatedAt, l10n)
-        : '';
-
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.sm),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 72,
-                height: 98,
-                child: AppHero(
-                  tag: ComicHeroTags.cover(heroTagBase),
-                  createRectTween: ComicHeroTags.createRectTween,
-                  child: ComicCardSurface(
-                    child: CoverBrightnessFilter(
-                      child: CoverImage(url: coverUrl, width: 72, height: 98),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (item.author.trim().isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        item.author.trim(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.meta(tt)
-                            ?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                    if (item.epsCount > 0 || item.pagesCount > 0) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        item.epsCount > 0 && item.pagesCount > 0
-                            ? '${item.epsCount} 话 · ${item.pagesCount} 页'
-                            : item.epsCount > 0
-                            ? '${item.epsCount} 话'
-                            : '${item.pagesCount} 页',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.xs),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (item.totalViews > 0 || item.displayLikes > 0)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.local_fire_department,
-                                size: AppIconSize.xs,
-                                color: cs.primary,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(
-                                ComicCard.formatPopular(
-                                  item.totalViews > 0
-                                      ? item.totalViews
-                                      : item.displayLikes,
-                                  l10n,
-                                ),
-                                style: AppTypography.meta(tt)
-                                    ?.copyWith(color: cs.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        if (updatedTime.isNotEmpty)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.schedule,
-                                size: AppIconSize.xs,
-                                color: cs.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                updatedTime,
-                                style: AppTypography.meta(tt)
-                                    ?.copyWith(color: cs.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        PicaBackToTopOverlay(
+          scrollController: _scrollController,
+          visible: _canScrollUp,
         ),
-      ),
+      ],
     );
   }
 }

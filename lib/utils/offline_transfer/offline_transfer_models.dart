@@ -56,7 +56,6 @@ class OfflinePackComicOption {
       chapters.fold<int>(0, (sum, c) => sum + c.originalBytes);
   int get totalSrBytes => chapters.fold<int>(0, (sum, c) => sum + c.srBytes);
   int get totalBytes => totalOriginalBytes + totalSrBytes;
-  int get srChapterCount => chapters.where((c) => c.hasSrCache).length;
 }
 
 /// `.kirapack` 内部清单中的单章条目。

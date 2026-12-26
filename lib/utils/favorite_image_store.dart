@@ -425,9 +425,6 @@ class FavoriteImageStore extends ChangeNotifier {
 
   bool isCollected(String sourceKey) => _bySourceKey.containsKey(sourceKey);
 
-  bool isLogicalKeyCollected(String logicalKey) =>
-      _byLogicalKey.containsKey(logicalKey);
-
   FavoriteImage? findBySourceKey(String sourceKey) => _bySourceKey[sourceKey];
 
   FavoriteImage? findByLogicalKey(String logicalKey) =>

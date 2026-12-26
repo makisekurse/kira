@@ -8,8 +8,8 @@ extension _ChapterCommentActions on _ChapterCommentsSheetState {
     final l10n = AppLocalizations.of(context)!;
     final comments = [...entry.comments]
       ..sort((a, b) {
-        final ta = _ChapterCommentsSheetState._parseCommentTime(a.createAt);
-        final tb = _ChapterCommentsSheetState._parseCommentTime(b.createAt);
+        final ta = TimeFormat.tryParse(a.createAt);
+        final tb = TimeFormat.tryParse(b.createAt);
         if (ta == null && tb == null) return 0;
         if (ta == null) return 1; // 无法解析的排到最后
         if (tb == null) return -1;
@@ -38,7 +38,7 @@ extension _ChapterCommentActions on _ChapterCommentsSheetState {
     final tt = Theme.of(context).textTheme;
     final name = comment.userName.trim();
     final displayName = name.isEmpty ? l10n.commentSettingsAnonymousUser : name;
-    final userStyle = _buildCommentUserStyle(
+    final userStyle = buildCommentUserStyle(
       tt,
       cs,
       compact: true,
@@ -68,17 +68,22 @@ extension _ChapterCommentActions on _ChapterCommentsSheetState {
         child: IntrinsicWidth(
           child: Container(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-            decoration: _buildCommentCardDecoration(
+            decoration: buildCommentCardDecoration(
               cs,
               highlightAsHot: false,
               withShadow: false,
-              backgroundColor: _commentCardInsetColor(cs),
+              backgroundColor: cs.surfaceContainerHighest,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_showUserAvatar) ...[
-                  _CommentAvatar(imageUrl: comment.userAvatar, size: 20),
+                  AccountAvatar(
+                    avatar: comment.userAvatar,
+                    radius: 10,
+                    backgroundColor: cs.surfaceContainerHighest,
+                    iconColor: cs.onSurfaceVariant,
+                  ),
                   const SizedBox(width: avatarGap),
                 ],
                 Column(

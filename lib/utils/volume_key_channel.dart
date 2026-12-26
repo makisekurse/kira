@@ -165,8 +165,6 @@ class VolumeKeyLease {
 
   bool get enabled => !_disposed && _enabled;
 
-  bool get isDisposed => _disposed;
-
   void setEnabled(bool value) {
     if (_disposed || _enabled == value) return;
     _enabled = value;

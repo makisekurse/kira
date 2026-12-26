@@ -40,13 +40,14 @@ extension _ChapterCommentBody on _ChapterCommentsSheetState {
   Widget _buildBody(BuildContext context, ColorScheme cs, TextTheme tt) {
     final l10n = AppLocalizations.of(context)!;
     if (_loading && _comments.isEmpty) {
-      return ListView.separated(
-        padding: EdgeInsets.fromLTRB(16, 12, 16, _commentListBottomPadding),
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: 8,
-        separatorBuilder: (context, index) => const SizedBox(height: 10),
-        itemBuilder: (context, index) =>
-            _CommentSkeleton(compact: _useCompactLayout),
+      return ShimmerShell(
+        child: ListView.separated(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, _commentListBottomPadding),
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: 8,
+          separatorBuilder: (context, index) => const SizedBox(height: 10),
+          itemBuilder: (context, index) => const CommentSkeleton(),
+        ),
       );
     }
 

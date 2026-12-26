@@ -193,29 +193,6 @@ class MangaApi {
     return _mapList(data, 'list', Theme.fromJson);
   }
 
-  /// COPY source: search comics (mirrors [searchComics] on the copy host).
-  ///
-  /// Unlike the hot source, COPY has no hot-keywords endpoint, so the search
-  /// page shows tags only when this source is active.
-  Future<({List<Comic> list, int total})> searchCopyComics(
-    String query, {
-    int limit = 20,
-    int offset = 0,
-  }) async {
-    final data = await _copyGet(
-      '/api/v3/search/comic',
-      params: {
-        'platform': 3,
-        'q': query,
-        'limit': limit,
-        'offset': offset,
-        'free_type': 1,
-      },
-      errorMessage: 'Failed to search COPY comics',
-    );
-    return _parseCopyDirectComicResult(data);
-  }
-
   /// 从 `/api/v3/h5/filter/comic/tags` 取 COPY 源的筛选项：题材 + 大分类 + 排序。
   ///
   /// 返回的 `top` 里只有 `korea` / `west` / `finish` 在服务端真正生效——

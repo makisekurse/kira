@@ -69,16 +69,7 @@ class ReleaseAsset {
     this.versionParts = const [],
   });
 
-  String get sizeLabel {
-    if (size <= 0) return '';
-    const kb = 1024;
-    const mb = 1024 * 1024;
-    const gb = 1024 * 1024 * 1024;
-    if (size >= gb) return '${(size / gb).toStringAsFixed(2)} GB';
-    if (size >= mb) return '${(size / mb).toStringAsFixed(1)} MB';
-    if (size >= kb) return '${(size / kb).toStringAsFixed(1)} KB';
-    return '$size B';
-  }
+  String get sizeLabel => size <= 0 ? '' : InAppInstaller.formatSize(size);
 
   /// 文件名是否带 [abi] 标识（如 arm64-v8a / x86_64）。
   bool matchesAbi(String abi) => name.toLowerCase().contains(abi.toLowerCase());
@@ -185,8 +176,6 @@ class AppUpdateService {
   /// Profile "About" entry / bottom-nav badge. Set when an update becomes
   /// available; cleared when the user opens the About page (or update is gone).
   static final ValueNotifier<bool> hasUnseenUpdate = ValueNotifier(false);
-
-  static AppUpdateInfo? get availableUpdate => state.value.info;
 
   /// Dismiss entry dots without clearing [state] (update card stays visible).
   ///
