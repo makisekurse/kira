@@ -16,6 +16,7 @@ import '../../theme/novel_reader_theme.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/app_platform.dart';
 import '../../utils/font_manager.dart';
+import '../../utils/reading_stats.dart';
 import '../../widgets/app_confirm_dialog.dart';
 import '../../widgets/app_sheet.dart';
 import '../../widgets/collapsible_content.dart';
@@ -41,6 +42,8 @@ class NovelReaderSettingsSheet extends StatefulWidget {
     this.fontFamily,
     this.dragPreview,
     this.showHeader = true,
+    this.statsIncognito = false,
+    this.onStatsIncognitoChanged,
   });
 
   final NovelReaderSettings settings;
@@ -59,6 +62,10 @@ class NovelReaderSettingsSheet extends StatefulWidget {
   /// 是否渲染顶部「阅读设置」标题；嵌入独立设置页 Tab 时可置 false。
   final bool showHeader;
 
+  /// 本次会话是否暂停阅读统计（仅阅读器内传入，全局设置页不展示）。
+  final bool statsIncognito;
+  final ValueChanged<bool>? onStatsIncognitoChanged;
+
   @override
   State<NovelReaderSettingsSheet> createState() =>
       _NovelReaderSettingsSheetState();
@@ -66,6 +73,7 @@ class NovelReaderSettingsSheet extends StatefulWidget {
 
 class _NovelReaderSettingsSheetState extends State<NovelReaderSettingsSheet> {
   late NovelReaderSettings _settings = widget.settings;
+  late bool _statsIncognito = widget.statsIncognito;
   bool _focusExpanded = false;
   List<String> _fonts = const [];
   bool _loadingFonts = true;
@@ -103,6 +111,9 @@ class _NovelReaderSettingsSheetState extends State<NovelReaderSettingsSheet> {
   void didUpdateWidget(covariant NovelReaderSettingsSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.settings != widget.settings) _settings = widget.settings;
+    if (oldWidget.statsIncognito != widget.statsIncognito) {
+      _statsIncognito = widget.statsIncognito;
+    }
   }
 
   void _change(NovelReaderSettings settings) {
@@ -441,6 +452,29 @@ class _NovelReaderSettingsSheetState extends State<NovelReaderSettingsSheet> {
             leading: _cardIcon(Icons.widgets_outlined),
             onChanged: () => widget.onChanged(_settings),
           ),
+          if (ReadingStats.isEnabled &&
+              widget.onStatsIncognitoChanged != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            SettingsSection(
+              key: const ValueKey('novel-stats-incognito-card'),
+              child: ListTileTheme.merge(
+                minLeadingWidth: AppIconSize.lg,
+                horizontalTitleGap: AppSpacing.sm,
+                child: SwitchListTile.adaptive(
+                  key: const ValueKey('novel-stats-incognito-switch'),
+                  contentPadding: EdgeInsets.zero,
+                  secondary: _cardIcon(Icons.visibility_off_outlined),
+                  title: Text(l10n.statsIncognitoTitle),
+                  subtitle: Text(l10n.statsIncognitoSubtitle),
+                  value: _statsIncognito,
+                  onChanged: (value) {
+                    setState(() => _statsIncognito = value);
+                    widget.onStatsIncognitoChanged!(value);
+                  },
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

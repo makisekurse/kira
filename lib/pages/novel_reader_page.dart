@@ -149,8 +149,12 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   Future<void> _lastWrite = Future<void>.value();
   Future<void> _statsQueue = Future<void>.value();
   final _statsSettings = ReaderSettings();
-  final _durationTracker = ReadingDurationTracker(isNovel: true);
+  late final ReadingDurationTracker _durationTracker =
+      _createNovelDurationTracker();
   bool _statsEnabled = ReadingStats.isEnabled;
+  bool _statsIncognito = false;
+  bool _suppressStatsAfterJump = false;
+  Timer? _jumpStatsTimer;
   bool _statsForeground = true;
   ModalRoute<dynamic>? _statsRoute;
   static Future<void>? _wakeQueue;
@@ -346,8 +350,10 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       }
     }
     if (call.method == 'volumeUp') {
+      _durationTracker.markActivity();
       _pageViewKey.currentState?.prevPage(instant: rapid);
     } else {
+      _durationTracker.markActivity();
       _pageViewKey.currentState?.nextPage(instant: rapid);
     }
   }
@@ -466,8 +472,9 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       if (mounted && _active(session)) {
         showToast(
           context,
-          AppLocalizations.of(context)!
-              .bookmarksUpdateFailedDetail(novelErrorMessage(error)),
+          AppLocalizations.of(
+            context,
+          )!.bookmarksUpdateFailedDetail(novelErrorMessage(error)),
           isError: true,
         );
       }
@@ -923,8 +930,17 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
   void _jumpTo(NovelReaderAnchor anchor) {
     final document = _document;
     if (document == null || document.itemCount == 0) return;
+    _durationTracker.markActivity();
     unawaited(_flush());
     _clearHighlight();
+    // 跳转落点短防抖，避免连续拖动滑杆或目录快切时把瞬切屏计入阅读字数。
+    _suppressStatsAfterJump = true;
+    _jumpStatsTimer?.cancel();
+    _jumpStatsTimer = Timer(const Duration(milliseconds: 100), () {
+      _jumpStatsTimer = null;
+      _suppressStatsAfterJump = false;
+      if (mounted && !_disposed) _sampleReadingStats();
+    });
     setState(() {
       _target = document.anchorFor(
         document.itemFor(anchor),
@@ -963,6 +979,7 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
 
   /// 工具栏「插图」入口：直接打开当前卷插图，不关闭阅读页、不改进度。
   Future<void> _openIllustrations() async {
+    _durationTracker.markActivity();
     final detail = _currentVolumeDetail;
     if (detail == null) return;
     final illustrations = detail.volume.contents
@@ -1079,8 +1096,9 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       if (mounted && !_disposed) {
         showToast(
           context,
-          AppLocalizations.of(context)!
-              .appearanceFontLoadFailed(error.toString()),
+          AppLocalizations.of(
+            context,
+          )!.appearanceFontLoadFailed(error.toString()),
           isError: true,
         );
       }
@@ -1175,6 +1193,8 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
               systemBrightness: MediaQuery.platformBrightnessOf(context),
               dragPreview: dragPreview,
               onChanged: _changeSettings,
+              statsIncognito: _statsIncognito,
+              onStatsIncognitoChanged: _setStatsIncognito,
             );
           },
         ),
@@ -1316,8 +1336,9 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
       if (mounted && _active(session)) {
         showToast(
           context,
-          AppLocalizations.of(context)!
-              .bookmarksUpdateFailedDetail(novelErrorMessage(error)),
+          AppLocalizations.of(
+            context,
+          )!.bookmarksUpdateFailedDetail(novelErrorMessage(error)),
           isError: true,
         );
       }
@@ -1395,8 +1416,9 @@ class _NovelReaderPageState extends ConsumerState<NovelReaderPage>
 
   @override
   void dispose() {
-    unawaited(_flush());
-    unawaited(_durationTracker.dispose());
+    _jumpStatsTimer?.cancel();
+    _jumpStatsTimer = null;
+    unawaited(_disposeReadingStats());
     _disposed = true;
     ++_session;
     ++_request;

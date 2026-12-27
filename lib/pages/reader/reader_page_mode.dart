@@ -233,6 +233,7 @@ extension _ReaderPageMode on _ReaderPageState {
       });
     }
     _setState(() {});
+    _scheduleVisibleComicPagesEvaluation();
   }
 
   int _resolvedCurrentPageItem() {
@@ -996,6 +997,7 @@ extension _ReaderPageMode on _ReaderPageState {
             final item = _pageItems[itemIndex];
             switch (item) {
               case ReaderCatalogExitPageItem():
+                _cancelAllPageDwellTimers();
                 if (!_autoAdvancingChapter) {
                   _autoAdvancingChapter = true;
                   _exitToCatalog();
@@ -1005,6 +1007,7 @@ extension _ReaderPageMode on _ReaderPageState {
                 :final chapterIndex,
                 :final chapterUuid,
               ):
+                _cancelAllPageDwellTimers();
                 final chapterChanged = _syncActiveChapterFromGlobal(
                   chapterIndex,
                 );
@@ -1042,6 +1045,7 @@ extension _ReaderPageMode on _ReaderPageState {
                   }
                 });
                 _saveReadingHistory();
+                _evaluateVisibleComicPagesForStats();
                 final (lastCi, lastLi) = _resolveChainImage(
                   spread.lastGlobalIndex,
                 );

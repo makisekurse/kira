@@ -192,8 +192,6 @@ extension _ReaderChapterData on _ReaderPageState {
         // 整章重置：丢弃上一章遗留的滚动状态与待裁剪登记。
         _chainPrunePending = false;
         _rebuildChainStructure();
-        // 整章切换：重建图片归属注册表（供阅读统计埋点反查）
-        _registerChapterStatsUrls(detail, clearFirst: true);
         _scrollModeInitialIndex = _scrollItemIndexFor(
           chainIndex: 0,
           page: startPage,
@@ -218,7 +216,7 @@ extension _ReaderChapterData on _ReaderPageState {
       unawaited(_syncSrChapterIndices());
       unawaited(_enqueueAutoChainChapters());
       unawaited(_preloadComments());
-      // 提前读取漫画名/标签，让图片加载统计埋点能尽早拿到完整 meta。
+      // 提前读取漫画名/标签/作者/来源，供可见页与时长统计埋点复用。
       unawaited(_comicMetaFromCache());
       // 若当前章缺少下一话/上一话指针（如旧缓存或当时作为最新话离线下载），
       // 先从详情页目录缓存/会话目录/本地离线目录即时补全，再按需静默向远端校准。
@@ -227,6 +225,7 @@ extension _ReaderChapterData on _ReaderPageState {
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        _evaluateVisibleComicPagesForStats();
         _preloadImages(startPage - 1, range: _activeSrProfile != null ? 1 : 2);
         // Chapter switches interrupt auto-scroll; resume after rebuild if enabled.
         // Wait for first images to load before resuming to avoid scrolling blanks.
@@ -332,7 +331,6 @@ extension _ReaderChapterData on _ReaderPageState {
       _chainPrunePending = false;
       _scrollTailIndex = -1;
       _rebuildChainStructure();
-      _registerChapterStatsUrls(detail, clearFirst: true);
       _scrollModeInitialIndex = _scrollItemIndexFor(chainIndex: 0, page: 1);
       _scrollModeInitialAlignment = 0.0;
       _bumpScrollWidgetVersion();
@@ -359,6 +357,7 @@ extension _ReaderChapterData on _ReaderPageState {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _evaluateVisibleComicPagesForStats();
       _preloadImages(0, range: _activeSrProfile != null ? 1 : 2);
     });
   }
@@ -807,9 +806,8 @@ extension _ReaderChapterData on _ReaderPageState {
     showToast(context, added ? l10n.bookmarkAdded : l10n.bookmarkRemoved);
   }
 
-  /// 从漫画详情本地缓存读取漫画名、封面、标签与分组（纯缓存读取，无网络请求）。
-  /// 缓存缺失或过期时依次回退到本地下载元数据与书签分组元数据，确保离线收藏也能拿到原封面。
-  /// 顺带填充 [_statsComicMetaByPath]，供图片加载统计埋点复用。
+  /// 从漫画详情本地缓存读取漫画名、封面、标签、作者与分组（纯缓存读取，无网络请求）。
+  /// 缓存缺失或过期时依次回退到本地下载元数据、本地题材索引与书签分组元数据，确保离线与直入场景也能完整填充 [_statsComicMetaByPath]。
   Future<({String comicName, String cover, String group, List<String> tags})>
   _comicMetaFromCache() async {
     final fallbackGroup = _activeGroup?.trim() ?? '';
@@ -817,6 +815,8 @@ extension _ReaderChapterData on _ReaderPageState {
     String resolvedCover = '';
     String resolvedGroup = fallbackGroup;
     var tags = const <String>[];
+    var authors = const <String>[];
+    var hasLocalDownload = false;
     try {
       final data = await ComicDetailRepository(widget.pathWord).loadFromCache();
       final comic = data?.comic;
@@ -834,14 +834,15 @@ extension _ReaderChapterData on _ReaderPageState {
       if (cover.isNotEmpty) {
         resolvedCover = cover;
       }
-      // 显式类别避免 ?. 链推断为 List<dynamic>
       if (comic != null) {
         tags = comic.themes
-            .where((t) => t.name.isNotEmpty)
-            .map((t) => t.name)
+            .where((t) => t.name.trim().isNotEmpty)
+            .map((t) => t.name.trim())
             .toList(growable: false);
-        // 懒填充缓存：供图片加载统计埋点复用，避免埋点时再次读盘
-        _statsComicMetaByPath[widget.pathWord] = (name: name, tags: tags);
+        authors = comic.authors
+            .where((a) => a.name.trim().isNotEmpty)
+            .map((a) => a.name.trim())
+            .toList(growable: false);
       }
     } catch (e, stack) {
       unawaited(
@@ -853,14 +854,30 @@ extension _ReaderChapterData on _ReaderPageState {
       );
     }
 
-    // 回退 1：本地已下载漫画元数据（支持离线本地封面路径或原封面 URL）。
-    if (resolvedCover.isEmpty || resolvedName.isEmpty) {
+    // 回退 1：本地已下载漫画元数据（补齐名称、封面、标签与作者）。
+    if (resolvedCover.isEmpty ||
+        resolvedName.isEmpty ||
+        tags.isEmpty ||
+        authors.isEmpty) {
       try {
         final local = _downloads.getLocalComicInfo(widget.pathWord);
         if (local != null) {
+          hasLocalDownload = true;
           if (resolvedName.isEmpty && local.comic.name.trim().isNotEmpty) {
             resolvedName = local.comic.name.trim();
             _cachedComicName = resolvedName;
+          }
+          if (tags.isEmpty && local.comic.themes.isNotEmpty) {
+            tags = local.comic.themes
+                .where((t) => t.name.trim().isNotEmpty)
+                .map((t) => t.name.trim())
+                .toList(growable: false);
+          }
+          if (authors.isEmpty && local.comic.authors.isNotEmpty) {
+            authors = local.comic.authors
+                .where((a) => a.name.trim().isNotEmpty)
+                .map((a) => a.name.trim())
+                .toList(growable: false);
           }
           if (resolvedCover.isEmpty) {
             final localCoverPath = local.coverPath?.trim() ?? '';
@@ -883,7 +900,22 @@ extension _ReaderChapterData on _ReaderPageState {
       }
     }
 
-    // 回退 2：本地书签分组或书签记录中的封面与书名。
+    // 回退 2：本地题材索引（30 天 TTL，不因 6h 详情缓存过期丢失标签）。
+    if (tags.isEmpty) {
+      final idx = ComicThemeIndex.instance;
+      final indexed = <String>[];
+      for (final themePw in idx.themesFor(widget.pathWord)) {
+        final display = idx.displayNameForTheme(themePw);
+        if (display != null && display.trim().isNotEmpty) {
+          indexed.add(display.trim());
+        }
+      }
+      if (indexed.isNotEmpty) {
+        tags = List<String>.unmodifiable(indexed);
+      }
+    }
+
+    // 回退 3：本地书签分组或传入的 widget.comicName。
     if (resolvedCover.isEmpty || resolvedName.isEmpty) {
       for (final group in _bookmarks.groups) {
         if (group.pathWord != widget.pathWord) continue;
@@ -895,6 +927,25 @@ extension _ReaderChapterData on _ReaderPageState {
         }
         break;
       }
+    }
+    if (resolvedName.isEmpty &&
+        (widget.comicName?.trim().isNotEmpty ?? false)) {
+      resolvedName = widget.comicName!.trim();
+    }
+
+    final resolvedSource = _isPicaComic
+        ? 'pica'
+        : ((_detail?.isDownloaded == true || hasLocalDownload)
+              ? 'local'
+              : 'online');
+    if (resolvedName.isNotEmpty || tags.isNotEmpty || authors.isNotEmpty) {
+      final prev = _statsComicMetaByPath[widget.pathWord];
+      _statsComicMetaByPath[widget.pathWord] = (
+        name: resolvedName.isNotEmpty ? resolvedName : (prev?.name ?? ''),
+        tags: tags.isNotEmpty ? tags : (prev?.tags ?? const []),
+        authors: authors.isNotEmpty ? authors : (prev?.authors ?? const []),
+        source: resolvedSource,
+      );
     }
 
     return (
@@ -924,26 +975,6 @@ extension _ReaderChapterData on _ReaderPageState {
       page: _currentPage,
       totalPage: _detail?.contents.length ?? 0,
     );
-  }
-
-  /// 登记某章图片 URL → 归属，供图片加载统计埋点反查。
-  /// 命中磁盘缓存的图片不会进入请求层，天然不计入；本地已下载章节
-  /// （以文件方式渲染）也不会触发网络请求，一并跳过登记。
-  /// [clearFirst] 为 true 时先清空再登记（整章切换重建注册表，长度有界）。
-  void _registerChapterStatsUrls(
-    ChapterDetail chapter, {
-    bool clearFirst = false,
-  }) {
-    if (chapter.isDownloaded) return;
-    if (clearFirst) _statsImageOwnerByUrl.clear();
-    final pathWord = widget.pathWord;
-    for (final url in chapter.contents) {
-      if (url.isEmpty) continue;
-      _statsImageOwnerByUrl[url] = (
-        pathWord: pathWord,
-        chapterUuid: chapter.uuid,
-      );
-    }
   }
 
   Future<void> _loadCachedSelectedGroup() async {

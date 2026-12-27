@@ -37,6 +37,7 @@ import '../theme/reader_chrome.dart';
 import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
 import '../utils/bookmark_store.dart';
+import '../utils/comic_theme_index.dart';
 import '../utils/download_manager.dart';
 import '../utils/favorite_image_stitcher.dart';
 import '../utils/favorite_image_store.dart';
@@ -90,19 +91,17 @@ part 'reader/reader_image_pipeline.dart';
 part 'reader/reader_page_mode.dart';
 part 'reader/reader_scroll_mode.dart';
 part 'reader/reader_settings_panel.dart';
+part 'reader/reader_stats_tracker.dart';
 part 'reader/reader_top_bar.dart';
 part 'reader/reader_widgets.dart';
 
-/// 阅读统计：图片 URL → 归属（漫画 + 章节）。章节加载时登记，图片网络加载
-/// 完成时（`SharedReaderImageCache`）按 URL 反查归属计数。命中缓存不会走到
-/// 请求层，天然不计入。每次整章加载时清空重建，长度有界。
-final Map<String, ({String pathWord, String chapterUuid})>
-_statsImageOwnerByUrl = {};
-
-/// 阅读统计：漫画 pathWord → 漫画名/标签（懒填充），供图片加载埋点复用，
-/// 避免埋点时再读一次漫画详情缓存。
-final Map<String, ({String name, List<String> tags})> _statsComicMetaByPath =
-    {};
+/// 阅读统计：漫画 pathWord → 漫画名/标签/作者/来源（懒填充），供可见页与时长统计复用，
+/// 避免每次埋点都重复读取详情缓存或本地下载清单。
+final Map<
+  String,
+  ({String name, List<String> tags, List<String> authors, String source})
+>
+_statsComicMetaByPath = {};
 
 class ReaderPage extends StatefulWidget {
   final String pathWord;
@@ -299,10 +298,14 @@ class _ReaderPageState extends State<ReaderPage>
   }
 
   void _recordFlingBrakeScroll(ScrollNotification notification) {
-    if (notification
-        case ScrollUpdateNotification(:final scrollDelta, :final dragDetails)
-        when (scrollDelta ?? 0) != 0) {
-      _durationTracker.markActivity();
+    if (notification case ScrollUpdateNotification(
+      :final scrollDelta,
+      :final dragDetails,
+    ) when (scrollDelta ?? 0) != 0) {
+      // 仅真实手指拖动刷新活跃态，避免自动滚动触发程序化位移导致无限挂机计时。
+      if (dragDetails != null) {
+        _durationTracker.markActivity();
+      }
       _flingBrakeGuard.recordScroll(
         isDrag: dragDetails != null,
         at: DateTime.now(),
@@ -347,8 +350,11 @@ class _ReaderPageState extends State<ReaderPage>
   bool _lastIsPageMode = false;
   int _lastScrollDirection = 0;
 
-  // 阅读时长统计状态：仅当正文已加载、应用在前台、路由当前可见且开启统计时累计。
-  final _durationTracker = ReadingDurationTracker(isNovel: false);
+  // 阅读时长与可见页停留统计状态：仅当正文已加载、应用在前台、路由当前可见、开启统计且非无痕时累计。
+  late final ReadingDurationTracker _durationTracker =
+      _createComicDurationTracker();
+  bool _statsIncognito = false;
+  final Map<String, Timer> _pageDwellTimers = {};
   bool _readerForeground = true;
   ModalRoute<dynamic>? _readerRoute;
   // 路由进场动画期间暂缓原生 Vulkan/ncnn 超分启动，避免首帧与 Impeller 争抢 GPU 驱动。
@@ -546,8 +552,14 @@ class _ReaderPageState extends State<ReaderPage>
         _detail != null &&
         _readerForeground &&
         (_readerRoute?.isCurrent ?? true) &&
-        ReadingStats.isEnabled;
+        ReadingStats.isEnabled &&
+        !_statsIncognito;
     _durationTracker.setActive(active);
+    if (!active) {
+      _cancelAllPageDwellTimers();
+    } else {
+      _scheduleVisibleComicPagesEvaluation();
+    }
   }
 
   void _onRouteTransitionStatus(AnimationStatus status) {
@@ -696,6 +708,7 @@ class _ReaderPageState extends State<ReaderPage>
     WidgetsBinding.instance.removeObserver(this);
     _user.reader.removeListener(_onScreenOnSettingsChanged);
     _setScreenOn(false);
+    _cancelAllPageDwellTimers();
     // 进度与阅读时长统计均为防抖落盘，离开阅读页必须立刻冲刷。
     unawaited(ReadingHistory.flush());
     unawaited(_durationTracker.dispose().then((_) => ReadingStats.flush()));
@@ -1084,6 +1097,7 @@ class _ReaderPageState extends State<ReaderPage>
       _bumpScrollWidgetVersion();
     }
     setState(() {});
+    _scheduleVisibleComicPagesEvaluation();
     // 修改滚动设置会重建列表从而打断动画，重建后若仍开启则续滚
     if (_autoScrollEnabled && !_isPageMode) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1114,6 +1128,8 @@ class _ReaderPageState extends State<ReaderPage>
         onOpenQualityPanel: _openQualityPanel,
         isPicaComic: _isPicaComic,
         onPicaQualityChanged: () => unawaited(_loadChapter(forceRefresh: true)),
+        statsIncognito: _statsIncognito,
+        onStatsIncognitoChanged: _setStatsIncognito,
       ),
     ).whenComplete(() {
       if (!mounted) return;
@@ -1333,11 +1349,15 @@ class _ReaderPageState extends State<ReaderPage>
                     );
                   }
                 },
-                onDragStart: () => _isDraggingSlider = true,
+                onDragStart: () {
+                  _isDraggingSlider = true;
+                  _cancelAllPageDwellTimers();
+                },
                 onDragEnd: () {
                   _isDraggingSlider = false;
                   // 拖进度条期间不允许重建列表，松手后补做被推迟的链首裁剪。
                   _flushPendingChainPrune();
+                  _scheduleVisibleComicPagesEvaluation();
                 },
                 onPrevChapter: _detail!.prev != null
                     ? () => _goChapter(_detail!.prev)

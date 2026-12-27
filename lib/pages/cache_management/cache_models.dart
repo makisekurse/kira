@@ -220,6 +220,7 @@ enum _CacheCategory {
   account(1, Icons.account_circle_outlined),
   appSettings(2, Icons.tune_rounded),
   mangaHistory(3, Icons.history_edu_rounded),
+  readingStats(4, Icons.bar_chart_rounded),
   novelHistory(5, Icons.auto_stories_outlined),
   aiSummaryCache(6, Icons.summarize_outlined),
   other(99, Icons.more_horiz_rounded);
@@ -234,6 +235,7 @@ enum _CacheCategory {
     _CacheCategory.account => l10n.cacheCategoryAccount,
     _CacheCategory.appSettings => l10n.cacheCategoryAppSettings,
     _CacheCategory.mangaHistory => l10n.cacheCategoryMangaHistory,
+    _CacheCategory.readingStats => l10n.statsTitle,
     _CacheCategory.novelHistory => l10n.cacheCategoryNovelHistory,
     _CacheCategory.aiSummaryCache => l10n.cacheCategoryAiSummaryCache,
     _CacheCategory.other => l10n.cacheCategoryOther,

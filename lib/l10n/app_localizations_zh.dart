@@ -5100,6 +5100,503 @@ class AppLocalizationsZh extends AppLocalizations {
   String favoriteImagesAuditBrokenRemoved(int count) {
     return '已清理 $count 条失效记录';
   }
+
+  @override
+  String get statsIncognitoTitle => '本次阅读不计入统计';
+
+  @override
+  String get statsIncognitoSubtitle => '仅本次会话生效，退出阅读页后自动恢复';
+
+  @override
+  String statsProfileSubtitleTodayStreak(String duration, int days) {
+    return '今日 $duration · 连续 $days 天';
+  }
+
+  @override
+  String statsProfileSubtitleStreak(int days) {
+    return '已连续阅读 $days 天';
+  }
+
+  @override
+  String get statsDomainAll => '全部';
+
+  @override
+  String get statsRangeDays7 => '近 7 天';
+
+  @override
+  String get statsRangeDays30 => '近 30 天';
+
+  @override
+  String get statsRangeYear => '今年';
+
+  @override
+  String get statsRangeAll => '全部';
+
+  @override
+  String get statsShareTooltip => '生成阅读报告';
+
+  @override
+  String get statsSafeModeTooltip => '安全展示模式';
+
+  @override
+  String get statsSafeModeOnToast => '已开启安全展示模式，隐藏哔咔与敏感内容';
+
+  @override
+  String get statsSafeModeOffToast => '已关闭安全展示模式';
+
+  @override
+  String get statsSafeModeBanner => '安全展示模式已开启，敏感来源已隐藏';
+
+  @override
+  String statsDeltaUp(int percent) {
+    return '较上期 +$percent%';
+  }
+
+  @override
+  String statsDeltaDown(int percent) {
+    return '较上期 -$percent%';
+  }
+
+  @override
+  String get statsDeltaFlat => '较上期持平';
+
+  @override
+  String statsStreakLabel(int days) {
+    return '连续 $days 天';
+  }
+
+  @override
+  String statsLongestStreak(int days) {
+    return '最长 $days 天';
+  }
+
+  @override
+  String statsShieldBadge(int count) {
+    return '休刊护盾 ×$count';
+  }
+
+  @override
+  String get statsShieldInfoTitle => '富坚休刊护盾';
+
+  @override
+  String statsShieldInfoBody(int available, int used) {
+    return '每连续阅读 7 天自动积攒 1 张休刊护盾（最多保留 2 张）。偶发漏读 1 天时会自动消耗护盾，保住你的连读纪录。当前剩余 $available 张，本次连读已触发 $used 次。';
+  }
+
+  @override
+  String get statsGoalDailyLabel => '今日目标';
+
+  @override
+  String get statsGoalWeeklyLabel => '本周目标';
+
+  @override
+  String statsGoalDaysProgress(int done, int target) {
+    return '$done/$target 天';
+  }
+
+  @override
+  String statsGoalMinutesTarget(int minutes) {
+    return '/ $minutes分';
+  }
+
+  @override
+  String statsEquivalentManga(String volumes) {
+    return '≈ $volumes 卷单行本';
+  }
+
+  @override
+  String statsEquivalentNovel(String books) {
+    return '≈ $books 本轻小说';
+  }
+
+  @override
+  String statsReadingSpeedPages(int speed) {
+    return '$speed 页/时';
+  }
+
+  @override
+  String statsReadingSpeedWords(int speed) {
+    return '$speed 字/分';
+  }
+
+  @override
+  String statsActiveDays(int days) {
+    return '活跃 $days 天';
+  }
+
+  @override
+  String get statsLegacyMixedPicaHint =>
+      '升级前历史总时长与热力图未区分来源，已隐藏全部哔咔作品与标签；新记录已完全分桶隔离。';
+
+  @override
+  String get statsPurePicaHiddenTitle => '敏感来源数据已隐藏';
+
+  @override
+  String get statsPurePicaHiddenSubtitle => '当前开启了隐藏哔咔或安全展示模式，相关记录不会在此显示。';
+
+  @override
+  String get statsChartModeTrend => '趋势图';
+
+  @override
+  String get statsChartModeHeatmap => '热力日历';
+
+  @override
+  String get statsMetricDuration => '时长';
+
+  @override
+  String get statsMetricPages => '页数';
+
+  @override
+  String get statsMetricWords => '字数';
+
+  @override
+  String get statsHeatmapWeeks13 => '近 3 月';
+
+  @override
+  String get statsHeatmapWeeks26 => '近半年';
+
+  @override
+  String get statsHeatmapWeeks53 => '近一年';
+
+  @override
+  String get statsTrendScrubHint => '按住或滑动图表查看每日详情';
+
+  @override
+  String get statsTrendEmpty => '该时段暂无阅读记录';
+
+  @override
+  String statsDayBillTitle(String date) {
+    return '$date 阅读账单';
+  }
+
+  @override
+  String get statsDayBillEmpty => '这一天没有留下阅读记录';
+
+  @override
+  String get statsDayBillLegacyHint => '该历史日期暂无单部作品明细，仅展示当日总计';
+
+  @override
+  String get statsDayBillOtherBucket => '其他零散阅读';
+
+  @override
+  String get statsTapHeatmapHint => '点击任意日期格查看当日阅读账单';
+
+  @override
+  String get statsTopWorksTitle => '常读作品';
+
+  @override
+  String statsTopWorksViewAll(int count) {
+    return '全部 ($count)';
+  }
+
+  @override
+  String get statsTopWorksPeriodApprox => '当前周期跨度超过近 180 天明细窗口，排行按累计数据统计';
+
+  @override
+  String get statsTopWorksEmpty => '暂无作品排行数据';
+
+  @override
+  String get statsSourceDistribution => '来源分布';
+
+  @override
+  String get statsSourceOnlineComic => '在线漫画';
+
+  @override
+  String get statsSourcePica => '哔咔';
+
+  @override
+  String get statsSourceLocalComic => '本地漫画';
+
+  @override
+  String get statsSourceOnlineNovel => '在线轻小说';
+
+  @override
+  String get statsSourceLocalNovel => '本地轻小说';
+
+  @override
+  String get statsTopAuthorsTitle => '最爱作者';
+
+  @override
+  String statsAuthorWorksCount(int count) {
+    return '$count 部作品';
+  }
+
+  @override
+  String statsWorkSummaryComic(int chapters, int pages) {
+    return '$chapters 话 · $pages 页';
+  }
+
+  @override
+  String statsWorkSummaryNovel(int chapters, String words) {
+    return '$chapters 章 · $words 字';
+  }
+
+  @override
+  String get statsTagSortDuration => '按时长';
+
+  @override
+  String get statsTagSortCount => '按章节';
+
+  @override
+  String get statsTagViewList => '列表';
+
+  @override
+  String get statsTagViewRadar => '雷达';
+
+  @override
+  String get statsTagRadarMinHint => '累计满 3 个不同题材后解锁偏好雷达图';
+
+  @override
+  String statsTagMetaWithDuration(int works, int chapters, String duration) {
+    return '$works 部 · $chapters 话 · $duration';
+  }
+
+  @override
+  String statsTagMetaNoDuration(int works, int chapters) {
+    return '$works 部 · $chapters 话';
+  }
+
+  @override
+  String statsTagSheetTitle(String tag) {
+    return '题材：$tag';
+  }
+
+  @override
+  String get statsTagSearchAction => '去搜索页探索';
+
+  @override
+  String get statsRhythmTitle => '阅读节律与画像';
+
+  @override
+  String get statsRhythmAllTimeBadge => '累计习惯';
+
+  @override
+  String get statsClockIdleHint => '点击或沿钟盘滑动查看各时段分布';
+
+  @override
+  String get statsClockEmpty => '开始阅读后将绘制你的 24 小时作息钟';
+
+  @override
+  String get statsWeekdayTitle => '周内活跃节律';
+
+  @override
+  String get statsDigestionTitle => '本地囤货与清坑';
+
+  @override
+  String get statsDigestionOfflineBadge => '100% 离线';
+
+  @override
+  String statsDigestionUnread(int count) {
+    return '待读 $count';
+  }
+
+  @override
+  String statsDigestionReading(int count) {
+    return '在读 $count';
+  }
+
+  @override
+  String statsDigestionCompleted(int count) {
+    return '已读完 $count';
+  }
+
+  @override
+  String get statsDigestionEmpty => '暂无离线下载囤货，下载后的漫画与轻小说会在此统计消化进度';
+
+  @override
+  String statsAbandonedTitle(int count) {
+    return '弃坑预警（超过 30 天未翻开 · $count 部）';
+  }
+
+  @override
+  String statsInactiveDays(int days) {
+    return '$days 天未看';
+  }
+
+  @override
+  String get statsRandomPickButton => '随机翻牌一本吃灰作品';
+
+  @override
+  String get statsRandomPickAnother => '换一本';
+
+  @override
+  String get statsRandomPickOpen => '立即查看';
+
+  @override
+  String get statsRandomPickEmpty => '太棒了，当前没有积灰待清的作品！';
+
+  @override
+  String get statsMilestonesTitle => '阅读里程碑';
+
+  @override
+  String statsMilestonesUnlockedCount(int unlocked, int total) {
+    return '已解锁 $unlocked/$total';
+  }
+
+  @override
+  String statsMilestoneHeroWork(String name) {
+    return '功臣作品：$name';
+  }
+
+  @override
+  String get statsMilestoneUnlockedTag => '已达成';
+
+  @override
+  String get statsPreviewBadge => '示例效果';
+
+  @override
+  String get statsOnboardingHeadline => '记录每一次沉浸二次元的瞬间';
+
+  @override
+  String get statsOnboardingPoint1 => '漫画与轻小说时长、页数、字数一体化统计与趋势曲线';
+
+  @override
+  String get statsOnboardingPoint2 => '热力图下钻当日账单、24h 作息画像与本地清坑仪';
+
+  @override
+  String get statsOnboardingPoint3 => '支持隐私脱敏报告分享与里程碑，纯本地零上传';
+
+  @override
+  String get statsEmptyHeadline => '开始记录你的第一页故事';
+
+  @override
+  String get statsEmptySubtitle => '打开任意漫画或轻小说，阅读时长、趋势图与口味画像就会在这里生长。';
+
+  @override
+  String get statsEmptyGoHome => '去首页逛逛';
+
+  @override
+  String get statsEmptyResume => '继续上次阅读';
+
+  @override
+  String get statsGoalSectionTitle => '阅读目标';
+
+  @override
+  String get statsGoalEnableTitle => '开启目标进度环';
+
+  @override
+  String get statsGoalModeDaily => '每日时长';
+
+  @override
+  String get statsGoalModeWeekly => '每周天数';
+
+  @override
+  String statsGoalMinutesValue(int minutes) {
+    return '每日目标：$minutes 分钟';
+  }
+
+  @override
+  String statsGoalDaysValue(int days) {
+    return '每周目标：$days 天';
+  }
+
+  @override
+  String get statsPrivacySectionTitle => '哔咔隐私脱敏口径';
+
+  @override
+  String get statsPrivacyFullTitle => '彻底隐身（推荐）';
+
+  @override
+  String get statsPrivacyFullDesc => '隐藏哔咔或安全模式下，同时隐藏哔咔时长、热力图与作品';
+
+  @override
+  String get statsPrivacyDurationOnlyTitle => '仅计入总时长';
+
+  @override
+  String get statsPrivacyDurationOnlyDesc => '保留在总时长与趋势中，但隐藏哔咔作品名、封面与标签';
+
+  @override
+  String get statsClearPicaButton => '仅清除哔咔统计';
+
+  @override
+  String get statsClearPicaConfirmTitle => '清除哔咔阅读统计？';
+
+  @override
+  String get statsClearPicaConfirmContent =>
+      '将删除全部哔咔作品、分桶时长与日活记录，不影响表站漫画与轻小说统计，此操作不可恢复。';
+
+  @override
+  String get statsClearAllButton => '清除全部阅读统计';
+
+  @override
+  String get statsClearAllConfirmTitle => '清除全部阅读统计？';
+
+  @override
+  String get statsClearAllConfirmContent => '将删除漫画、轻小说与哔咔的全部本地统计数据，此操作不可恢复。';
+
+  @override
+  String get statsClearedToast => '已清除统计数据';
+
+  @override
+  String get statsShareTitle => '生成阅读报告卡片';
+
+  @override
+  String get statsShareThemeSection => '海报风格';
+
+  @override
+  String get statsShareThemeMonet => '主题莫奈';
+
+  @override
+  String get statsShareThemeMidnight => '暗夜鎏金';
+
+  @override
+  String get statsShareThemePaper => '杂志暖白';
+
+  @override
+  String get statsShareBgSection => '氛围背景';
+
+  @override
+  String get statsShareBgGradient => '纯色渐变';
+
+  @override
+  String get statsShareBgTopCover => 'Top 1 封面';
+
+  @override
+  String get statsShareBgFavorite => '收藏名场面';
+
+  @override
+  String get statsSharePrivacySection => '导出前隐私脱敏确认';
+
+  @override
+  String get statsShareExcludePica => '排除哔咔作品与敏感标签';
+
+  @override
+  String get statsShareHideWorks => '隐藏全部作品名与封面（仅晒数字）';
+
+  @override
+  String get statsSharePickWorksHint => '勾选需要临时剔除的作品';
+
+  @override
+  String get statsShareQuoteRefresh => '换一句';
+
+  @override
+  String get statsShareQuoteFallback => '愿你在每一格分镜与每一行文字里，遇见心动的远方。';
+
+  @override
+  String get statsShareSaveImage => '保存长图';
+
+  @override
+  String get statsShareSystemShare => '分享图片';
+
+  @override
+  String get statsShareCopyPrompt => '复制脱敏阅读档案 Prompt';
+
+  @override
+  String get statsSharePromptCopied => '已复制脱敏阅读档案 Prompt，可粘贴至任意 AI 生成年鉴与推书';
+
+  @override
+  String get statsShareSavedToast => '阅读报告已保存';
+
+  @override
+  String get statsSharePermissionDenied => '未授予相册写入权限，无法保存图片';
+
+  @override
+  String statsShareExportFailed(String error) {
+    return '生成图片失败：$error';
+  }
+
+  @override
+  String get statsSharePosterWatermark => 'Kira · 本地阅读报告';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -10198,4 +10695,501 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String favoriteImagesAuditBrokenRemoved(int count) {
     return '已清理 $count 筆失效紀錄';
   }
+
+  @override
+  String get statsIncognitoTitle => '本次閱讀不計入統計';
+
+  @override
+  String get statsIncognitoSubtitle => '僅本次工作階段生效，離開閱讀頁後自動恢復';
+
+  @override
+  String statsProfileSubtitleTodayStreak(String duration, int days) {
+    return '今日 $duration · 連續 $days 天';
+  }
+
+  @override
+  String statsProfileSubtitleStreak(int days) {
+    return '已連續閱讀 $days 天';
+  }
+
+  @override
+  String get statsDomainAll => '全部';
+
+  @override
+  String get statsRangeDays7 => '近 7 天';
+
+  @override
+  String get statsRangeDays30 => '近 30 天';
+
+  @override
+  String get statsRangeYear => '今年';
+
+  @override
+  String get statsRangeAll => '全部';
+
+  @override
+  String get statsShareTooltip => '產生閱讀報告';
+
+  @override
+  String get statsSafeModeTooltip => '安全展示模式';
+
+  @override
+  String get statsSafeModeOnToast => '已開啟安全展示模式，隱藏嗶咔與敏感內容';
+
+  @override
+  String get statsSafeModeOffToast => '已關閉安全展示模式';
+
+  @override
+  String get statsSafeModeBanner => '安全展示模式已開啟，敏感來源已隱藏';
+
+  @override
+  String statsDeltaUp(int percent) {
+    return '較上期 +$percent%';
+  }
+
+  @override
+  String statsDeltaDown(int percent) {
+    return '較上期 -$percent%';
+  }
+
+  @override
+  String get statsDeltaFlat => '較上期持平';
+
+  @override
+  String statsStreakLabel(int days) {
+    return '連續 $days 天';
+  }
+
+  @override
+  String statsLongestStreak(int days) {
+    return '最長 $days 天';
+  }
+
+  @override
+  String statsShieldBadge(int count) {
+    return '休刊護盾 ×$count';
+  }
+
+  @override
+  String get statsShieldInfoTitle => '富堅休刊護盾';
+
+  @override
+  String statsShieldInfoBody(int available, int used) {
+    return '每連續閱讀 7 天自動累積 1 張休刊護盾（最多保留 2 張）。偶發漏讀 1 天時會自動消耗護盾，保住你的連讀紀錄。目前剩餘 $available 張，本次連讀已觸發 $used 次。';
+  }
+
+  @override
+  String get statsGoalDailyLabel => '今日目標';
+
+  @override
+  String get statsGoalWeeklyLabel => '本週目標';
+
+  @override
+  String statsGoalDaysProgress(int done, int target) {
+    return '$done/$target 天';
+  }
+
+  @override
+  String statsGoalMinutesTarget(int minutes) {
+    return '/ $minutes分';
+  }
+
+  @override
+  String statsEquivalentManga(String volumes) {
+    return '≈ $volumes 卷單行本';
+  }
+
+  @override
+  String statsEquivalentNovel(String books) {
+    return '≈ $books 本輕小說';
+  }
+
+  @override
+  String statsReadingSpeedPages(int speed) {
+    return '$speed 頁/時';
+  }
+
+  @override
+  String statsReadingSpeedWords(int speed) {
+    return '$speed 字/分';
+  }
+
+  @override
+  String statsActiveDays(int days) {
+    return '活躍 $days 天';
+  }
+
+  @override
+  String get statsLegacyMixedPicaHint =>
+      '升級前歷史總時長與熱力圖未區分來源，已隱藏全部嗶咔作品與標籤；新紀錄已完全分桶隔離。';
+
+  @override
+  String get statsPurePicaHiddenTitle => '敏感來源資料已隱藏';
+
+  @override
+  String get statsPurePicaHiddenSubtitle => '目前已開啟隱藏嗶咔或安全展示模式，相關紀錄不會在此顯示。';
+
+  @override
+  String get statsChartModeTrend => '趨勢圖';
+
+  @override
+  String get statsChartModeHeatmap => '熱力日曆';
+
+  @override
+  String get statsMetricDuration => '時長';
+
+  @override
+  String get statsMetricPages => '頁數';
+
+  @override
+  String get statsMetricWords => '字數';
+
+  @override
+  String get statsHeatmapWeeks13 => '近 3 月';
+
+  @override
+  String get statsHeatmapWeeks26 => '近半年';
+
+  @override
+  String get statsHeatmapWeeks53 => '近一年';
+
+  @override
+  String get statsTrendScrubHint => '按住或滑動圖表檢視每日詳情';
+
+  @override
+  String get statsTrendEmpty => '此時段暫無閱讀紀錄';
+
+  @override
+  String statsDayBillTitle(String date) {
+    return '$date 閱讀帳單';
+  }
+
+  @override
+  String get statsDayBillEmpty => '這一天沒有留下閱讀紀錄';
+
+  @override
+  String get statsDayBillLegacyHint => '該歷史日期暫無單部作品明細，僅顯示當日總計';
+
+  @override
+  String get statsDayBillOtherBucket => '其他零散閱讀';
+
+  @override
+  String get statsTapHeatmapHint => '點擊任意日期格檢視當日閱讀帳單';
+
+  @override
+  String get statsTopWorksTitle => '常讀作品';
+
+  @override
+  String statsTopWorksViewAll(int count) {
+    return '全部 ($count)';
+  }
+
+  @override
+  String get statsTopWorksPeriodApprox => '目前週期跨度超過近 180 天明細視窗，排行按累計資料統計';
+
+  @override
+  String get statsTopWorksEmpty => '暫無作品排行資料';
+
+  @override
+  String get statsSourceDistribution => '來源分布';
+
+  @override
+  String get statsSourceOnlineComic => '線上漫畫';
+
+  @override
+  String get statsSourcePica => '嗶咔';
+
+  @override
+  String get statsSourceLocalComic => '本機漫畫';
+
+  @override
+  String get statsSourceOnlineNovel => '線上輕小說';
+
+  @override
+  String get statsSourceLocalNovel => '本機輕小說';
+
+  @override
+  String get statsTopAuthorsTitle => '最愛作者';
+
+  @override
+  String statsAuthorWorksCount(int count) {
+    return '$count 部作品';
+  }
+
+  @override
+  String statsWorkSummaryComic(int chapters, int pages) {
+    return '$chapters 話 · $pages 頁';
+  }
+
+  @override
+  String statsWorkSummaryNovel(int chapters, String words) {
+    return '$chapters 章 · $words 字';
+  }
+
+  @override
+  String get statsTagSortDuration => '按時長';
+
+  @override
+  String get statsTagSortCount => '按章節';
+
+  @override
+  String get statsTagViewList => '列表';
+
+  @override
+  String get statsTagViewRadar => '雷達';
+
+  @override
+  String get statsTagRadarMinHint => '累計滿 3 個不同題材後解鎖偏好雷達圖';
+
+  @override
+  String statsTagMetaWithDuration(int works, int chapters, String duration) {
+    return '$works 部 · $chapters 話 · $duration';
+  }
+
+  @override
+  String statsTagMetaNoDuration(int works, int chapters) {
+    return '$works 部 · $chapters 話';
+  }
+
+  @override
+  String statsTagSheetTitle(String tag) {
+    return '題材：$tag';
+  }
+
+  @override
+  String get statsTagSearchAction => '前往搜尋頁探索';
+
+  @override
+  String get statsRhythmTitle => '閱讀節律與畫像';
+
+  @override
+  String get statsRhythmAllTimeBadge => '累計習慣';
+
+  @override
+  String get statsClockIdleHint => '點擊或沿鐘盤滑動檢視各時段分布';
+
+  @override
+  String get statsClockEmpty => '開始閱讀後將繪製你的 24 小時作息鐘';
+
+  @override
+  String get statsWeekdayTitle => '週內活躍節律';
+
+  @override
+  String get statsDigestionTitle => '本機囤貨與清坑';
+
+  @override
+  String get statsDigestionOfflineBadge => '100% 離線';
+
+  @override
+  String statsDigestionUnread(int count) {
+    return '待讀 $count';
+  }
+
+  @override
+  String statsDigestionReading(int count) {
+    return '在讀 $count';
+  }
+
+  @override
+  String statsDigestionCompleted(int count) {
+    return '已讀完 $count';
+  }
+
+  @override
+  String get statsDigestionEmpty => '暫無離線下載囤貨，下載後的漫畫與輕小說會在此統計消化進度';
+
+  @override
+  String statsAbandonedTitle(int count) {
+    return '棄坑預警（超過 30 天未翻開 · $count 部）';
+  }
+
+  @override
+  String statsInactiveDays(int days) {
+    return '$days 天未看';
+  }
+
+  @override
+  String get statsRandomPickButton => '隨機翻牌一本吃灰作品';
+
+  @override
+  String get statsRandomPickAnother => '換一本';
+
+  @override
+  String get statsRandomPickOpen => '立即檢視';
+
+  @override
+  String get statsRandomPickEmpty => '太棒了，目前沒有積灰待清的作品！';
+
+  @override
+  String get statsMilestonesTitle => '閱讀里程碑';
+
+  @override
+  String statsMilestonesUnlockedCount(int unlocked, int total) {
+    return '已解鎖 $unlocked/$total';
+  }
+
+  @override
+  String statsMilestoneHeroWork(String name) {
+    return '功臣作品：$name';
+  }
+
+  @override
+  String get statsMilestoneUnlockedTag => '已達成';
+
+  @override
+  String get statsPreviewBadge => '範例效果';
+
+  @override
+  String get statsOnboardingHeadline => '記錄每一次沉浸二次元的瞬間';
+
+  @override
+  String get statsOnboardingPoint1 => '漫畫與輕小說時長、頁數、字數一體化統計與趨勢曲線';
+
+  @override
+  String get statsOnboardingPoint2 => '熱力圖下鑽當日帳單、24h 作息畫像與本機清坑儀';
+
+  @override
+  String get statsOnboardingPoint3 => '支援隱私脫敏報告分享與里程碑，純本機零上傳';
+
+  @override
+  String get statsEmptyHeadline => '開始記錄你的第一頁故事';
+
+  @override
+  String get statsEmptySubtitle => '開啟任意漫畫或輕小說，閱讀時長、趨勢圖與口味畫像就會在這裡生長。';
+
+  @override
+  String get statsEmptyGoHome => '去首頁逛逛';
+
+  @override
+  String get statsEmptyResume => '繼續上次閱讀';
+
+  @override
+  String get statsGoalSectionTitle => '閱讀目標';
+
+  @override
+  String get statsGoalEnableTitle => '開啟目標進度環';
+
+  @override
+  String get statsGoalModeDaily => '每日時長';
+
+  @override
+  String get statsGoalModeWeekly => '每週天數';
+
+  @override
+  String statsGoalMinutesValue(int minutes) {
+    return '每日目標：$minutes 分鐘';
+  }
+
+  @override
+  String statsGoalDaysValue(int days) {
+    return '每週目標：$days 天';
+  }
+
+  @override
+  String get statsPrivacySectionTitle => '嗶咔隱私脫敏口徑';
+
+  @override
+  String get statsPrivacyFullTitle => '徹底隱身（推薦）';
+
+  @override
+  String get statsPrivacyFullDesc => '隱藏嗶咔或安全模式下，同時隱藏嗶咔時長、熱力圖與作品';
+
+  @override
+  String get statsPrivacyDurationOnlyTitle => '僅計入總時長';
+
+  @override
+  String get statsPrivacyDurationOnlyDesc => '保留在總時長與趨勢中，但隱藏嗶咔作品名、封面與標籤';
+
+  @override
+  String get statsClearPicaButton => '僅清除嗶咔統計';
+
+  @override
+  String get statsClearPicaConfirmTitle => '清除嗶咔閱讀統計？';
+
+  @override
+  String get statsClearPicaConfirmContent =>
+      '將刪除全部嗶咔作品、分桶時長與日活紀錄，不影響表站漫畫與輕小說統計，此操作不可復原。';
+
+  @override
+  String get statsClearAllButton => '清除全部閱讀統計';
+
+  @override
+  String get statsClearAllConfirmTitle => '清除全部閱讀統計？';
+
+  @override
+  String get statsClearAllConfirmContent => '將刪除漫畫、輕小說與嗶咔的全部本機統計資料，此操作不可復原。';
+
+  @override
+  String get statsClearedToast => '已清除統計資料';
+
+  @override
+  String get statsShareTitle => '產生閱讀報告卡片';
+
+  @override
+  String get statsShareThemeSection => '海報風格';
+
+  @override
+  String get statsShareThemeMonet => '主題莫內';
+
+  @override
+  String get statsShareThemeMidnight => '暗夜鎏金';
+
+  @override
+  String get statsShareThemePaper => '雜誌暖白';
+
+  @override
+  String get statsShareBgSection => '氛圍背景';
+
+  @override
+  String get statsShareBgGradient => '純色漸層';
+
+  @override
+  String get statsShareBgTopCover => 'Top 1 封面';
+
+  @override
+  String get statsShareBgFavorite => '收藏名場面';
+
+  @override
+  String get statsSharePrivacySection => '匯出前隱私脫敏確認';
+
+  @override
+  String get statsShareExcludePica => '排除嗶咔作品與敏感標籤';
+
+  @override
+  String get statsShareHideWorks => '隱藏全部作品名與封面（僅曬數字）';
+
+  @override
+  String get statsSharePickWorksHint => '勾選需要臨時剔除的作品';
+
+  @override
+  String get statsShareQuoteRefresh => '換一句';
+
+  @override
+  String get statsShareQuoteFallback => '願你在每一格分鏡與每一行文字裡，遇見心動的遠方。';
+
+  @override
+  String get statsShareSaveImage => '儲存長圖';
+
+  @override
+  String get statsShareSystemShare => '分享圖片';
+
+  @override
+  String get statsShareCopyPrompt => '複製脫敏閱讀檔案 Prompt';
+
+  @override
+  String get statsSharePromptCopied => '已複製脫敏閱讀檔案 Prompt，可貼上至任意 AI 產生年鑑與推書';
+
+  @override
+  String get statsShareSavedToast => '閱讀報告已儲存';
+
+  @override
+  String get statsSharePermissionDenied => '未授予相簿寫入權限，無法儲存圖片';
+
+  @override
+  String statsShareExportFailed(String error) {
+    return '產生圖片失敗：$error';
+  }
+
+  @override
+  String get statsSharePosterWatermark => 'Kira · 本機閱讀報告';
 }

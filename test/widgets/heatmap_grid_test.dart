@@ -108,4 +108,58 @@ void main() {
     await tester.pump();
     expect(find.text('2020-01-12 · 301 页'), findsOneWidget);
   });
+
+  testWidgets(
+    'supports selectedDateKey highlight, activeColor, and onDateSelected',
+    (tester) async {
+      const customAccent = Color(0xFF9C27B0);
+      String? picked;
+
+      await tester.pumpWidget(
+        wrapWithApp(
+          HeatmapGrid(
+            dailyCounts: const {'2020-01-12': 320},
+            weeks: 2,
+            end: DateTime(2020, 1, 12),
+            activeColor: customAccent,
+            selectedDateKey: '2020-01-12',
+            onDateSelected: (key) => picked = key,
+          ),
+        ),
+      );
+
+      final painter = _painter(tester);
+      final selected = painter.cells.firstWhere(
+        (c) => c.dateKey == '2020-01-12',
+      );
+      expect(selected.isSelected, isTrue);
+      expect(selected.color, customAccent);
+
+      final zeroCell = painter.cells.firstWhere(
+        (c) => c.dateKey == '2020-01-11',
+      );
+      expect(zeroCell.isSelected, isFalse);
+
+      final paintFinder = find.descendant(
+        of: find.byType(HeatmapGrid),
+        matching: find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is HeatmapCellsPainter,
+        ),
+      );
+      final stride = painter.cellSize + painter.cellGap;
+      final topLeft = tester.getTopLeft(paintFinder);
+
+      // 点按无数据格（含外侧 1px 缝隙）仍可回调对应日期，且不弹默认 Tooltip。
+      await tester.tapAt(
+        topLeft +
+            Offset(
+              zeroCell.week * stride + painter.cellSize + 1,
+              zeroCell.row * stride + painter.cellSize / 2,
+            ),
+      );
+      await tester.pump();
+      expect(picked, '2020-01-11');
+      expect(find.text('2020-01-11 · 0 页'), findsNothing);
+    },
+  );
 }

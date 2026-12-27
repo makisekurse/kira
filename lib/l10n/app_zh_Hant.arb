@@ -3454,5 +3454,406 @@
         "type": "int"
       }
     }
-  }
+  },
+  "statsIncognitoTitle": "本次閱讀不計入統計",
+  "statsIncognitoSubtitle": "僅本次工作階段生效，離開閱讀頁後自動恢復",
+  "statsProfileSubtitleTodayStreak": "今日 {duration} · 連續 {days} 天",
+  "@statsProfileSubtitleTodayStreak": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsProfileSubtitleStreak": "已連續閱讀 {days} 天",
+  "@statsProfileSubtitleStreak": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDomainAll": "全部",
+  "statsRangeDays7": "近 7 天",
+  "statsRangeDays30": "近 30 天",
+  "statsRangeYear": "今年",
+  "statsRangeAll": "全部",
+  "statsShareTooltip": "產生閱讀報告",
+  "statsSafeModeTooltip": "安全展示模式",
+  "statsSafeModeOnToast": "已開啟安全展示模式，隱藏嗶咔與敏感內容",
+  "statsSafeModeOffToast": "已關閉安全展示模式",
+  "statsSafeModeBanner": "安全展示模式已開啟，敏感來源已隱藏",
+  "statsDeltaUp": "較上期 +{percent}%",
+  "@statsDeltaUp": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDeltaDown": "較上期 -{percent}%",
+  "@statsDeltaDown": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDeltaFlat": "較上期持平",
+  "statsStreakLabel": "連續 {days} 天",
+  "@statsStreakLabel": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsLongestStreak": "最長 {days} 天",
+  "@statsLongestStreak": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsShieldBadge": "休刊護盾 ×{count}",
+  "@statsShieldBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsShieldInfoTitle": "富堅休刊護盾",
+  "statsShieldInfoBody": "每連續閱讀 7 天自動累積 1 張休刊護盾（最多保留 2 張）。偶發漏讀 1 天時會自動消耗護盾，保住你的連讀紀錄。目前剩餘 {available} 張，本次連讀已觸發 {used} 次。",
+  "@statsShieldInfoBody": {
+    "placeholders": {
+      "available": {
+        "type": "int"
+      },
+      "used": {
+        "type": "int"
+      }
+    }
+  },
+  "statsGoalDailyLabel": "今日目標",
+  "statsGoalWeeklyLabel": "本週目標",
+  "statsGoalDaysProgress": "{done}/{target} 天",
+  "@statsGoalDaysProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "target": {
+        "type": "int"
+      }
+    }
+  },
+  "statsGoalMinutesTarget": "/ {minutes}分",
+  "@statsGoalMinutesTarget": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "statsEquivalentManga": "≈ {volumes} 卷單行本",
+  "@statsEquivalentManga": {
+    "placeholders": {
+      "volumes": {
+        "type": "String"
+      }
+    }
+  },
+  "statsEquivalentNovel": "≈ {books} 本輕小說",
+  "@statsEquivalentNovel": {
+    "placeholders": {
+      "books": {
+        "type": "String"
+      }
+    }
+  },
+  "statsReadingSpeedPages": "{speed} 頁/時",
+  "@statsReadingSpeedPages": {
+    "placeholders": {
+      "speed": {
+        "type": "int"
+      }
+    }
+  },
+  "statsReadingSpeedWords": "{speed} 字/分",
+  "@statsReadingSpeedWords": {
+    "placeholders": {
+      "speed": {
+        "type": "int"
+      }
+    }
+  },
+  "statsActiveDays": "活躍 {days} 天",
+  "@statsActiveDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsLegacyMixedPicaHint": "升級前歷史總時長與熱力圖未區分來源，已隱藏全部嗶咔作品與標籤；新紀錄已完全分桶隔離。",
+  "statsPurePicaHiddenTitle": "敏感來源資料已隱藏",
+  "statsPurePicaHiddenSubtitle": "目前已開啟隱藏嗶咔或安全展示模式，相關紀錄不會在此顯示。",
+  "statsChartModeTrend": "趨勢圖",
+  "statsChartModeHeatmap": "熱力日曆",
+  "statsMetricDuration": "時長",
+  "statsMetricPages": "頁數",
+  "statsMetricWords": "字數",
+  "statsHeatmapWeeks13": "近 3 月",
+  "statsHeatmapWeeks26": "近半年",
+  "statsHeatmapWeeks53": "近一年",
+  "statsTrendScrubHint": "按住或滑動圖表檢視每日詳情",
+  "statsTrendEmpty": "此時段暫無閱讀紀錄",
+  "statsDayBillTitle": "{date} 閱讀帳單",
+  "@statsDayBillTitle": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "statsDayBillEmpty": "這一天沒有留下閱讀紀錄",
+  "statsDayBillLegacyHint": "該歷史日期暫無單部作品明細，僅顯示當日總計",
+  "statsDayBillOtherBucket": "其他零散閱讀",
+  "statsTapHeatmapHint": "點擊任意日期格檢視當日閱讀帳單",
+  "statsTopWorksTitle": "常讀作品",
+  "statsTopWorksViewAll": "全部 ({count})",
+  "@statsTopWorksViewAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsTopWorksPeriodApprox": "目前週期跨度超過近 180 天明細視窗，排行按累計資料統計",
+  "statsTopWorksEmpty": "暫無作品排行資料",
+  "statsSourceDistribution": "來源分布",
+  "statsSourceOnlineComic": "線上漫畫",
+  "statsSourcePica": "嗶咔",
+  "statsSourceLocalComic": "本機漫畫",
+  "statsSourceOnlineNovel": "線上輕小說",
+  "statsSourceLocalNovel": "本機輕小說",
+  "statsTopAuthorsTitle": "最愛作者",
+  "statsAuthorWorksCount": "{count} 部作品",
+  "@statsAuthorWorksCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsWorkSummaryComic": "{chapters} 話 · {pages} 頁",
+  "@statsWorkSummaryComic": {
+    "placeholders": {
+      "chapters": {
+        "type": "int"
+      },
+      "pages": {
+        "type": "int"
+      }
+    }
+  },
+  "statsWorkSummaryNovel": "{chapters} 章 · {words} 字",
+  "@statsWorkSummaryNovel": {
+    "placeholders": {
+      "chapters": {
+        "type": "int"
+      },
+      "words": {
+        "type": "String"
+      }
+    }
+  },
+  "statsTagSortDuration": "按時長",
+  "statsTagSortCount": "按章節",
+  "statsTagViewList": "列表",
+  "statsTagViewRadar": "雷達",
+  "statsTagRadarMinHint": "累計滿 3 個不同題材後解鎖偏好雷達圖",
+  "statsTagMetaWithDuration": "{works} 部 · {chapters} 話 · {duration}",
+  "@statsTagMetaWithDuration": {
+    "placeholders": {
+      "works": {
+        "type": "int"
+      },
+      "chapters": {
+        "type": "int"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "statsTagMetaNoDuration": "{works} 部 · {chapters} 話",
+  "@statsTagMetaNoDuration": {
+    "placeholders": {
+      "works": {
+        "type": "int"
+      },
+      "chapters": {
+        "type": "int"
+      }
+    }
+  },
+  "statsTagSheetTitle": "題材：{tag}",
+  "@statsTagSheetTitle": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "statsTagSearchAction": "前往搜尋頁探索",
+  "statsRhythmTitle": "閱讀節律與畫像",
+  "statsRhythmAllTimeBadge": "累計習慣",
+  "statsClockIdleHint": "點擊或沿鐘盤滑動檢視各時段分布",
+  "statsClockEmpty": "開始閱讀後將繪製你的 24 小時作息鐘",
+  "statsWeekdayTitle": "週內活躍節律",
+  "statsDigestionTitle": "本機囤貨與清坑",
+  "statsDigestionOfflineBadge": "100% 離線",
+  "statsDigestionUnread": "待讀 {count}",
+  "@statsDigestionUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDigestionReading": "在讀 {count}",
+  "@statsDigestionReading": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDigestionCompleted": "已讀完 {count}",
+  "@statsDigestionCompleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDigestionEmpty": "暫無離線下載囤貨，下載後的漫畫與輕小說會在此統計消化進度",
+  "statsAbandonedTitle": "棄坑預警（超過 30 天未翻開 · {count} 部）",
+  "@statsAbandonedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsInactiveDays": "{days} 天未看",
+  "@statsInactiveDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsRandomPickButton": "隨機翻牌一本吃灰作品",
+  "statsRandomPickAnother": "換一本",
+  "statsRandomPickOpen": "立即檢視",
+  "statsRandomPickEmpty": "太棒了，目前沒有積灰待清的作品！",
+  "statsMilestonesTitle": "閱讀里程碑",
+  "statsMilestonesUnlockedCount": "已解鎖 {unlocked}/{total}",
+  "@statsMilestonesUnlockedCount": {
+    "placeholders": {
+      "unlocked": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "statsMilestoneHeroWork": "功臣作品：{name}",
+  "@statsMilestoneHeroWork": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "statsMilestoneUnlockedTag": "已達成",
+  "statsPreviewBadge": "範例效果",
+  "statsOnboardingHeadline": "記錄每一次沉浸二次元的瞬間",
+  "statsOnboardingPoint1": "漫畫與輕小說時長、頁數、字數一體化統計與趨勢曲線",
+  "statsOnboardingPoint2": "熱力圖下鑽當日帳單、24h 作息畫像與本機清坑儀",
+  "statsOnboardingPoint3": "支援隱私脫敏報告分享與里程碑，純本機零上傳",
+  "statsEmptyHeadline": "開始記錄你的第一頁故事",
+  "statsEmptySubtitle": "開啟任意漫畫或輕小說，閱讀時長、趨勢圖與口味畫像就會在這裡生長。",
+  "statsEmptyGoHome": "去首頁逛逛",
+  "statsEmptyResume": "繼續上次閱讀",
+  "statsGoalSectionTitle": "閱讀目標",
+  "statsGoalEnableTitle": "開啟目標進度環",
+  "statsGoalModeDaily": "每日時長",
+  "statsGoalModeWeekly": "每週天數",
+  "statsGoalMinutesValue": "每日目標：{minutes} 分鐘",
+  "@statsGoalMinutesValue": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "statsGoalDaysValue": "每週目標：{days} 天",
+  "@statsGoalDaysValue": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsPrivacySectionTitle": "嗶咔隱私脫敏口徑",
+  "statsPrivacyFullTitle": "徹底隱身（推薦）",
+  "statsPrivacyFullDesc": "隱藏嗶咔或安全模式下，同時隱藏嗶咔時長、熱力圖與作品",
+  "statsPrivacyDurationOnlyTitle": "僅計入總時長",
+  "statsPrivacyDurationOnlyDesc": "保留在總時長與趨勢中，但隱藏嗶咔作品名、封面與標籤",
+  "statsClearPicaButton": "僅清除嗶咔統計",
+  "statsClearPicaConfirmTitle": "清除嗶咔閱讀統計？",
+  "statsClearPicaConfirmContent": "將刪除全部嗶咔作品、分桶時長與日活紀錄，不影響表站漫畫與輕小說統計，此操作不可復原。",
+  "statsClearAllButton": "清除全部閱讀統計",
+  "statsClearAllConfirmTitle": "清除全部閱讀統計？",
+  "statsClearAllConfirmContent": "將刪除漫畫、輕小說與嗶咔的全部本機統計資料，此操作不可復原。",
+  "statsClearedToast": "已清除統計資料",
+  "statsShareTitle": "產生閱讀報告卡片",
+  "statsShareThemeSection": "海報風格",
+  "statsShareThemeMonet": "主題莫內",
+  "statsShareThemeMidnight": "暗夜鎏金",
+  "statsShareThemePaper": "雜誌暖白",
+  "statsShareBgSection": "氛圍背景",
+  "statsShareBgGradient": "純色漸層",
+  "statsShareBgTopCover": "Top 1 封面",
+  "statsShareBgFavorite": "收藏名場面",
+  "statsSharePrivacySection": "匯出前隱私脫敏確認",
+  "statsShareExcludePica": "排除嗶咔作品與敏感標籤",
+  "statsShareHideWorks": "隱藏全部作品名與封面（僅曬數字）",
+  "statsSharePickWorksHint": "勾選需要臨時剔除的作品",
+  "statsShareQuoteRefresh": "換一句",
+  "statsShareQuoteFallback": "願你在每一格分鏡與每一行文字裡，遇見心動的遠方。",
+  "statsShareSaveImage": "儲存長圖",
+  "statsShareSystemShare": "分享圖片",
+  "statsShareCopyPrompt": "複製脫敏閱讀檔案 Prompt",
+  "statsSharePromptCopied": "已複製脫敏閱讀檔案 Prompt，可貼上至任意 AI 產生年鑑與推書",
+  "statsShareSavedToast": "閱讀報告已儲存",
+  "statsSharePermissionDenied": "未授予相簿寫入權限，無法儲存圖片",
+  "statsShareExportFailed": "產生圖片失敗：{error}",
+  "@statsShareExportFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "statsSharePosterWatermark": "Kira · 本機閱讀報告"
 }

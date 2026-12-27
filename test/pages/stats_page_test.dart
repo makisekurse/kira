@@ -1,67 +1,172 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kira/models/novel_reading_progress.dart';
+import 'package:kira/models/pica_settings.dart';
 import 'package:kira/models/reader_settings.dart';
+import 'package:kira/models/user_manager.dart';
 import 'package:kira/pages/stats_page.dart';
 import 'package:kira/utils/novel_reading_store.dart';
 import 'package:kira/utils/reading_stats.dart';
 import 'package:kira/widgets/app_sheet.dart';
-import 'package:kira/widgets/bar_chart_grid.dart';
 import 'package:kira/widgets/heatmap_grid.dart';
-import 'package:kira/widgets/settings_section.dart';
+import 'package:kira/widgets/stats_clock_chart.dart';
+import 'package:kira/widgets/stats_radar_chart.dart';
+import 'package:kira/widgets/stats_trend_chart.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test_helpers.dart';
 
-Widget _buildTestApp(Widget child) => wrapWithApp(child, wrapInScaffold: false);
+class _FakePathProviderPlatform extends PathProviderPlatform {
+  _FakePathProviderPlatform(this.rootPath);
+
+  final String rootPath;
+
+  @override
+  Future<String?> getTemporaryPath() async => '$rootPath/tmp';
+
+  @override
+  Future<String?> getApplicationSupportPath() async => '$rootPath/support';
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => '$rootPath/docs';
+}
+
+late Directory _testTempRoot;
+PathProviderPlatform? _origPathProvider;
+
+Widget _buildTestApp(Widget child) =>
+    ProviderScope(child: wrapWithApp(child, wrapInScaffold: false));
 
 String _dayKey(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
-Future<void> _seedBothStats({int novelWords = 12345}) async {
-  final today = _dayKey(DateTime.now());
-  SharedPreferences.setMockInitialValues({
-    'reader_reading_stats_enabled': true,
-    'reading_stats_v1': jsonEncode({
-      'comicMeta': {
-        'comic-a': {
-          'name': '漫画A',
-          'tags': ['恋爱'],
-          'chapterImages': {'ch-1': 12},
-        },
+Future<void> _resetStores(Map<String, Object> initialPrefs) async {
+  SharedPreferences.setMockInitialValues(initialPrefs);
+  ReadingStats.reloadFromPrefs();
+  ReaderSettings().resetPrefsCache();
+  PicaSettings().resetPrefsCache();
+  await UserManager().init();
+}
+
+Future<void> _seedRichStats({
+  bool includePica = false,
+  bool hidePicaEntry = false,
+  int novelWords = 12345,
+}) async {
+  final now = DateTime.now();
+  final today = _dayKey(now);
+  final yesterday = _dayKey(now.subtract(const Duration(days: 1)));
+
+  final comicMeta = <String, dynamic>{
+    'comic-a': {
+      'name': '恋爱喜剧A',
+      'tags': ['恋爱', '校园', '喜剧'],
+      'authors': ['作者甲'],
+      'source': 'online',
+      'dur': 3600,
+      'lastAt': today,
+      'chapterImages': {'ch-1': 18, 'ch-2': 22},
+    },
+    'comic-b': {
+      'name': '奇幻冒险B',
+      'tags': ['奇幻', '冒险'],
+      'authors': ['作者甲'],
+      'source': 'local',
+      'dur': 1800,
+      'lastAt': yesterday,
+      'chapterImages': {'ch-1': 24},
+    },
+    if (includePica)
+      'pica:secret-1': {
+        'name': '秘密本子X',
+        'tags': ['敏感标签Z'],
+        'authors': ['秘密作者'],
+        'source': 'pica',
+        'dur': 2400,
+        'lastAt': today,
+        'chapterImages': {'ep-1': 30},
       },
-      'daily': {today: 12},
+  };
+
+  final dailyWorks = <String, dynamic>{
+    today: {
+      'c': {
+        'comic-a': [40, 1800, 2],
+        if (includePica) 'pica:secret-1': [30, 1200, 1],
+      },
+      'n': {
+        'novel-a': [6789, 1200, 2],
+      },
+    },
+    yesterday: {
+      'c': {
+        'comic-b': [24, 1800, 1],
+      },
+      'n': {
+        'novel-a': [5556, 900, 1],
+      },
+    },
+  };
+
+  final comicHourly = List<int>.filled(24, 0)..[23] = 3600;
+  final novelHourly = List<int>.filled(24, 0)..[22] = 2100;
+  final comicWeekday = List<int>.filled(7, 0)..[5] = 3600;
+  final novelWeekday = List<int>.filled(7, 0)..[6] = 2100;
+
+  await _resetStores({
+    'reader_reading_stats_enabled': true,
+    if (hidePicaEntry) 'pica_hide_entry': true,
+    'reading_stats_v1': jsonEncode({
+      'schemaVersion': 2,
+      'comicMeta': comicMeta,
+      'daily': {today: 40, yesterday: 24},
       'since': '2026-08-03',
+      'comicTotalDurationSeconds': 5400,
+      'comicDurationDaily': {today: 1800, yesterday: 1800},
+      'comicHourlySec': comicHourly,
+      'comicWeekdaySec': comicWeekday,
+      if (includePica) 'picaDaily': {today: 30},
+      if (includePica) 'picaDurationDaily': {today: 1200},
+      if (includePica) 'picaTotalDurationSeconds': 2400,
+      if (includePica) 'picaSplitSince': today,
       'novelMeta': {
         'novel-a': {
-          'name': '小说A',
-          'tags': ['奇幻'],
+          'name': '异世界轻小说A',
+          'tags': ['奇幻', '日常', '冒险'],
+          'authors': ['小说作者乙'],
+          'source': 'online',
+          'dur': 2100,
+          'lastAt': today,
           'totalWords': novelWords,
           'chapters': {
-            'volume-a': {'0': today, '2': today},
+            'volume-a': {'0': today, '1': yesterday},
             'volume-b': {'0': today},
           },
         },
       },
-      'novelDaily': {today: 6789},
+      'novelDaily': {today: 6789, yesterday: 5556},
       'novelSince': '2026-09-04',
+      'novelTotalDurationSeconds': 2100,
+      'novelDurationDaily': {today: 1200, yesterday: 900},
+      'novelHourlySec': novelHourly,
+      'novelWeekdaySec': novelWeekday,
+      'dailyWorks': dailyWorks,
+      'novelHistoryInitialized': true,
+      'comicHistoryInitialized': true,
     }),
   });
-  ReaderSettings().resetPrefsCache();
-  await ReaderSettings().initFromPrefs(await SharedPreferences.getInstance());
-  ReadingStats.reloadFromPrefs();
 }
-
-Finder _domain(String type) => find.byKey(ValueKey('stats-$type'));
-Finder _within(String type, Finder finder) =>
-    find.descendant(of: _domain(type), matching: finder);
 
 Future<void> _showPageItem(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(
     finder,
-    250,
+    300,
     scrollable: find
         .descendant(
           of: find.byKey(const PageStorageKey('reading-stats')),
@@ -96,76 +201,70 @@ HeatmapCellsPainter _heatmapPainter(WidgetTester tester, Finder heatmapFinder) {
       as HeatmapCellsPainter;
 }
 
-Future<void> _tapHeatmapCell(
-  WidgetTester tester,
-  Finder heatmapFinder,
-  String tooltipMessage,
-) async {
-  await tester.ensureVisible(heatmapFinder);
-  await tester.pumpAndSettle();
-  final paintFinder = _heatmapPaintFinder(heatmapFinder);
-  final painter = _heatmapPainter(tester, heatmapFinder);
-  final matching = painter.cells
-      .where((c) => c.tooltipMessage == tooltipMessage)
-      .toList();
-  expect(matching, hasLength(1));
-  final cell = matching.single;
-  final stride = painter.cellSize + painter.cellGap;
-  final topLeft = tester.getTopLeft(paintFinder);
-  await tester.tapAt(
-    topLeft +
-        Offset(
-          cell.week * stride + painter.cellSize / 2,
-          cell.row * stride + painter.cellSize / 2,
-        ),
+Future<void> _pumpStatsPage(WidgetTester tester) async {
+  await tester.pumpWidget(_buildTestApp(const StatsPage()));
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 50)),
   );
-  await tester.pump();
-  await tester.pump();
+  await tester.pumpAndSettle();
 }
 
-Future<void> _selectSettingsTab(WidgetTester tester, {required bool isNovel}) =>
-    _tapVisible(
-      tester,
-      find.byKey(ValueKey('stats-settings-${isNovel ? 'novel' : 'comic'}-tab')),
-    );
+Future<void> _jumpToTop(WidgetTester tester) async {
+  final scrollable = tester.state<ScrollableState>(
+    find
+        .descendant(
+          of: find.byKey(const PageStorageKey('reading-stats')),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  scrollable.position.jumpTo(0);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  tearDown(teardownSecureCredentialStoreForTest);
+  setUpAll(() async {
+    _origPathProvider = PathProviderPlatform.instance;
+    _testTempRoot = await Directory.systemTemp.createTemp('kira_stats_test_');
+    Directory('${_testTempRoot.path}/tmp').createSync(recursive: true);
+    Directory('${_testTempRoot.path}/support').createSync(recursive: true);
+    Directory('${_testTempRoot.path}/docs').createSync(recursive: true);
+    PathProviderPlatform.instance = _FakePathProviderPlatform(
+      _testTempRoot.path,
+    );
+  });
+
+  tearDownAll(() async {
+    if (_origPathProvider != null) {
+      PathProviderPlatform.instance = _origPathProvider!;
+      _origPathProvider = null;
+    }
+    if (_testTempRoot.existsSync()) {
+      try {
+        _testTempRoot.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+  });
+
+  var testCounter = 0;
 
   setUp(() async {
     setupSecureCredentialStoreForTest();
-    SharedPreferences.setMockInitialValues({});
-    ReadingStats.reloadFromPrefs();
-    ReaderSettings().resetPrefsCache();
-    await ReaderSettings().initFromPrefs(await SharedPreferences.getInstance());
+    final sub = '${_testTempRoot.path}/case_${testCounter++}';
+    Directory('$sub/tmp').createSync(recursive: true);
+    Directory('$sub/support').createSync(recursive: true);
+    Directory('$sub/docs').createSync(recursive: true);
+    PathProviderPlatform.instance = _FakePathProviderPlatform(sub);
+    await _resetStores({});
   });
 
-  testWidgets('disabled state shows enable button and privacy note', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_buildTestApp(const StatsPage()));
-    await tester.pumpAndSettle();
-
-    // 开关默认关闭 → 显示开启按钮与隐私说明
-    expect(find.byIcon(Icons.insights_rounded), findsOneWidget);
-    expect(find.text('开启'), findsOneWidget);
-    expect(find.textContaining('数据仅保存在本地'), findsOneWidget);
-    expect(find.text('读过的漫画与轻小说数量'), findsOneWidget);
-    expect(find.text('漫画阅读页数与小说阅读字数'), findsOneWidget);
-  });
+  tearDown(teardownSecureCredentialStoreForTest);
 
   testWidgets(
-    'empty novel statistics initialize from local history on first open',
+    'disabled state shows sample preview, privacy note, and enables stats',
     (tester) async {
-      SharedPreferences.setMockInitialValues({
-        'reader_reading_stats_enabled': true,
-      });
-      ReaderSettings().resetPrefsCache();
-      await ReaderSettings().initFromPrefs(
-        await SharedPreferences.getInstance(),
-      );
       await NovelReadingStore().saveProgress(
         NovelReadingProgress(
           pathWord: 'old-book',
@@ -179,674 +278,322 @@ void main() {
           readVolumeIds: const {'v1'},
         ),
       );
-      ReadingStats.reloadFromPrefs();
-      await tester.pumpWidget(_buildTestApp(const StatsPage()));
+
+      await _pumpStatsPage(tester);
+
+      expect(
+        find.byKey(const ValueKey('stats-onboarding-preview')),
+        findsOneWidget,
+      );
+      expect(find.text('示例效果'), findsOneWidget);
+      expect(find.textContaining('数据仅保存在本地'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('stats-enable-button')),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
       await tester.pumpAndSettle();
-      final overview = find.byKey(const ValueKey('stats-novel-overview'));
-      await _showPageItem(tester, overview);
-      expect(
-        find.descendant(of: overview, matching: find.text('1')),
-        findsNWidgets(2),
-      );
-      expect(
-        find.descendant(of: overview, matching: find.text('2')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: overview, matching: find.text('0')),
-        findsOneWidget,
-      );
+
+      expect(ReaderSettings().readingStatsEnabled, isTrue);
       expect((await ReadingStats.load()).novelHistoryInitialized, isTrue);
+      expect(find.byKey(const ValueKey('stats-hero-card')), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('reference hint appears once below the statistics', (
+  testWidgets('enabled empty state shows warm CTA card and accuracy hint', (
     tester,
   ) async {
-    tester.view
-      ..physicalSize = const Size(320, 640)
-      ..devicePixelRatio = 1;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-    await _seedBothStats();
-    await tester.pumpWidget(_buildTestApp(const StatsPage()));
-    await tester.pumpAndSettle();
-    final hint = find.byKey(const ValueKey('stats-accuracy-hint'));
-    await _showPageItem(tester, hint);
-    final text = tester.widget<Text>(hint);
-    expect(text.data, '统计数据供参考，并非精确数据');
-    expect(text.textAlign, TextAlign.center);
-    expect(text.style!.fontSize, 12);
-    expect(
-      text.style!.color,
-      Theme.of(tester.element(hint)).colorScheme.onSurfaceVariant,
-    );
-    expect(find.text('统计数据供参考，并非精确数据'), findsOneWidget);
-    final scrollable = tester.state<ScrollableState>(
-      find
-          .descendant(
-            of: find.byKey(const PageStorageKey('reading-stats')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getRect(hint).bottom,
-      lessThanOrEqualTo(tester.getRect(find.byType(FloatingActionButton)).top),
-    );
+    await _resetStores({'reader_reading_stats_enabled': true});
+
+    await _pumpStatsPage(tester);
+
+    expect(find.byKey(const ValueKey('stats-empty-cta-card')), findsOneWidget);
+    expect(find.text('开始记录你的第一页故事'), findsOneWidget);
+    expect(find.text('去首页逛逛'), findsOneWidget);
+    expect(find.byKey(const ValueKey('stats-accuracy-hint')), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('enabled state shows overview card when data exists', (
-    tester,
-  ) async {
-    // 预置：开启统计 + 写入一条统计数据
-    SharedPreferences.setMockInitialValues({
-      'reader_reading_stats_enabled': true,
-      'reading_stats_v1':
-          '{"comicMeta":{"comic-a":{"name":"漫画A","tags":["恋爱"],"chapterImages":{"ch-1":12}}},"daily":{},"since":"2026-08-03"}',
-    });
-    ReaderSettings().resetPrefsCache();
-    await ReaderSettings().initFromPrefs(await SharedPreferences.getInstance());
-    ReadingStats.reloadFromPrefs();
-
-    await tester.pumpWidget(_buildTestApp(const StatsPage()));
-    await tester.pumpAndSettle();
-
-    // 已开启态：显示概览卡（漫画/章节/页数）与常看类型标题
-    expect(find.text('漫画'), findsWidgets);
-    expect(find.text('章节'), findsWidgets);
-    expect(find.text('页数'), findsWidgets);
-    expect(_within('comic', find.text('常看类型')), findsOneWidget);
-    expect(find.text('恋爱'), findsOneWidget);
-    expect(find.text('开始于 2026-08-03'), findsOneWidget);
-  });
-
-  testWidgets('enabled empty state shows zeros instead of empty hint', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({
-      'reader_reading_stats_enabled': true,
-      // reading_stats_v1 缺失 → 空快照，按 0 渲染
-    });
-    ReaderSettings().resetPrefsCache();
-    await ReaderSettings().initFromPrefs(await SharedPreferences.getInstance());
-    ReadingStats.reloadFromPrefs();
-
-    await tester.pumpWidget(_buildTestApp(const StatsPage()));
-    await tester.pumpAndSettle();
-
-    // 无空态提示；概览三数字均显示 0
-    expect(find.text('还没有阅读数据'), findsNothing);
-    expect(find.text('漫画'), findsWidgets);
-    expect(find.text('章节'), findsWidgets);
-    expect(find.text('页数'), findsWidgets);
-    expect(_within('comic', find.text('0')), findsNWidgets(3));
-    await _showPageItem(
-      tester,
-      find.byKey(const ValueKey('stats-novel-overview')),
-    );
-    await tester.pumpAndSettle();
-    expect(_within('novel', find.text('0')), findsNWidgets(4));
-  });
-
   testWidgets(
-    'both domains show independent overview, dates and heatmap units',
+    'renders unified hero, domain/range switching, top works, tags radar, and rhythm',
     (tester) async {
-      await _seedBothStats();
-      await tester.pumpWidget(_buildTestApp(const StatsPage()));
-      await tester.pumpAndSettle();
-      expect(find.byType(TabBar), findsNothing);
-      expect(_domain('comic'), findsOneWidget);
+      await _seedRichStats();
+      await _pumpStatsPage(tester);
+
+      // AppBar 操作栏存在且无 FAB
+      expect(find.byKey(const ValueKey('stats-share-action')), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('stats-comic-overview')),
-          matching: find.text('12'),
-        ),
+        find.byKey(const ValueKey('stats-safe-mode-action')),
         findsOneWidget,
       );
-      expect(_within('comic', find.text('开始于 2026-08-03')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('stats-settings-action')),
+        findsOneWidget,
+      );
+      expect(find.byType(FloatingActionButton), findsNothing);
+
+      // Hero 卡与目标环、护盾徽章
+      expect(find.byKey(const ValueKey('stats-hero-duration')), findsOneWidget);
+      expect(find.byKey(const ValueKey('stats-goal-ring')), findsOneWidget);
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('stats-shield-badge')),
+      );
+      expect(find.text('富坚休刊护盾'), findsOneWidget);
+      await _tapVisible(tester, find.text('关闭'));
+
+      // 时间范围切换（近 7 天 / 全部）
+      await _jumpToTop(tester);
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('stats-range-days7')),
+      );
+      await _tapVisible(tester, find.byKey(const ValueKey('stats-range-all')));
+
+      // 默认展示趋势图
+      expect(find.byType(StatsTrendChart), findsOneWidget);
+
+      // 域切换：切到漫画后可切指标为页数
+      await _jumpToTop(tester);
+      await _tapVisible(
+        tester,
+        find.descendant(
+          of: find.byKey(const ValueKey('stats-domain-selector')),
+          matching: find.text('漫画'),
+        ),
+      );
       await _showPageItem(
         tester,
-        find.byKey(const ValueKey('stats-novel-activity')),
+        find.byKey(const ValueKey('stats-activity-card')),
       );
-      await tester.pumpAndSettle();
-      for (final label in ['小说', '卷数', '章节', '字数', '1', '2', '3', '12,345']) {
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('stats-novel-overview')),
-            matching: find.text(label),
-          ),
-          findsOneWidget,
-        );
-      }
-      expect(_within('novel', find.text('奇幻')), findsOneWidget);
-      expect(_within('novel', find.text('开始于 2026-09-04')), findsOneWidget);
-      final heatmap = tester.widget<HeatmapGrid>(
-        _within('novel', find.byType(HeatmapGrid)),
-      );
-      expect(heatmap.dailyCounts, {_dayKey(DateTime.now()): 6789});
-      expect(heatmap.thresholds, [1000, 5000, 10000]);
-      expect(heatmap.countLabel!(6789), '6789 字');
-      final novelHeatmap = _within('novel', find.byType(HeatmapGrid));
-      final tooltipMsg = '${_dayKey(DateTime.now())} · 6789 字';
-      await _tapHeatmapCell(tester, novelHeatmap, tooltipMsg);
-      expect(find.text(tooltipMsg), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'charts keep default page labels including zero and exact dates',
-    (tester) async {
-      final end = DateTime(2026, 10, 4);
-      await tester.pumpWidget(
-        wrapWithApp(
-          Column(
-            children: [
-              HeatmapGrid(
-                dailyCounts: const {'2026-10-04': 12},
-                weeks: 1,
-                end: end,
-              ),
-              BarChartGrid(dailyCounts: const {'2026-10-04': 12}, end: end),
-            ],
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final painter = _heatmapPainter(tester, find.byType(HeatmapGrid));
       expect(
-        painter.cells.where((c) => c.tooltipMessage == '2026-10-04 · 12 页'),
-        hasLength(1),
-      );
-      expect(find.byTooltip('2026-10-04 · 12 页'), findsOneWidget);
-      expect(find.byTooltip('2026-09-28 · 0 页'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('word bars and manga pages use independent chart settings', (
-    tester,
-  ) async {
-    await _seedBothStats();
-    await tester.runAsync(
-      () => ReaderSettings().setNovelReadingStatsChartStyle(1),
-    );
-    await tester.pumpWidget(_buildTestApp(const StatsPage()));
-    await tester.pumpAndSettle();
-    final comicHeatmap = _within('comic', find.byType(HeatmapGrid));
-    expect(comicHeatmap, findsOneWidget);
-    expect(
-      _heatmapPainter(tester, comicHeatmap).cells.where(
-        (c) => c.tooltipMessage == '${_dayKey(DateTime.now())} · 12 页',
-      ),
-      hasLength(1),
-    );
-    await _showPageItem(
-      tester,
-      find.byKey(const ValueKey('stats-novel-activity')),
-    );
-    await tester.pumpAndSettle();
-    final chart = tester.widget<BarChartGrid>(
-      _within('novel', find.byType(BarChartGrid)),
-    );
-    expect(chart.dailyCounts, {_dayKey(DateTime.now()): 6789});
-    expect(chart.countLabel!(6789), '6789 字');
-    expect(
-      find.byTooltip('${_dayKey(DateTime.now())} · 6789 字'),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-    'visibility hides a domain without disabling collection and keeps one visible',
-    (tester) async {
-      await _seedBothStats();
-      await tester.pumpWidget(_buildTestApp(const StatsPage()));
-      await tester.pumpAndSettle();
-      await _tapVisible(tester, find.byIcon(Icons.tune_rounded));
-      await _selectSettingsTab(tester, isNovel: true);
-      await _tapVisible(
-        tester,
-        find.byKey(const ValueKey('stats-novel-visible')),
-      );
-      expect(ReaderSettings().readingStatsShowNovels, isFalse);
-      expect(ReaderSettings().readingStatsEnabled, isTrue);
-      await _selectSettingsTab(tester, isNovel: false);
-      await _tapVisible(
-        tester,
-        find.byKey(const ValueKey('stats-comic-visible')),
-      );
-      expect(ReaderSettings().readingStatsShowComics, isTrue);
-      expect(find.text('至少显示一类统计'), findsOneWidget);
-      Navigator.of(tester.element(find.byType(AppSheet))).pop();
-      await tester.pumpAndSettle();
-      expect(_domain('novel'), findsNothing);
-      expect(novelWordsReadCount(await ReadingStats.load()), 12345);
-      await _tapVisible(tester, find.byIcon(Icons.tune_rounded));
-      await _selectSettingsTab(tester, isNovel: true);
-      await _tapVisible(
-        tester,
-        find.byKey(const ValueKey('stats-novel-visible')),
-      );
-      await _selectSettingsTab(tester, isNovel: false);
-      await _tapVisible(
-        tester,
-        find.byKey(const ValueKey('stats-comic-visible')),
-      );
-      Navigator.of(tester.element(find.byType(AppSheet))).pop();
-      await tester.pumpAndSettle();
-      expect(_domain('novel'), findsOneWidget);
-      expect(_domain('comic'), findsNothing);
-      expect(ReaderSettings().readingStatsEnabled, isTrue);
-    },
-  );
-
-  testWidgets('novel components reorder and hide without changing manga', (
-    tester,
-  ) async {
-    await _seedBothStats();
-    await tester.runAsync(
-      () => ReaderSettings().setNovelReadingStatsSectionOrder([
-        'activity',
-        'overview',
-        'tags',
-      ]),
-    );
-    await tester.pumpWidget(_buildTestApp(const StatsPage()));
-    await tester.pumpAndSettle();
-    await _showPageItem(
-      tester,
-      find.byKey(const ValueKey('stats-novel-overview')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey('stats-novel-activity'))).dy,
-      lessThan(
-        tester
-            .getTopLeft(find.byKey(const ValueKey('stats-novel-overview')))
-            .dy,
-      ),
-    );
-    await _tapVisible(tester, find.byIcon(Icons.tune_rounded));
-    await _selectSettingsTab(tester, isNovel: true);
-    final card = find.byKey(
-      const ValueKey('stats-novel-section-settings-card'),
-    );
-    final tagsToggle = find
-        .descendant(of: card, matching: find.byType(Switch))
-        .last;
-    await _tapVisible(tester, tagsToggle);
-    expect(ReaderSettings().novelReadingStatsShowTags, isFalse);
-    expect(ReaderSettings().readingStatsShowTags, isTrue);
-    final radio = find
-        .descendant(
-          of: find.byKey(const ValueKey('stats-novel-chart-settings-card')),
-          matching: find.byType(RadioListTile<int>),
-        )
-        .last;
-    await _tapVisible(tester, radio);
-    expect(ReaderSettings().novelReadingStatsChartStyle, 1);
-    expect(ReaderSettings().readingStatsChartStyle, 0);
-    Navigator.of(tester.element(find.byType(AppSheet))).pop();
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('stats-novel-overview')), findsOneWidget);
-    expect(find.byKey(const ValueKey('stats-novel-tags')), findsNothing);
-    // 漫画分区可能已被懒列表回收，先回到顶部再检查实际显示的卡片。
-    final pageScroll = tester.state<ScrollableState>(
-      find
-          .descendant(
-            of: find.byKey(const PageStorageKey('reading-stats')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    pageScroll.position.jumpTo(0);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('stats-comic-tags')), findsOneWidget);
-  });
-
-  testWidgets('clearing novels automatically reinitializes local history', (
-    tester,
-  ) async {
-    await _seedBothStats();
-    await NovelReadingStore().saveProgress(
-      NovelReadingProgress(
-        pathWord: 'old-book',
-        name: '旧小说',
-        cover: '',
-        volumeId: 'v2',
-        volumeName: '第二卷',
-        chapterName: '当前章节',
-        entryIndex: 8,
-        updatedAt: DateTime(2026, 8, 3),
-        readVolumeIds: const {'v1'},
-      ),
-    );
-    await tester.pumpWidget(_buildTestApp(const StatsPage()));
-    await tester.pumpAndSettle();
-    await _tapVisible(tester, find.byIcon(Icons.tune_rounded));
-    await _selectSettingsTab(tester, isNovel: true);
-    await _tapVisible(tester, find.byKey(const ValueKey('stats-novel-clear')));
-    await _tapVisible(tester, find.widgetWithText(FilledButton, '清除'));
-    final snapshot = await ReadingStats.load();
-    expect(snapshot.novelMeta.keys, ['old-book']);
-    expect(novelVolumesReadCount(snapshot), 2);
-    expect(novelChaptersReadCount(snapshot), 1);
-    expect(novelWordsReadCount(snapshot), 0);
-    expect(snapshot.novelDaily, isEmpty);
-    expect(pagesReadCount(snapshot), 12);
-    final overview = find.byKey(const ValueKey('stats-novel-overview'));
-    await _showPageItem(tester, overview);
-    expect(
-      find.descendant(of: overview, matching: find.text('1')),
-      findsNWidgets(2),
-    );
-    expect(
-      find.descendant(of: overview, matching: find.text('2')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: overview, matching: find.text('0')),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  for (final novel in [false, true]) {
-    testWidgets(
-      'clearing ${novel ? 'novels' : 'manga'} requires confirmation and preserves the other domain',
-      (tester) async {
-        await _seedBothStats();
-        await tester.pumpWidget(_buildTestApp(const StatsPage()));
-        await tester.pumpAndSettle();
-        await _tapVisible(tester, find.byIcon(Icons.tune_rounded));
-        await _selectSettingsTab(tester, isNovel: novel);
-        await _tapVisible(
-          tester,
-          find.byKey(ValueKey('stats-${novel ? 'novel' : 'comic'}-clear')),
-        );
-        expect(find.text(novel ? '清除轻小说阅读统计？' : '清除漫画阅读统计？'), findsOneWidget);
-        expect(find.textContaining('不影响另一类统计'), findsOneWidget);
-        await _tapVisible(tester, find.widgetWithText(TextButton, '取消'));
-        expect(novelWordsReadCount(await ReadingStats.load()), 12345);
-        await _tapVisible(tester, find.byIcon(Icons.tune_rounded));
-        await _selectSettingsTab(tester, isNovel: novel);
-        await _tapVisible(
-          tester,
-          find.byKey(ValueKey('stats-${novel ? 'novel' : 'comic'}-clear')),
-        );
-        await _tapVisible(tester, find.widgetWithText(FilledButton, '清除'));
-        final snapshot = await ReadingStats.load();
-        expect(comicsReadCount(snapshot), novel ? 1 : 0);
-        expect(novelWordsReadCount(snapshot), novel ? 0 : 12345);
-        expect(ReaderSettings().readingStatsEnabled, isTrue);
-      },
-    );
-  }
-
-  testWidgets('both domains stack at 320dp large text and fit wide screens', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1;
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.view.reset);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await _seedBothStats(novelWords: 123456789);
-    await tester.runAsync(
-      () => ReaderSettings().setNovelReadingStatsChartStyle(1),
-    );
-    await tester.pumpWidget(_buildTestApp(const StatsPage()));
-    await tester.pumpAndSettle();
-    final comicTop = tester.getTopLeft(_domain('comic')).dy;
-    final scroll = tester.state<ScrollableState>(
-      find
-          .descendant(
-            of: find.byKey(const PageStorageKey('reading-stats')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await _showPageItem(
-      tester,
-      find.byKey(const ValueKey('stats-novel-activity')),
-    );
-    await tester.pumpAndSettle();
-    expect(_within('novel', find.text('123,456,789')), findsOneWidget);
-    expect(
-      tester.getTopLeft(_domain('novel')).dy + scroll.position.pixels,
-      greaterThan(comicTop),
-    );
-    expect(tester.takeException(), isNull);
-    tester.view.physicalSize = const Size(1200, 900);
-    tester.platformDispatcher.textScaleFactorTestValue = 1;
-    await tester.pumpAndSettle();
-    expect(
-      tester.getTopLeft(_domain('novel')).dx,
-      greaterThan(tester.getTopLeft(_domain('comic')).dx),
-    );
-    expect(
-      tester.getTopLeft(_domain('novel')).dy,
-      tester.getTopLeft(_domain('comic')).dy,
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-    'settings tabs switch only panel contents and keep independent values',
-    (tester) async {
-      await _seedBothStats();
-      await tester.pumpWidget(_buildTestApp(const StatsPage()));
-      await tester.pumpAndSettle();
-      await _tapVisible(tester, find.byIcon(Icons.tune_rounded));
-      expect(
-        tester
-            .widget<SegmentedButton<bool>>(
-              find.byKey(const ValueKey('stats-settings-tabs')),
-            )
-            .selected,
-        {false},
-      );
-      expect(find.byKey(const ValueKey('stats-comic-visible')), findsOneWidget);
-      expect(find.byKey(const ValueKey('stats-novel-visible')), findsNothing);
-      await _selectSettingsTab(tester, isNovel: true);
-      expect(find.byKey(const ValueKey('stats-novel-visible')), findsOneWidget);
-      expect(find.byKey(const ValueKey('stats-comic-visible')), findsNothing);
-      final radio = find
-          .descendant(
-            of: find.byKey(const ValueKey('stats-novel-chart-settings-card')),
-            matching: find.byType(RadioListTile<int>),
-          )
-          .last;
-      await _tapVisible(tester, radio);
-      expect(ReaderSettings().novelReadingStatsChartStyle, 1);
-      await _selectSettingsTab(tester, isNovel: false);
-      expect(ReaderSettings().readingStatsChartStyle, 0);
-      expect(
-        tester
-            .widget<RadioGroup<int>>(
-              find.descendant(
-                of: find.byKey(const ValueKey('stats-chart-settings-card')),
-                matching: find.byType(RadioGroup<int>),
-              ),
-            )
-            .groupValue,
-        0,
-      );
-      await _selectSettingsTab(tester, isNovel: true);
-      expect(
-        tester
-            .widget<RadioGroup<int>>(
-              find.descendant(
-                of: find.byKey(
-                  const ValueKey('stats-novel-chart-settings-card'),
-                ),
-                matching: find.byType(RadioGroup<int>),
-              ),
-            )
-            .groupValue,
-        1,
-      );
-      expect(find.text('统计功能'), findsOneWidget);
-      Navigator.of(tester.element(find.byType(AppSheet))).pop();
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('stats-settings-tabs')), findsNothing);
-      expect(_domain('comic'), findsOneWidget);
-      await _showPageItem(tester, _domain('novel'));
-      expect(_domain('novel'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('settings cards remain scrollable at narrow large-text size', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1;
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.view.reset);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await ReaderSettings().setReadingStatsEnabled(true);
-    await tester.pumpWidget(
-      wrapWithApp(const StatsPage(), wrapInScaffold: false),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.tune_rounded));
-    await tester.pumpAndSettle();
-    expect(find.byType(SettingsSection), findsNWidgets(4));
-    expect(
-      tester.getSize(find.byType(AppSheet)).height,
-      lessThanOrEqualTo(448),
-    );
-    for (final isNovel in [false, true]) {
-      await _selectSettingsTab(tester, isNovel: isNovel);
-      final clear = find.byKey(
-        ValueKey('stats-${isNovel ? 'novel' : 'comic'}-clear'),
-      );
-      await tester.ensureVisible(clear);
-      await tester.pumpAndSettle();
-      expect(clear.hitTestable(), findsOneWidget);
-      expect(find.byType(SettingsSection), findsNWidgets(4));
-      expect(tester.takeException(), isNull);
-    }
-  });
-
-  testWidgets(
-    'enabled state shows FAB; tapping opens settings sheet with 关闭/清除',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({
-        'reader_reading_stats_enabled': true,
-        'reading_stats_v1':
-            '{"comicMeta":{"comic-a":{"name":"漫画A","tags":[],"chapterImages":{"ch-1":1}}},"daily":{}}',
-      });
-      ReaderSettings().resetPrefsCache();
-      await ReaderSettings().initFromPrefs(
-        await SharedPreferences.getInstance(),
-      );
-      ReadingStats.reloadFromPrefs();
-
-      await tester.pumpWidget(_buildTestApp(const StatsPage()));
-      await tester.pumpAndSettle();
-
-      // 右下角设置 FAB 存在；未开启态不应有 FAB
-      expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
-
-      // 内联的关闭/清除按钮已移除，不应在主页直接可见
-      expect(find.text('关闭'), findsNothing);
-      expect(find.text('清除'), findsNothing);
-
-      // 点击 FAB 弹出底部抽屉，里面有开关与清除操作
-      await tester.tap(find.byIcon(Icons.tune_rounded));
-      await tester.pumpAndSettle();
-      expect(find.text('阅读统计设置'), findsOneWidget);
-      expect(find.text('统计功能'), findsOneWidget);
-      expect(find.text('清除'), findsOneWidget);
-      expect(find.byType(AppSheet), findsOneWidget);
-      expect(find.byType(SettingsSection), findsNWidgets(4));
-      expect(find.byKey(const ValueKey('stats-settings-tabs')), findsOneWidget);
-      expect(find.byKey(const ValueKey('stats-novel-visible')), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('stats-chart-settings-card')),
-          matching: find.byType(RadioGroup<int>),
-        ),
+        find.byKey(const ValueKey('stats-metric-primary')),
         findsOneWidget,
       );
-      final clear = find.byKey(const ValueKey('stats-comic-clear'));
-      await tester.ensureVisible(clear);
-      await tester.pumpAndSettle();
-      expect(clear.hitTestable(), findsOneWidget);
+
+      // 常读作品与最爱作者
+      await _showPageItem(
+        tester,
+        find.byKey(const ValueKey('stats-top-works-card')),
+      );
+      expect(find.text('恋爱喜剧A'), findsOneWidget);
+      expect(find.textContaining('作者甲'), findsOneWidget);
+
+      // 题材列表切换到雷达图
+      await _showPageItem(
+        tester,
+        find.byKey(const ValueKey('stats-tags-card')),
+      );
+      expect(find.text('恋爱'), findsOneWidget);
+      await _tapVisible(
+        tester,
+        find.descendant(
+          of: find.byKey(const ValueKey('stats-tag-view-toggle')),
+          matching: find.text('雷达'),
+        ),
+      );
+      expect(find.byType(StatsRadarChart), findsOneWidget);
+
+      // 作息钟与里程碑
+      await _showPageItem(
+        tester,
+        find.byKey(const ValueKey('stats-rhythm-card')),
+      );
+      expect(find.text('累计习惯'), findsOneWidget);
+      expect(find.byType(StatsClockChart), findsOneWidget);
+
+      await _showPageItem(
+        tester,
+        find.byKey(const ValueKey('stats-milestones-card')),
+      );
+      expect(find.text('阅读里程碑'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('overview cards display total and today reading duration', (
+  testWidgets('heatmap cell tap expands daily reading bill with works', (
     tester,
   ) async {
+    await _seedRichStats();
     final today = _dayKey(DateTime.now());
-    SharedPreferences.setMockInitialValues({
-      'reader_reading_stats_enabled': true,
-      'reading_stats_v1': jsonEncode({
-        'comicMeta': {
-          'comic-a': {
-            'name': '漫画A',
-            'tags': ['恋爱'],
-            'chapterImages': {'ch-1': 12},
-          },
-        },
-        'daily': {today: 12},
-        'comicTotalDurationSeconds': 5400, // 1 小时 30 分钟
-        'comicDurationDaily': {today: 1500}, // 今日 25 分钟
-        'novelMeta': {
-          'novel-a': {
-            'name': '小说A',
-            'tags': ['奇幻'],
-            'totalWords': 1000,
-            'chapters': {
-              'v1': {'0': today},
-            },
-          },
-        },
-        'novelDaily': {today: 1000},
-        'novelTotalDurationSeconds': 45, // 不足 1 分钟
-        'novelDurationDaily': {today: 45},
-      }),
-    });
-    ReaderSettings().resetPrefsCache();
-    await ReaderSettings().initFromPrefs(await SharedPreferences.getInstance());
-    ReadingStats.reloadFromPrefs();
 
     await tester.pumpWidget(_buildTestApp(const StatsPage()));
     await tester.pumpAndSettle();
 
-    final comicDuration = find.byKey(const ValueKey('stats-comic-duration'));
-    expect(
-      find.descendant(of: comicDuration, matching: find.text('1 小时 30 分')),
-      findsOneWidget,
+    await _showPageItem(
+      tester,
+      find.byKey(const ValueKey('stats-activity-card')),
     );
-    expect(
-      find.descendant(of: comicDuration, matching: find.text('今日 25 分钟')),
-      findsOneWidget,
+    await _tapVisible(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('stats-activity-view-toggle')),
+        matching: find.text('热力日历'),
+      ),
     );
 
-    final novelDuration = find.byKey(const ValueKey('stats-novel-duration'));
-    await _showPageItem(tester, novelDuration);
-    expect(
-      find.descendant(of: novelDuration, matching: find.text('<1 分钟')),
-      findsOneWidget,
+    final heatmapFinder = find.byType(HeatmapGrid);
+    expect(heatmapFinder, findsOneWidget);
+    final paintFinder = _heatmapPaintFinder(heatmapFinder);
+    final painter = _heatmapPainter(tester, heatmapFinder);
+    final todayCell = painter.cells.firstWhere((c) => c.dateKey == today);
+    final stride = painter.cellSize + painter.cellGap;
+    final topLeft = tester.getTopLeft(paintFinder);
+
+    await tester.tapAt(
+      topLeft +
+          Offset(
+            todayCell.week * stride + painter.cellSize / 2,
+            todayCell.row * stride + painter.cellSize / 2,
+          ),
     );
-    expect(
-      find.descendant(of: novelDuration, matching: find.text('今日 <1 分钟')),
-      findsOneWidget,
-    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(ValueKey('stats-day-bill-$today')), findsOneWidget);
+    expect(find.text('恋爱喜剧A'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'safe mode and Pica hideEntry hide pica works and sensitive tags',
+    (tester) async {
+      await _seedRichStats(includePica: true);
+      await tester.pumpWidget(_buildTestApp(const StatsPage()));
+      await tester.pumpAndSettle();
+
+      await _showPageItem(
+        tester,
+        find.byKey(const ValueKey('stats-top-works-card')),
+      );
+      expect(find.text('秘密本子X'), findsOneWidget);
+
+      // 开启安全展示模式后立刻隐匿哔咔作品与敏感标签
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('stats-safe-mode-action')),
+      );
+      expect(find.text('秘密本子X'), findsNothing);
+      expect(find.text('敏感标签Z'), findsNothing);
+      await _jumpToTop(tester);
+      expect(
+        find.byKey(const ValueKey('stats-safe-mode-banner')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'settings sheet updates goal mode and clears pica only without touching others',
+    (tester) async {
+      await _seedRichStats(includePica: true);
+      await tester.pumpWidget(_buildTestApp(const StatsPage()));
+      await tester.pumpAndSettle();
+
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('stats-settings-action')),
+      );
+      expect(find.byType(AppSheet), findsOneWidget);
+      expect(find.text('阅读统计设置'), findsOneWidget);
+
+      // 切换阅读目标模式到每周天数并持久化
+      await _tapVisible(
+        tester,
+        find.descendant(
+          of: find.byKey(const ValueKey('stats-goal-mode-selector')),
+          matching: find.text('每周天数'),
+        ),
+      );
+      expect((await ReadingStats.load()).config.goalMode, 'weekly');
+
+      // 仅清除哔咔统计，确认保留表站漫画与轻小说
+      final clearPica = find.byKey(const ValueKey('stats-pica-clear'));
+      await _tapVisible(tester, clearPica);
+      expect(find.text('清除哔咔阅读统计？'), findsOneWidget);
+      await _tapVisible(tester, find.widgetWithText(FilledButton, '清除'));
+
+      final after = await ReadingStats.load();
+      expect(after.comicMeta.containsKey('pica:secret-1'), isFalse);
+      expect(after.comicMeta.containsKey('comic-a'), isTrue);
+      expect(after.novelMeta.containsKey('novel-a'), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'share sheet enforces pica exclusion and copies sanitized prompt',
+    (tester) async {
+      String? copiedText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copiedText = (call.arguments as Map)['text'] as String?;
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      await _seedRichStats(includePica: true);
+      await tester.pumpWidget(_buildTestApp(const StatsPage()));
+      await tester.pumpAndSettle();
+
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('stats-share-action')),
+      );
+      expect(find.text('生成阅读报告卡片'), findsOneWidget);
+      final excludeSwitch = tester.widget<SwitchListTile>(
+        find.byKey(const ValueKey('stats-share-exclude-pica')),
+      );
+      expect(excludeSwitch.value, isTrue);
+
+      await _tapVisible(
+        tester,
+        find.byKey(const ValueKey('stats-share-copy-prompt')),
+      );
+      expect(copiedText, isNotNull);
+      expect(copiedText, contains('恋爱喜剧A'));
+      expect(copiedText, isNot(contains('秘密本子X')));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'handles narrow 320dp 2x text scale and wide 1200dp layout cleanly',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await _seedRichStats(novelWords: 123456789);
+      await tester.pumpWidget(_buildTestApp(const StatsPage()));
+      await tester.pumpAndSettle();
+
+      await _showPageItem(
+        tester,
+        find.byKey(const ValueKey('stats-accuracy-hint')),
+      );
+      expect(tester.takeException(), isNull);
+
+      // 切到宽屏双栏
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
+      await tester.pumpAndSettle();
+      await _jumpToTop(tester);
+      expect(find.byKey(const ValueKey('stats-hero-card')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

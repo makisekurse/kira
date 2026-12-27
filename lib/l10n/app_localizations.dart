@@ -9191,6 +9191,864 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已清理 {count} 条失效记录'**
   String favoriteImagesAuditBrokenRemoved(int count);
+
+  /// No description provided for @statsIncognitoTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本次阅读不计入统计'**
+  String get statsIncognitoTitle;
+
+  /// No description provided for @statsIncognitoSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅本次会话生效，退出阅读页后自动恢复'**
+  String get statsIncognitoSubtitle;
+
+  /// No description provided for @statsProfileSubtitleTodayStreak.
+  ///
+  /// In zh, this message translates to:
+  /// **'今日 {duration} · 连续 {days} 天'**
+  String statsProfileSubtitleTodayStreak(String duration, int days);
+
+  /// No description provided for @statsProfileSubtitleStreak.
+  ///
+  /// In zh, this message translates to:
+  /// **'已连续阅读 {days} 天'**
+  String statsProfileSubtitleStreak(int days);
+
+  /// No description provided for @statsDomainAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get statsDomainAll;
+
+  /// No description provided for @statsRangeDays7.
+  ///
+  /// In zh, this message translates to:
+  /// **'近 7 天'**
+  String get statsRangeDays7;
+
+  /// No description provided for @statsRangeDays30.
+  ///
+  /// In zh, this message translates to:
+  /// **'近 30 天'**
+  String get statsRangeDays30;
+
+  /// No description provided for @statsRangeYear.
+  ///
+  /// In zh, this message translates to:
+  /// **'今年'**
+  String get statsRangeYear;
+
+  /// No description provided for @statsRangeAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get statsRangeAll;
+
+  /// No description provided for @statsShareTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成阅读报告'**
+  String get statsShareTooltip;
+
+  /// No description provided for @statsSafeModeTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'安全展示模式'**
+  String get statsSafeModeTooltip;
+
+  /// No description provided for @statsSafeModeOnToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开启安全展示模式，隐藏哔咔与敏感内容'**
+  String get statsSafeModeOnToast;
+
+  /// No description provided for @statsSafeModeOffToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关闭安全展示模式'**
+  String get statsSafeModeOffToast;
+
+  /// No description provided for @statsSafeModeBanner.
+  ///
+  /// In zh, this message translates to:
+  /// **'安全展示模式已开启，敏感来源已隐藏'**
+  String get statsSafeModeBanner;
+
+  /// No description provided for @statsDeltaUp.
+  ///
+  /// In zh, this message translates to:
+  /// **'较上期 +{percent}%'**
+  String statsDeltaUp(int percent);
+
+  /// No description provided for @statsDeltaDown.
+  ///
+  /// In zh, this message translates to:
+  /// **'较上期 -{percent}%'**
+  String statsDeltaDown(int percent);
+
+  /// No description provided for @statsDeltaFlat.
+  ///
+  /// In zh, this message translates to:
+  /// **'较上期持平'**
+  String get statsDeltaFlat;
+
+  /// No description provided for @statsStreakLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'连续 {days} 天'**
+  String statsStreakLabel(int days);
+
+  /// No description provided for @statsLongestStreak.
+  ///
+  /// In zh, this message translates to:
+  /// **'最长 {days} 天'**
+  String statsLongestStreak(int days);
+
+  /// No description provided for @statsShieldBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'休刊护盾 ×{count}'**
+  String statsShieldBadge(int count);
+
+  /// No description provided for @statsShieldInfoTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'富坚休刊护盾'**
+  String get statsShieldInfoTitle;
+
+  /// No description provided for @statsShieldInfoBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'每连续阅读 7 天自动积攒 1 张休刊护盾（最多保留 2 张）。偶发漏读 1 天时会自动消耗护盾，保住你的连读纪录。当前剩余 {available} 张，本次连读已触发 {used} 次。'**
+  String statsShieldInfoBody(int available, int used);
+
+  /// No description provided for @statsGoalDailyLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'今日目标'**
+  String get statsGoalDailyLabel;
+
+  /// No description provided for @statsGoalWeeklyLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'本周目标'**
+  String get statsGoalWeeklyLabel;
+
+  /// No description provided for @statsGoalDaysProgress.
+  ///
+  /// In zh, this message translates to:
+  /// **'{done}/{target} 天'**
+  String statsGoalDaysProgress(int done, int target);
+
+  /// No description provided for @statsGoalMinutesTarget.
+  ///
+  /// In zh, this message translates to:
+  /// **'/ {minutes}分'**
+  String statsGoalMinutesTarget(int minutes);
+
+  /// No description provided for @statsEquivalentManga.
+  ///
+  /// In zh, this message translates to:
+  /// **'≈ {volumes} 卷单行本'**
+  String statsEquivalentManga(String volumes);
+
+  /// No description provided for @statsEquivalentNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'≈ {books} 本轻小说'**
+  String statsEquivalentNovel(String books);
+
+  /// No description provided for @statsReadingSpeedPages.
+  ///
+  /// In zh, this message translates to:
+  /// **'{speed} 页/时'**
+  String statsReadingSpeedPages(int speed);
+
+  /// No description provided for @statsReadingSpeedWords.
+  ///
+  /// In zh, this message translates to:
+  /// **'{speed} 字/分'**
+  String statsReadingSpeedWords(int speed);
+
+  /// No description provided for @statsActiveDays.
+  ///
+  /// In zh, this message translates to:
+  /// **'活跃 {days} 天'**
+  String statsActiveDays(int days);
+
+  /// No description provided for @statsLegacyMixedPicaHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'升级前历史总时长与热力图未区分来源，已隐藏全部哔咔作品与标签；新记录已完全分桶隔离。'**
+  String get statsLegacyMixedPicaHint;
+
+  /// No description provided for @statsPurePicaHiddenTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'敏感来源数据已隐藏'**
+  String get statsPurePicaHiddenTitle;
+
+  /// No description provided for @statsPurePicaHiddenSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前开启了隐藏哔咔或安全展示模式，相关记录不会在此显示。'**
+  String get statsPurePicaHiddenSubtitle;
+
+  /// No description provided for @statsChartModeTrend.
+  ///
+  /// In zh, this message translates to:
+  /// **'趋势图'**
+  String get statsChartModeTrend;
+
+  /// No description provided for @statsChartModeHeatmap.
+  ///
+  /// In zh, this message translates to:
+  /// **'热力日历'**
+  String get statsChartModeHeatmap;
+
+  /// No description provided for @statsMetricDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'时长'**
+  String get statsMetricDuration;
+
+  /// No description provided for @statsMetricPages.
+  ///
+  /// In zh, this message translates to:
+  /// **'页数'**
+  String get statsMetricPages;
+
+  /// No description provided for @statsMetricWords.
+  ///
+  /// In zh, this message translates to:
+  /// **'字数'**
+  String get statsMetricWords;
+
+  /// No description provided for @statsHeatmapWeeks13.
+  ///
+  /// In zh, this message translates to:
+  /// **'近 3 月'**
+  String get statsHeatmapWeeks13;
+
+  /// No description provided for @statsHeatmapWeeks26.
+  ///
+  /// In zh, this message translates to:
+  /// **'近半年'**
+  String get statsHeatmapWeeks26;
+
+  /// No description provided for @statsHeatmapWeeks53.
+  ///
+  /// In zh, this message translates to:
+  /// **'近一年'**
+  String get statsHeatmapWeeks53;
+
+  /// No description provided for @statsTrendScrubHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'按住或滑动图表查看每日详情'**
+  String get statsTrendScrubHint;
+
+  /// No description provided for @statsTrendEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'该时段暂无阅读记录'**
+  String get statsTrendEmpty;
+
+  /// No description provided for @statsDayBillTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'{date} 阅读账单'**
+  String statsDayBillTitle(String date);
+
+  /// No description provided for @statsDayBillEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'这一天没有留下阅读记录'**
+  String get statsDayBillEmpty;
+
+  /// No description provided for @statsDayBillLegacyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'该历史日期暂无单部作品明细，仅展示当日总计'**
+  String get statsDayBillLegacyHint;
+
+  /// No description provided for @statsDayBillOtherBucket.
+  ///
+  /// In zh, this message translates to:
+  /// **'其他零散阅读'**
+  String get statsDayBillOtherBucket;
+
+  /// No description provided for @statsTapHeatmapHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击任意日期格查看当日阅读账单'**
+  String get statsTapHeatmapHint;
+
+  /// No description provided for @statsTopWorksTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'常读作品'**
+  String get statsTopWorksTitle;
+
+  /// No description provided for @statsTopWorksViewAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部 ({count})'**
+  String statsTopWorksViewAll(int count);
+
+  /// No description provided for @statsTopWorksPeriodApprox.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前周期跨度超过近 180 天明细窗口，排行按累计数据统计'**
+  String get statsTopWorksPeriodApprox;
+
+  /// No description provided for @statsTopWorksEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无作品排行数据'**
+  String get statsTopWorksEmpty;
+
+  /// No description provided for @statsSourceDistribution.
+  ///
+  /// In zh, this message translates to:
+  /// **'来源分布'**
+  String get statsSourceDistribution;
+
+  /// No description provided for @statsSourceOnlineComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'在线漫画'**
+  String get statsSourceOnlineComic;
+
+  /// No description provided for @statsSourcePica.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔'**
+  String get statsSourcePica;
+
+  /// No description provided for @statsSourceLocalComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地漫画'**
+  String get statsSourceLocalComic;
+
+  /// No description provided for @statsSourceOnlineNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'在线轻小说'**
+  String get statsSourceOnlineNovel;
+
+  /// No description provided for @statsSourceLocalNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地轻小说'**
+  String get statsSourceLocalNovel;
+
+  /// No description provided for @statsTopAuthorsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'最爱作者'**
+  String get statsTopAuthorsTitle;
+
+  /// No description provided for @statsAuthorWorksCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 部作品'**
+  String statsAuthorWorksCount(int count);
+
+  /// No description provided for @statsWorkSummaryComic.
+  ///
+  /// In zh, this message translates to:
+  /// **'{chapters} 话 · {pages} 页'**
+  String statsWorkSummaryComic(int chapters, int pages);
+
+  /// No description provided for @statsWorkSummaryNovel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{chapters} 章 · {words} 字'**
+  String statsWorkSummaryNovel(int chapters, String words);
+
+  /// No description provided for @statsTagSortDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'按时长'**
+  String get statsTagSortDuration;
+
+  /// No description provided for @statsTagSortCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'按章节'**
+  String get statsTagSortCount;
+
+  /// No description provided for @statsTagViewList.
+  ///
+  /// In zh, this message translates to:
+  /// **'列表'**
+  String get statsTagViewList;
+
+  /// No description provided for @statsTagViewRadar.
+  ///
+  /// In zh, this message translates to:
+  /// **'雷达'**
+  String get statsTagViewRadar;
+
+  /// No description provided for @statsTagRadarMinHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'累计满 3 个不同题材后解锁偏好雷达图'**
+  String get statsTagRadarMinHint;
+
+  /// No description provided for @statsTagMetaWithDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'{works} 部 · {chapters} 话 · {duration}'**
+  String statsTagMetaWithDuration(int works, int chapters, String duration);
+
+  /// No description provided for @statsTagMetaNoDuration.
+  ///
+  /// In zh, this message translates to:
+  /// **'{works} 部 · {chapters} 话'**
+  String statsTagMetaNoDuration(int works, int chapters);
+
+  /// No description provided for @statsTagSheetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'题材：{tag}'**
+  String statsTagSheetTitle(String tag);
+
+  /// No description provided for @statsTagSearchAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'去搜索页探索'**
+  String get statsTagSearchAction;
+
+  /// No description provided for @statsRhythmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读节律与画像'**
+  String get statsRhythmTitle;
+
+  /// No description provided for @statsRhythmAllTimeBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'累计习惯'**
+  String get statsRhythmAllTimeBadge;
+
+  /// No description provided for @statsClockIdleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击或沿钟盘滑动查看各时段分布'**
+  String get statsClockIdleHint;
+
+  /// No description provided for @statsClockEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始阅读后将绘制你的 24 小时作息钟'**
+  String get statsClockEmpty;
+
+  /// No description provided for @statsWeekdayTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'周内活跃节律'**
+  String get statsWeekdayTitle;
+
+  /// No description provided for @statsDigestionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地囤货与清坑'**
+  String get statsDigestionTitle;
+
+  /// No description provided for @statsDigestionOfflineBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'100% 离线'**
+  String get statsDigestionOfflineBadge;
+
+  /// No description provided for @statsDigestionUnread.
+  ///
+  /// In zh, this message translates to:
+  /// **'待读 {count}'**
+  String statsDigestionUnread(int count);
+
+  /// No description provided for @statsDigestionReading.
+  ///
+  /// In zh, this message translates to:
+  /// **'在读 {count}'**
+  String statsDigestionReading(int count);
+
+  /// No description provided for @statsDigestionCompleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已读完 {count}'**
+  String statsDigestionCompleted(int count);
+
+  /// No description provided for @statsDigestionEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无离线下载囤货，下载后的漫画与轻小说会在此统计消化进度'**
+  String get statsDigestionEmpty;
+
+  /// No description provided for @statsAbandonedTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'弃坑预警（超过 30 天未翻开 · {count} 部）'**
+  String statsAbandonedTitle(int count);
+
+  /// No description provided for @statsInactiveDays.
+  ///
+  /// In zh, this message translates to:
+  /// **'{days} 天未看'**
+  String statsInactiveDays(int days);
+
+  /// No description provided for @statsRandomPickButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'随机翻牌一本吃灰作品'**
+  String get statsRandomPickButton;
+
+  /// No description provided for @statsRandomPickAnother.
+  ///
+  /// In zh, this message translates to:
+  /// **'换一本'**
+  String get statsRandomPickAnother;
+
+  /// No description provided for @statsRandomPickOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'立即查看'**
+  String get statsRandomPickOpen;
+
+  /// No description provided for @statsRandomPickEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'太棒了，当前没有积灰待清的作品！'**
+  String get statsRandomPickEmpty;
+
+  /// No description provided for @statsMilestonesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读里程碑'**
+  String get statsMilestonesTitle;
+
+  /// No description provided for @statsMilestonesUnlockedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已解锁 {unlocked}/{total}'**
+  String statsMilestonesUnlockedCount(int unlocked, int total);
+
+  /// No description provided for @statsMilestoneHeroWork.
+  ///
+  /// In zh, this message translates to:
+  /// **'功臣作品：{name}'**
+  String statsMilestoneHeroWork(String name);
+
+  /// No description provided for @statsMilestoneUnlockedTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'已达成'**
+  String get statsMilestoneUnlockedTag;
+
+  /// No description provided for @statsPreviewBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'示例效果'**
+  String get statsPreviewBadge;
+
+  /// No description provided for @statsOnboardingHeadline.
+  ///
+  /// In zh, this message translates to:
+  /// **'记录每一次沉浸二次元的瞬间'**
+  String get statsOnboardingHeadline;
+
+  /// No description provided for @statsOnboardingPoint1.
+  ///
+  /// In zh, this message translates to:
+  /// **'漫画与轻小说时长、页数、字数一体化统计与趋势曲线'**
+  String get statsOnboardingPoint1;
+
+  /// No description provided for @statsOnboardingPoint2.
+  ///
+  /// In zh, this message translates to:
+  /// **'热力图下钻当日账单、24h 作息画像与本地清坑仪'**
+  String get statsOnboardingPoint2;
+
+  /// No description provided for @statsOnboardingPoint3.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持隐私脱敏报告分享与里程碑，纯本地零上传'**
+  String get statsOnboardingPoint3;
+
+  /// No description provided for @statsEmptyHeadline.
+  ///
+  /// In zh, this message translates to:
+  /// **'开始记录你的第一页故事'**
+  String get statsEmptyHeadline;
+
+  /// No description provided for @statsEmptySubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开任意漫画或轻小说，阅读时长、趋势图与口味画像就会在这里生长。'**
+  String get statsEmptySubtitle;
+
+  /// No description provided for @statsEmptyGoHome.
+  ///
+  /// In zh, this message translates to:
+  /// **'去首页逛逛'**
+  String get statsEmptyGoHome;
+
+  /// No description provided for @statsEmptyResume.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续上次阅读'**
+  String get statsEmptyResume;
+
+  /// No description provided for @statsGoalSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读目标'**
+  String get statsGoalSectionTitle;
+
+  /// No description provided for @statsGoalEnableTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启目标进度环'**
+  String get statsGoalEnableTitle;
+
+  /// No description provided for @statsGoalModeDaily.
+  ///
+  /// In zh, this message translates to:
+  /// **'每日时长'**
+  String get statsGoalModeDaily;
+
+  /// No description provided for @statsGoalModeWeekly.
+  ///
+  /// In zh, this message translates to:
+  /// **'每周天数'**
+  String get statsGoalModeWeekly;
+
+  /// No description provided for @statsGoalMinutesValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'每日目标：{minutes} 分钟'**
+  String statsGoalMinutesValue(int minutes);
+
+  /// No description provided for @statsGoalDaysValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'每周目标：{days} 天'**
+  String statsGoalDaysValue(int days);
+
+  /// No description provided for @statsPrivacySectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'哔咔隐私脱敏口径'**
+  String get statsPrivacySectionTitle;
+
+  /// No description provided for @statsPrivacyFullTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'彻底隐身（推荐）'**
+  String get statsPrivacyFullTitle;
+
+  /// No description provided for @statsPrivacyFullDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏哔咔或安全模式下，同时隐藏哔咔时长、热力图与作品'**
+  String get statsPrivacyFullDesc;
+
+  /// No description provided for @statsPrivacyDurationOnlyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅计入总时长'**
+  String get statsPrivacyDurationOnlyTitle;
+
+  /// No description provided for @statsPrivacyDurationOnlyDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'保留在总时长与趋势中，但隐藏哔咔作品名、封面与标签'**
+  String get statsPrivacyDurationOnlyDesc;
+
+  /// No description provided for @statsClearPicaButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅清除哔咔统计'**
+  String get statsClearPicaButton;
+
+  /// No description provided for @statsClearPicaConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除哔咔阅读统计？'**
+  String get statsClearPicaConfirmTitle;
+
+  /// No description provided for @statsClearPicaConfirmContent.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除全部哔咔作品、分桶时长与日活记录，不影响表站漫画与轻小说统计，此操作不可恢复。'**
+  String get statsClearPicaConfirmContent;
+
+  /// No description provided for @statsClearAllButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除全部阅读统计'**
+  String get statsClearAllButton;
+
+  /// No description provided for @statsClearAllConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除全部阅读统计？'**
+  String get statsClearAllConfirmTitle;
+
+  /// No description provided for @statsClearAllConfirmContent.
+  ///
+  /// In zh, this message translates to:
+  /// **'将删除漫画、轻小说与哔咔的全部本地统计数据，此操作不可恢复。'**
+  String get statsClearAllConfirmContent;
+
+  /// No description provided for @statsClearedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清除统计数据'**
+  String get statsClearedToast;
+
+  /// No description provided for @statsShareTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成阅读报告卡片'**
+  String get statsShareTitle;
+
+  /// No description provided for @statsShareThemeSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'海报风格'**
+  String get statsShareThemeSection;
+
+  /// No description provided for @statsShareThemeMonet.
+  ///
+  /// In zh, this message translates to:
+  /// **'主题莫奈'**
+  String get statsShareThemeMonet;
+
+  /// No description provided for @statsShareThemeMidnight.
+  ///
+  /// In zh, this message translates to:
+  /// **'暗夜鎏金'**
+  String get statsShareThemeMidnight;
+
+  /// No description provided for @statsShareThemePaper.
+  ///
+  /// In zh, this message translates to:
+  /// **'杂志暖白'**
+  String get statsShareThemePaper;
+
+  /// No description provided for @statsShareBgSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'氛围背景'**
+  String get statsShareBgSection;
+
+  /// No description provided for @statsShareBgGradient.
+  ///
+  /// In zh, this message translates to:
+  /// **'纯色渐变'**
+  String get statsShareBgGradient;
+
+  /// No description provided for @statsShareBgTopCover.
+  ///
+  /// In zh, this message translates to:
+  /// **'Top 1 封面'**
+  String get statsShareBgTopCover;
+
+  /// No description provided for @statsShareBgFavorite.
+  ///
+  /// In zh, this message translates to:
+  /// **'收藏名场面'**
+  String get statsShareBgFavorite;
+
+  /// No description provided for @statsSharePrivacySection.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出前隐私脱敏确认'**
+  String get statsSharePrivacySection;
+
+  /// No description provided for @statsShareExcludePica.
+  ///
+  /// In zh, this message translates to:
+  /// **'排除哔咔作品与敏感标签'**
+  String get statsShareExcludePica;
+
+  /// No description provided for @statsShareHideWorks.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏全部作品名与封面（仅晒数字）'**
+  String get statsShareHideWorks;
+
+  /// No description provided for @statsSharePickWorksHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'勾选需要临时剔除的作品'**
+  String get statsSharePickWorksHint;
+
+  /// No description provided for @statsShareQuoteRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'换一句'**
+  String get statsShareQuoteRefresh;
+
+  /// No description provided for @statsShareQuoteFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'愿你在每一格分镜与每一行文字里，遇见心动的远方。'**
+  String get statsShareQuoteFallback;
+
+  /// No description provided for @statsShareSaveImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存长图'**
+  String get statsShareSaveImage;
+
+  /// No description provided for @statsShareSystemShare.
+  ///
+  /// In zh, this message translates to:
+  /// **'分享图片'**
+  String get statsShareSystemShare;
+
+  /// No description provided for @statsShareCopyPrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制脱敏阅读档案 Prompt'**
+  String get statsShareCopyPrompt;
+
+  /// No description provided for @statsSharePromptCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制脱敏阅读档案 Prompt，可粘贴至任意 AI 生成年鉴与推书'**
+  String get statsSharePromptCopied;
+
+  /// No description provided for @statsShareSavedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'阅读报告已保存'**
+  String get statsShareSavedToast;
+
+  /// No description provided for @statsSharePermissionDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授予相册写入权限，无法保存图片'**
+  String get statsSharePermissionDenied;
+
+  /// No description provided for @statsShareExportFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成图片失败：{error}'**
+  String statsShareExportFailed(String error);
+
+  /// No description provided for @statsSharePosterWatermark.
+  ///
+  /// In zh, this message translates to:
+  /// **'Kira · 本地阅读报告'**
+  String get statsSharePosterWatermark;
 }
 
 class _AppLocalizationsDelegate

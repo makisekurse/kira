@@ -6,12 +6,16 @@ class _ReaderSettingsPanel extends StatefulWidget {
   final VoidCallback onOpenQualityPanel;
   final bool isPicaComic;
   final VoidCallback? onPicaQualityChanged;
+  final bool statsIncognito;
+  final ValueChanged<bool>? onStatsIncognitoChanged;
   const _ReaderSettingsPanel({
     required this.onChanged,
     required this.onAutoScrollVisibilityChanged,
     required this.onOpenQualityPanel,
     this.isPicaComic = false,
     this.onPicaQualityChanged,
+    this.statsIncognito = false,
+    this.onStatsIncognitoChanged,
   });
 
   @override
@@ -22,6 +26,15 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
   final _user = UserManager();
   final _pica = PicaSettings();
   bool _isDraggingBrightness = false;
+  late bool _statsIncognito = widget.statsIncognito;
+
+  @override
+  void didUpdateWidget(covariant _ReaderSettingsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.statsIncognito != widget.statsIncognito) {
+      _statsIncognito = widget.statsIncognito;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +97,25 @@ class _ReaderSettingsPanelState extends State<_ReaderSettingsPanel> {
                     },
                   ),
                 ),
+                if (ReadingStats.isEnabled &&
+                    widget.onStatsIncognitoChanged != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  SettingsSection(
+                    key: const ValueKey('reader-stats-incognito-card'),
+                    child: SwitchListTile.adaptive(
+                      key: const ValueKey('reader-stats-incognito-switch'),
+                      contentPadding: EdgeInsets.zero,
+                      secondary: const Icon(Icons.visibility_off_outlined),
+                      title: Text(l10n.statsIncognitoTitle),
+                      subtitle: Text(l10n.statsIncognitoSubtitle),
+                      value: _statsIncognito,
+                      onChanged: (value) {
+                        setState(() => _statsIncognito = value);
+                        widget.onStatsIncognitoChanged!(value);
+                      },
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

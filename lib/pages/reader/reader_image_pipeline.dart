@@ -9,18 +9,6 @@ extension _ReaderImagePipeline on _ReaderPageState {
         timeoutSeconds: seconds,
         onLoadCompleted: (url, elapsed) {
           ImageLoadStats().record(elapsed);
-          final owner = _statsImageOwnerByUrl[url];
-          if (owner != null) {
-            final meta = _statsComicMetaByPath[owner.pathWord];
-            unawaited(
-              ReadingStats.recordImageLoad(
-                pathWord: owner.pathWord,
-                chapterUuid: owner.chapterUuid,
-                comicName: meta?.name,
-                tags: meta?.tags,
-              ),
-            );
-          }
         },
       );
       _ReaderPageState._cachedImageManagerTimeout = seconds;
@@ -236,7 +224,9 @@ extension _ReaderImagePipeline on _ReaderPageState {
     _imageNaturalSizes.remove(source);
     _imageNaturalSizes[source] = size;
     _typicalAspectRatioDirty = true;
-    _failedImageSources.remove(source);
+    if (_failedImageSources.remove(source)) {
+      _evaluateVisibleComicPagesForStats();
+    }
     if (_imageNaturalSizes.length > _ReaderPageState._maxImageNaturalSizes) {
       final activeSources = <String>{for (final ch in _chain) ...ch.contents};
       while (_imageNaturalSizes.length >

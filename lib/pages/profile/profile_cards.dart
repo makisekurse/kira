@@ -217,6 +217,18 @@ extension _ProfileCards on _ProfilePageState {
           onTap: () => context.pushNamed(AppRoutes.bookmarks),
         ),
         ListTile(
+          key: const ValueKey('profile-stats-entry'),
+          leading: const _SettingIcon(icon: Icons.bar_chart_rounded),
+          title: Text(l10n.statsTitle),
+          subtitle: _statsEntrySubtitle(l10n, tt, cs),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            await context.pushNamed(AppRoutes.stats);
+            if (!mounted) return;
+            unawaited(_loadStatsSummary());
+          },
+        ),
+        ListTile(
           key: const ValueKey('profile-favorite-images-entry'),
           leading: const _SettingIcon(icon: Icons.photo_library_outlined),
           title: Text(l10n.favoriteImagesTitle),
@@ -226,8 +238,9 @@ extension _ProfileCards on _ProfilePageState {
                     _favoriteImages.imageCount,
                     formatStorageBytes(_favoriteImages.totalBytes),
                   ),
-                  style: AppTypography.meta(tt)
-                      ?.copyWith(color: cs.onSurfaceVariant),
+                  style: AppTypography.meta(
+                    tt,
+                  )?.copyWith(color: cs.onSurfaceVariant),
                 )
               : null,
           trailing: const Icon(Icons.chevron_right),
@@ -240,8 +253,9 @@ extension _ProfileCards on _ProfilePageState {
           subtitle: cacheBytes != null && cacheBytes > 0
               ? Text(
                   formatStorageBytes(cacheBytes),
-                  style: AppTypography.meta(tt)
-                      ?.copyWith(color: cs.onSurfaceVariant),
+                  style: AppTypography.meta(
+                    tt,
+                  )?.copyWith(color: cs.onSurfaceVariant),
                 )
               : null,
           trailing: const Icon(Icons.chevron_right),
@@ -257,19 +271,55 @@ extension _ProfileCards on _ProfilePageState {
     );
   }
 
-  /// 第三块设置卡片（最底栏）：阅读统计 / 离线资源包导入导出 / 通知中心 / 关于。
+  Widget? _statsEntrySubtitle(
+    AppLocalizations l10n,
+    TextTheme tt,
+    ColorScheme cs,
+  ) {
+    final summary = _statsSummary;
+    if (summary == null || !summary.enabled) return null;
+    final hasToday = summary.todayDurationSeconds > 0;
+    final hasStreak = summary.currentStreakDays > 0;
+    if (!hasToday && !hasStreak) return null;
+    final String text;
+    if (hasToday && hasStreak) {
+      text = l10n.statsProfileSubtitleTodayStreak(
+        _formatStatsDuration(l10n, summary.todayDurationSeconds),
+        summary.currentStreakDays,
+      );
+    } else if (hasToday) {
+      text = l10n.statsTodayDuration(
+        _formatStatsDuration(l10n, summary.todayDurationSeconds),
+      );
+    } else {
+      text = l10n.statsProfileSubtitleStreak(summary.currentStreakDays);
+    }
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppTypography.meta(tt)?.copyWith(color: cs.onSurfaceVariant),
+    );
+  }
+
+  String _formatStatsDuration(AppLocalizations l10n, int seconds) {
+    if (seconds <= 0) return l10n.statsDurationMinutes(0);
+    if (seconds < 60) return l10n.statsDurationLessThanMinute;
+    final totalMinutes = seconds ~/ 60;
+    if (totalMinutes < 60) return l10n.statsDurationMinutes(totalMinutes);
+    final hours = totalMinutes ~/ 60;
+    final remMinutes = totalMinutes % 60;
+    if (remMinutes == 0) return l10n.statsDurationHours(hours);
+    return l10n.statsDurationHoursMinutes(hours, remMinutes);
+  }
+
+  /// 第三块设置卡片（最底栏）：离线资源包导入导出 / 通知中心 / 关于。
   Widget _buildAboutCard() {
     final l10n = AppLocalizations.of(context)!;
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     return SettingTileGroup(
       children: [
-        ListTile(
-          leading: const _SettingIcon(icon: Icons.bar_chart_rounded),
-          title: Text(l10n.statsTitle),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.pushNamed(AppRoutes.stats),
-        ),
         ListTile(
           key: const ValueKey('profile-offline-transfer-entry'),
           leading: const _SettingIcon(icon: Icons.swap_horiz_rounded),

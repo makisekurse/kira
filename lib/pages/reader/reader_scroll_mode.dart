@@ -92,11 +92,14 @@ extension _ReaderScrollMode on _ReaderPageState {
     }
 
     if (bestImageIndex == null) return;
+    _evaluateVisibleComicPagesForStats();
     final page = bestImageIndex + 1;
     if (page < 1 || page > imageCount) return;
     if (page == _currentPage) return;
 
-    _durationTracker.markActivity();
+    if (!(_autoScrollEnabled && _autoScrollActive)) {
+      _durationTracker.markActivity();
+    }
     _setState(() => _currentPage = page);
     _saveReadingHistory();
     _preloadImages(page - 1);
@@ -129,10 +132,13 @@ extension _ReaderScrollMode on _ReaderPageState {
       }
     }
     if (bestChapterIndex == null || bestLocalIndex == null) return;
+    _evaluateVisibleComicPagesForStats();
     final chapterChanged = _syncActiveChapterFromGlobal(bestChapterIndex);
     final page = bestLocalIndex + 1;
     if (page == _currentPage && !chapterChanged) return;
-    _durationTracker.markActivity();
+    if (!(_autoScrollEnabled && _autoScrollActive)) {
+      _durationTracker.markActivity();
+    }
     _currentPage = page;
     _saveReadingHistory();
     _preloadChainImages(bestChapterIndex, bestLocalIndex);

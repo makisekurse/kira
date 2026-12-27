@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kira/utils/reading_stats.dart';
+import 'package:kira/utils/reading_stats_analytics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 阅读统计存储的单元测试。
@@ -343,6 +344,217 @@ void main() {
       now = now.add(const Duration(seconds: 45, milliseconds: 400));
       await tracker.dispose();
       expect(recorded, [1, 300, 46]);
+    });
+
+    test('跨零点与休眠截断按真实区间归账，不误记到唤醒时刻', () async {
+      var now = DateTime(2026, 10, 4, 23, 58);
+      final intervals = <({int sec, DateTime start, DateTime end})>[];
+      final tracker = ReadingDurationTracker(
+        isNovel: false,
+        idleTimeout: const Duration(minutes: 3),
+        flushInterval: const Duration(hours: 1),
+        clock: () => now,
+        onRecordInterval: (sec, start, end) async =>
+            intervals.add((sec: sec, start: start, end: end)),
+      );
+      tracker.setActive(true);
+      // 模拟次日早 8 点唤醒：应截断在 00:01（跨昨日 23:58..00:00 与今日 00:00..00:01）
+      now = DateTime(2026, 10, 5, 8);
+      await tracker.flush();
+      expect(intervals, hasLength(1));
+      expect(intervals.single.sec, 180);
+      expect(intervals.single.start, DateTime(2026, 10, 4, 23, 58));
+      expect(intervals.single.end, DateTime(2026, 10, 5, 0, 1));
+      expect(tracker.isIdle, isTrue);
+
+      await ReadingStats.recordReadingDuration(
+        seconds: intervals.single.sec,
+        isNovel: false,
+        startedAt: intervals.single.start,
+        recordedAt: intervals.single.end,
+        pathWord: 'comic-midnight',
+      );
+      final snap = await ReadingStats.load();
+      expect(snap.comicDurationDaily['2026-10-04'], 120);
+      expect(snap.comicDurationDaily['2026-10-05'], 60);
+      expect(snap.comicHourlySec[23], 120);
+      expect(snap.comicHourlySec[0], 60);
+      expect(
+        snap
+            .dailyWorks['2026-10-04']!
+            .comics['comic-midnight']!
+            .durationSeconds,
+        120,
+      );
+      expect(
+        snap
+            .dailyWorks['2026-10-05']!
+            .comics['comic-midnight']!
+            .durationSeconds,
+        60,
+      );
+    });
+  });
+
+  group('Schema v2 可见页去重、哔咔分桶、配置与分析引擎', () {
+    test('recordComicPageVisible 同日去重、隔天重计且完整覆盖离线/哔咔独立分桶', () async {
+      final day1 = DateTime(2026, 10, 10, 22);
+      final day2 = DateTime(2026, 10, 11, 9);
+      await ReadingStats.recordComicPageVisible(
+        pathWord: 'local-comic',
+        chapterUuid: 'ch-1',
+        pageIndex: 0,
+        comicName: '离线漫画',
+        tags: const ['冒险'],
+        authors: const ['作者甲'],
+        source: 'local',
+        readAt: day1,
+      );
+      // 同日同页重复停留不累加
+      await ReadingStats.recordComicPageVisible(
+        pathWord: 'local-comic',
+        chapterUuid: 'ch-1',
+        pageIndex: 0,
+        readAt: day1,
+      );
+      // 隔天同页重新计入
+      await ReadingStats.recordComicPageVisible(
+        pathWord: 'local-comic',
+        chapterUuid: 'ch-1',
+        pageIndex: 0,
+        readAt: day2,
+      );
+      // 哔咔漫画走独立 pica* 分桶，绝不混入表站 daily
+      await ReadingStats.recordComicPageVisible(
+        pathWord: 'pica:abc123',
+        chapterUuid: 'pica:abc123:ep:1',
+        pageIndex: 0,
+        comicName: '隐私漫画',
+        tags: const ['私密标签'],
+        readAt: day1,
+      );
+      await ReadingStats.recordReadingDuration(
+        seconds: 600,
+        isNovel: false,
+        startedAt: DateTime(2026, 10, 10, 22),
+        recordedAt: DateTime(2026, 10, 10, 22, 10),
+        pathWord: 'pica:abc123',
+      );
+
+      final snap = await ReadingStats.load();
+      expect(snap.daily['2026-10-10'], 1);
+      expect(snap.daily['2026-10-11'], 1);
+      expect(snap.picaDaily['2026-10-10'], 1);
+      expect(snap.picaTotalDurationSeconds, 600);
+      expect(snap.comicTotalDurationSeconds, 0);
+      expect(snap.comicMeta['local-comic']!.source, 'local');
+      expect(snap.comicMeta['local-comic']!.authors, ['作者甲']);
+      expect(snap.comicMeta['pica:abc123']!.source, 'pica');
+
+      // 独立清空哔咔不影响表站/本地漫画
+      await ReadingStats.clear(picaOnly: true);
+      final afterPicaClear = await ReadingStats.load();
+      expect(afterPicaClear.comicMeta.containsKey('pica:abc123'), isFalse);
+      expect(afterPicaClear.picaDaily, isEmpty);
+      expect(afterPicaClear.picaTotalDurationSeconds, 0);
+      expect(afterPicaClear.comicMeta.containsKey('local-comic'), isTrue);
+    });
+
+    test('dailyWorks 单日超 30 部自动归并 _other 且 updateConfig 持久化', () async {
+      final day = DateTime(2026, 10, 12, 20);
+      for (var i = 0; i < 35; i++) {
+        await ReadingStats.recordComicPageVisible(
+          pathWord: 'c-$i',
+          chapterUuid: 'ch-$i',
+          pageIndex: 0,
+          readAt: day,
+        );
+      }
+      await ReadingStats.updateConfig(
+        goalMode: ReadingStatsConfig.goalModeWeekly,
+        dailyGoalMinutes: 45,
+        weeklyGoalDays: 5,
+        picaPrivacyMode: ReadingStatsConfig.picaPrivacyDurationOnly,
+      );
+      final snap = await ReadingStats.load();
+      final dayWorks = snap.dailyWorks['2026-10-12']!;
+      expect(dayWorks.comics.length, lessThanOrEqualTo(30));
+      expect(dayWorks.comics.containsKey(DailyWorksDay.otherBucketKey), isTrue);
+      expect(snap.config.goalMode, ReadingStatsConfig.goalModeWeekly);
+      expect(snap.config.dailyGoalMinutes, 45);
+      expect(snap.config.weeklyGoalDays, 5);
+      expect(
+        snap.config.picaPrivacyMode,
+        ReadingStatsConfig.picaPrivacyDurationOnly,
+      );
+    });
+
+    test('StatsViewData 正确处理哔咔隐身、休刊护盾与脱敏 Prompt', () async {
+      final base = DateTime(2026, 10, 1, 23);
+      // 连续 7 天（10/1..10/7）攒 1 张休刊护盾，漏 10/8 一天，10/9 回归保住连击
+      for (var d = 0; d < 7; d++) {
+        final t = base.add(Duration(days: d));
+        await ReadingStats.recordComicPageVisible(
+          pathWord: 'safe-comic',
+          chapterUuid: 'ch-$d',
+          pageIndex: 0,
+          comicName: '表站神作',
+          tags: const ['奇幻'],
+          authors: const ['老师A'],
+          readAt: t,
+        );
+        await ReadingStats.recordReadingDuration(
+          seconds: 900,
+          isNovel: false,
+          startedAt: t,
+          recordedAt: t.add(const Duration(minutes: 15)),
+          pathWord: 'safe-comic',
+        );
+      }
+      final day9 = DateTime(2026, 10, 9, 23);
+      await ReadingStats.recordComicPageVisible(
+        pathWord: 'safe-comic',
+        chapterUuid: 'ch-9',
+        pageIndex: 0,
+        readAt: day9,
+      );
+      await ReadingStats.recordComicPageVisible(
+        pathWord: 'pica:secret',
+        chapterUuid: 'pica:secret:ep:1',
+        pageIndex: 0,
+        comicName: '绝密本子',
+        tags: const ['里番标签'],
+        readAt: day9,
+      );
+      await ReadingStats.recordReadingDuration(
+        seconds: 1200,
+        isNovel: false,
+        startedAt: day9,
+        recordedAt: day9.add(const Duration(minutes: 20)),
+        pathWord: 'pica:secret',
+      );
+
+      final snap = await ReadingStats.load();
+      final hiddenView = StatsViewData.compute(
+        snapshot: snap,
+        domain: StatsDomain.all,
+        range: StatsRange.days30,
+        privacy: const StatsPrivacyContext(hidePicaEntry: true),
+        now: day9,
+      );
+      expect(hiddenView.totalDurationSeconds, 7 * 900);
+      expect(
+        hiddenView.topWorks.any((w) => w.pathWord == 'pica:secret'),
+        isFalse,
+      );
+      expect(hiddenView.topTagsByDuration.map((t) => t.name), ['奇幻']);
+      expect(hiddenView.currentStreakDays, 8);
+      expect(hiddenView.autoShieldDates, ['2026-10-08']);
+      expect(hiddenView.topAuthors.single.name, '老师A');
+
+      final prompt = buildSanitizedAiPrompt(viewData: hiddenView);
+      expect(prompt, contains('表站神作'));
+      expect(prompt, isNot(contains('绝密本子')));
     });
   });
 }

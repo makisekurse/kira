@@ -546,8 +546,6 @@ extension _ReaderChain on _ReaderPageState {
         _chain.add(next);
         // 不在这里解除加载锁：见 _scheduleChainLoadingReset。
         _rebuildChainStructure();
-        // 链尾增长：登记新章图片归属（供阅读统计埋点反查）
-        _registerChapterStatsUrls(next);
         // 链尾增长后按「前1后1」窗口裁剪，但保护刚拼入的新章不被同帧误删。
         _pruneChainWindow(preserveTailUuid: next.uuid);
       });
@@ -647,8 +645,6 @@ extension _ReaderChain on _ReaderPageState {
         _chainIndex += 1;
         // 不在这里解除加载锁：见 _schedulePrevChainLoadingReset。
         _rebuildChainStructure();
-        // 链首增长：登记新章图片归属（供阅读统计埋点反查）
-        _registerChapterStatsUrls(prev);
       });
       if (_isPageMode) {
         final initialItem = _currentPageItemIndex;

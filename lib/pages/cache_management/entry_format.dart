@@ -23,7 +23,7 @@ extension _CacheEntryFormat on _CacheManagementPageState {
       return _CacheCategory.novelHistory;
     }
     if (key.startsWith('reading_history_')) return _CacheCategory.mangaHistory;
-    if (key.startsWith('reading_stats_')) return _CacheCategory.mangaHistory;
+    if (key.startsWith('reading_stats_')) return _CacheCategory.readingStats;
     if (key.startsWith('comic_bookmarks')) return _CacheCategory.mangaHistory;
     if (key.startsWith('zhipu_chapter_summary_')) {
       return _CacheCategory.aiSummaryCache;

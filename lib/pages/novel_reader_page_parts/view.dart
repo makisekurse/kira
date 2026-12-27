@@ -102,8 +102,9 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
                   bookName.isEmpty ? l10n.novelReaderTitle : bookName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(color: ReaderChrome.onSurface),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: ReaderChrome.onSurface,
+                  ),
                 ),
               ),
               if (_hasCurrentVolumeIllustrations)
@@ -188,12 +189,16 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
         canSampleVisibleText: () => _canCollectReadingStats,
         toolbarVisible: _toolbarVisible,
         toolbarVisibleListenable: _toolbarVisibleNotifier,
-        onTap: () => _setToolbarVisible(!_toolbarVisible),
+        onTap: () {
+          _durationTracker.markActivity();
+          _setToolbarVisible(!_toolbarVisible);
+        },
         onParagraphLongPress: (paragraph, position) =>
             unawaited(_showParagraphMenu(paragraph, position)),
         highlight: _highlight,
         highlightOpacity: _highlightFade,
         onPageTurned: () {
+          _durationTracker.markActivity();
           _clearHighlight();
           _setToolbarVisible(false);
         },
@@ -222,10 +227,14 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
       onPosition: onPosition,
       onVisibleText: collectStats ? onVisibleText : null,
       canSampleVisibleText: () => _canCollectReadingStats,
-      onTap: () => _setToolbarVisible(!_toolbarVisible),
+      onTap: () {
+        _durationTracker.markActivity();
+        _setToolbarVisible(!_toolbarVisible);
+      },
       onParagraphLongPress: (paragraph, position) =>
           unawaited(_showParagraphMenu(paragraph, position)),
       onScroll: () {
+        _durationTracker.markActivity();
         _clearHighlight();
         _setToolbarVisible(false);
       },
@@ -327,8 +336,9 @@ extension _NovelReaderViewPart on _NovelReaderPageState {
                       ),
                       Text(
                         progressLabel,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: ReaderChrome.onSurfaceMuted),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: ReaderChrome.onSurfaceMuted,
+                        ),
                       ),
                     ],
                   ),

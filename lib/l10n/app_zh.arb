@@ -3485,5 +3485,406 @@
         "type": "int"
       }
     }
-  }
+  },
+  "statsIncognitoTitle": "本次阅读不计入统计",
+  "statsIncognitoSubtitle": "仅本次会话生效，退出阅读页后自动恢复",
+  "statsProfileSubtitleTodayStreak": "今日 {duration} · 连续 {days} 天",
+  "@statsProfileSubtitleTodayStreak": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsProfileSubtitleStreak": "已连续阅读 {days} 天",
+  "@statsProfileSubtitleStreak": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDomainAll": "全部",
+  "statsRangeDays7": "近 7 天",
+  "statsRangeDays30": "近 30 天",
+  "statsRangeYear": "今年",
+  "statsRangeAll": "全部",
+  "statsShareTooltip": "生成阅读报告",
+  "statsSafeModeTooltip": "安全展示模式",
+  "statsSafeModeOnToast": "已开启安全展示模式，隐藏哔咔与敏感内容",
+  "statsSafeModeOffToast": "已关闭安全展示模式",
+  "statsSafeModeBanner": "安全展示模式已开启，敏感来源已隐藏",
+  "statsDeltaUp": "较上期 +{percent}%",
+  "@statsDeltaUp": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDeltaDown": "较上期 -{percent}%",
+  "@statsDeltaDown": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDeltaFlat": "较上期持平",
+  "statsStreakLabel": "连续 {days} 天",
+  "@statsStreakLabel": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsLongestStreak": "最长 {days} 天",
+  "@statsLongestStreak": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsShieldBadge": "休刊护盾 ×{count}",
+  "@statsShieldBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsShieldInfoTitle": "富坚休刊护盾",
+  "statsShieldInfoBody": "每连续阅读 7 天自动积攒 1 张休刊护盾（最多保留 2 张）。偶发漏读 1 天时会自动消耗护盾，保住你的连读纪录。当前剩余 {available} 张，本次连读已触发 {used} 次。",
+  "@statsShieldInfoBody": {
+    "placeholders": {
+      "available": {
+        "type": "int"
+      },
+      "used": {
+        "type": "int"
+      }
+    }
+  },
+  "statsGoalDailyLabel": "今日目标",
+  "statsGoalWeeklyLabel": "本周目标",
+  "statsGoalDaysProgress": "{done}/{target} 天",
+  "@statsGoalDaysProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "target": {
+        "type": "int"
+      }
+    }
+  },
+  "statsGoalMinutesTarget": "/ {minutes}分",
+  "@statsGoalMinutesTarget": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "statsEquivalentManga": "≈ {volumes} 卷单行本",
+  "@statsEquivalentManga": {
+    "placeholders": {
+      "volumes": {
+        "type": "String"
+      }
+    }
+  },
+  "statsEquivalentNovel": "≈ {books} 本轻小说",
+  "@statsEquivalentNovel": {
+    "placeholders": {
+      "books": {
+        "type": "String"
+      }
+    }
+  },
+  "statsReadingSpeedPages": "{speed} 页/时",
+  "@statsReadingSpeedPages": {
+    "placeholders": {
+      "speed": {
+        "type": "int"
+      }
+    }
+  },
+  "statsReadingSpeedWords": "{speed} 字/分",
+  "@statsReadingSpeedWords": {
+    "placeholders": {
+      "speed": {
+        "type": "int"
+      }
+    }
+  },
+  "statsActiveDays": "活跃 {days} 天",
+  "@statsActiveDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsLegacyMixedPicaHint": "升级前历史总时长与热力图未区分来源，已隐藏全部哔咔作品与标签；新记录已完全分桶隔离。",
+  "statsPurePicaHiddenTitle": "敏感来源数据已隐藏",
+  "statsPurePicaHiddenSubtitle": "当前开启了隐藏哔咔或安全展示模式，相关记录不会在此显示。",
+  "statsChartModeTrend": "趋势图",
+  "statsChartModeHeatmap": "热力日历",
+  "statsMetricDuration": "时长",
+  "statsMetricPages": "页数",
+  "statsMetricWords": "字数",
+  "statsHeatmapWeeks13": "近 3 月",
+  "statsHeatmapWeeks26": "近半年",
+  "statsHeatmapWeeks53": "近一年",
+  "statsTrendScrubHint": "按住或滑动图表查看每日详情",
+  "statsTrendEmpty": "该时段暂无阅读记录",
+  "statsDayBillTitle": "{date} 阅读账单",
+  "@statsDayBillTitle": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "statsDayBillEmpty": "这一天没有留下阅读记录",
+  "statsDayBillLegacyHint": "该历史日期暂无单部作品明细，仅展示当日总计",
+  "statsDayBillOtherBucket": "其他零散阅读",
+  "statsTapHeatmapHint": "点击任意日期格查看当日阅读账单",
+  "statsTopWorksTitle": "常读作品",
+  "statsTopWorksViewAll": "全部 ({count})",
+  "@statsTopWorksViewAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsTopWorksPeriodApprox": "当前周期跨度超过近 180 天明细窗口，排行按累计数据统计",
+  "statsTopWorksEmpty": "暂无作品排行数据",
+  "statsSourceDistribution": "来源分布",
+  "statsSourceOnlineComic": "在线漫画",
+  "statsSourcePica": "哔咔",
+  "statsSourceLocalComic": "本地漫画",
+  "statsSourceOnlineNovel": "在线轻小说",
+  "statsSourceLocalNovel": "本地轻小说",
+  "statsTopAuthorsTitle": "最爱作者",
+  "statsAuthorWorksCount": "{count} 部作品",
+  "@statsAuthorWorksCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsWorkSummaryComic": "{chapters} 话 · {pages} 页",
+  "@statsWorkSummaryComic": {
+    "placeholders": {
+      "chapters": {
+        "type": "int"
+      },
+      "pages": {
+        "type": "int"
+      }
+    }
+  },
+  "statsWorkSummaryNovel": "{chapters} 章 · {words} 字",
+  "@statsWorkSummaryNovel": {
+    "placeholders": {
+      "chapters": {
+        "type": "int"
+      },
+      "words": {
+        "type": "String"
+      }
+    }
+  },
+  "statsTagSortDuration": "按时长",
+  "statsTagSortCount": "按章节",
+  "statsTagViewList": "列表",
+  "statsTagViewRadar": "雷达",
+  "statsTagRadarMinHint": "累计满 3 个不同题材后解锁偏好雷达图",
+  "statsTagMetaWithDuration": "{works} 部 · {chapters} 话 · {duration}",
+  "@statsTagMetaWithDuration": {
+    "placeholders": {
+      "works": {
+        "type": "int"
+      },
+      "chapters": {
+        "type": "int"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "statsTagMetaNoDuration": "{works} 部 · {chapters} 话",
+  "@statsTagMetaNoDuration": {
+    "placeholders": {
+      "works": {
+        "type": "int"
+      },
+      "chapters": {
+        "type": "int"
+      }
+    }
+  },
+  "statsTagSheetTitle": "题材：{tag}",
+  "@statsTagSheetTitle": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "statsTagSearchAction": "去搜索页探索",
+  "statsRhythmTitle": "阅读节律与画像",
+  "statsRhythmAllTimeBadge": "累计习惯",
+  "statsClockIdleHint": "点击或沿钟盘滑动查看各时段分布",
+  "statsClockEmpty": "开始阅读后将绘制你的 24 小时作息钟",
+  "statsWeekdayTitle": "周内活跃节律",
+  "statsDigestionTitle": "本地囤货与清坑",
+  "statsDigestionOfflineBadge": "100% 离线",
+  "statsDigestionUnread": "待读 {count}",
+  "@statsDigestionUnread": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDigestionReading": "在读 {count}",
+  "@statsDigestionReading": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDigestionCompleted": "已读完 {count}",
+  "@statsDigestionCompleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsDigestionEmpty": "暂无离线下载囤货，下载后的漫画与轻小说会在此统计消化进度",
+  "statsAbandonedTitle": "弃坑预警（超过 30 天未翻开 · {count} 部）",
+  "@statsAbandonedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "statsInactiveDays": "{days} 天未看",
+  "@statsInactiveDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsRandomPickButton": "随机翻牌一本吃灰作品",
+  "statsRandomPickAnother": "换一本",
+  "statsRandomPickOpen": "立即查看",
+  "statsRandomPickEmpty": "太棒了，当前没有积灰待清的作品！",
+  "statsMilestonesTitle": "阅读里程碑",
+  "statsMilestonesUnlockedCount": "已解锁 {unlocked}/{total}",
+  "@statsMilestonesUnlockedCount": {
+    "placeholders": {
+      "unlocked": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "statsMilestoneHeroWork": "功臣作品：{name}",
+  "@statsMilestoneHeroWork": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "statsMilestoneUnlockedTag": "已达成",
+  "statsPreviewBadge": "示例效果",
+  "statsOnboardingHeadline": "记录每一次沉浸二次元的瞬间",
+  "statsOnboardingPoint1": "漫画与轻小说时长、页数、字数一体化统计与趋势曲线",
+  "statsOnboardingPoint2": "热力图下钻当日账单、24h 作息画像与本地清坑仪",
+  "statsOnboardingPoint3": "支持隐私脱敏报告分享与里程碑，纯本地零上传",
+  "statsEmptyHeadline": "开始记录你的第一页故事",
+  "statsEmptySubtitle": "打开任意漫画或轻小说，阅读时长、趋势图与口味画像就会在这里生长。",
+  "statsEmptyGoHome": "去首页逛逛",
+  "statsEmptyResume": "继续上次阅读",
+  "statsGoalSectionTitle": "阅读目标",
+  "statsGoalEnableTitle": "开启目标进度环",
+  "statsGoalModeDaily": "每日时长",
+  "statsGoalModeWeekly": "每周天数",
+  "statsGoalMinutesValue": "每日目标：{minutes} 分钟",
+  "@statsGoalMinutesValue": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "statsGoalDaysValue": "每周目标：{days} 天",
+  "@statsGoalDaysValue": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "statsPrivacySectionTitle": "哔咔隐私脱敏口径",
+  "statsPrivacyFullTitle": "彻底隐身（推荐）",
+  "statsPrivacyFullDesc": "隐藏哔咔或安全模式下，同时隐藏哔咔时长、热力图与作品",
+  "statsPrivacyDurationOnlyTitle": "仅计入总时长",
+  "statsPrivacyDurationOnlyDesc": "保留在总时长与趋势中，但隐藏哔咔作品名、封面与标签",
+  "statsClearPicaButton": "仅清除哔咔统计",
+  "statsClearPicaConfirmTitle": "清除哔咔阅读统计？",
+  "statsClearPicaConfirmContent": "将删除全部哔咔作品、分桶时长与日活记录，不影响表站漫画与轻小说统计，此操作不可恢复。",
+  "statsClearAllButton": "清除全部阅读统计",
+  "statsClearAllConfirmTitle": "清除全部阅读统计？",
+  "statsClearAllConfirmContent": "将删除漫画、轻小说与哔咔的全部本地统计数据，此操作不可恢复。",
+  "statsClearedToast": "已清除统计数据",
+  "statsShareTitle": "生成阅读报告卡片",
+  "statsShareThemeSection": "海报风格",
+  "statsShareThemeMonet": "主题莫奈",
+  "statsShareThemeMidnight": "暗夜鎏金",
+  "statsShareThemePaper": "杂志暖白",
+  "statsShareBgSection": "氛围背景",
+  "statsShareBgGradient": "纯色渐变",
+  "statsShareBgTopCover": "Top 1 封面",
+  "statsShareBgFavorite": "收藏名场面",
+  "statsSharePrivacySection": "导出前隐私脱敏确认",
+  "statsShareExcludePica": "排除哔咔作品与敏感标签",
+  "statsShareHideWorks": "隐藏全部作品名与封面（仅晒数字）",
+  "statsSharePickWorksHint": "勾选需要临时剔除的作品",
+  "statsShareQuoteRefresh": "换一句",
+  "statsShareQuoteFallback": "愿你在每一格分镜与每一行文字里，遇见心动的远方。",
+  "statsShareSaveImage": "保存长图",
+  "statsShareSystemShare": "分享图片",
+  "statsShareCopyPrompt": "复制脱敏阅读档案 Prompt",
+  "statsSharePromptCopied": "已复制脱敏阅读档案 Prompt，可粘贴至任意 AI 生成年鉴与推书",
+  "statsShareSavedToast": "阅读报告已保存",
+  "statsSharePermissionDenied": "未授予相册写入权限，无法保存图片",
+  "statsShareExportFailed": "生成图片失败：{error}",
+  "@statsShareExportFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "statsSharePosterWatermark": "Kira · 本地阅读报告"
 }

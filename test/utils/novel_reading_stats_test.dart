@@ -229,4 +229,36 @@ void main() {
       expect(jsonDecode(raw)['novelMeta']['book']['totalWords'], 1000);
     },
   );
+
+  test(
+    'stale novel ranges from past days are pruned on flush and authors/source persist',
+    () async {
+      final yesterday = DateTime.now().subtract(const Duration(days: 2));
+      await ReadingStats.recordNovelReading(
+        pathWord: 'finished-novel',
+        volumeId: 'v1',
+        entryIndex: 0,
+        paragraphIndex: 0,
+        text: '早已读完的轻小说段落',
+        start: 0,
+        end: 10,
+        novelName: '已完结小说',
+        tags: const ['科幻'],
+        authors: const ['轻小说作家'],
+        source: 'local',
+        readAt: yesterday,
+      );
+      await coldStart();
+      final raw = platform.values['flutter.reading_stats_v1']! as String;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final bookJson =
+          (decoded['novelMeta'] as Map<String, dynamic>)['finished-novel']
+              as Map<String, dynamic>;
+      expect(bookJson.containsKey('ranges'), isFalse);
+      expect(bookJson.containsKey('rangeDay'), isFalse);
+      final snap = await ReadingStats.load();
+      expect(snap.novelMeta['finished-novel']!.authors, ['轻小说作家']);
+      expect(snap.novelMeta['finished-novel']!.source, 'local');
+    },
+  );
 }

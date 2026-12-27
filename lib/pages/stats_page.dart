@@ -1,69 +1,266 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material3_expressive_loading_indicator/material3_expressive_loading_indicator.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../api/hitokoto_api.dart';
 import '../l10n/app_localizations.dart';
+import '../models/novel_reading_progress.dart';
+import '../models/pica_settings.dart';
 import '../models/reader_settings.dart';
+import '../models/user_manager.dart';
+import '../routing/app_router.dart';
+import '../theme/app_icon_sizes.dart';
 import '../theme/app_radius.dart';
 import '../theme/app_spacing.dart';
+import '../theme/app_status_colors.dart';
 import '../theme/app_typography.dart';
+import '../utils/adaptive_motion.dart';
 import '../utils/app_logger.dart';
+import '../utils/app_platform.dart';
+import '../utils/app_storage.dart';
+import '../utils/novel_reading_store.dart';
+import '../utils/pica_id.dart';
+import '../utils/reader_image_saver.dart';
+import '../utils/reading_history.dart';
 import '../utils/reading_stats.dart';
+import '../utils/reading_stats_analytics.dart';
+import '../utils/reading_stats_offline.dart';
 import '../utils/screen_layout.dart';
+import '../utils/share_origin.dart';
 import '../utils/toast.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/app_sheet.dart';
-import '../widgets/bar_chart_grid.dart';
+import '../widgets/confetti_celebration.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/heatmap_grid.dart';
+import '../widgets/offline_cover_thumbnail.dart';
 import '../widgets/section_header.dart';
 import '../widgets/settings_section.dart';
 import '../widgets/shimmer_skeleton.dart';
+import '../widgets/stats_clock_chart.dart';
+import '../widgets/stats_radar_chart.dart';
+import '../widgets/stats_ring_gauge.dart';
+import '../widgets/stats_trend_chart.dart';
 
-/// 阅读统计页。
+part 'stats/stats_activity_section.dart';
+part 'stats/stats_digestion_card.dart';
+part 'stats/stats_hero_card.dart';
+part 'stats/stats_milestones_card.dart';
+part 'stats/stats_onboarding_view.dart';
+part 'stats/stats_rhythm_card.dart';
+part 'stats/stats_settings_sheet.dart';
+part 'stats/stats_share_sheet.dart';
+part 'stats/stats_tags_section.dart';
+part 'stats/stats_top_works_card.dart';
+
+enum _ActivityViewMode { trend, heatmap }
+
+enum _ActivityMetric { duration, primaryCount }
+
+/// 阅读统计页（全三期重构版）。
 ///
 /// 两态：
-/// - 未开启（`reader.readingStatsEnabled == false`）：显示开启引导——说明
-///   记录什么、可随时关闭/清除、数据仅本地，加一个开启按钮。点击开启后转为
-///   已开启态，小说统计全零时可从本地断点初始化，之后随实际阅读增量累积。
-/// - 已开启：同一滚动页展示漫画与小说分区；各自配置概览、常看类型及
-///   阅读活跃度。所有数据只读本地统计快照，零网络。
-class StatsPage extends StatefulWidget {
+/// - 未开启：高保真示例预览 + 核心能力说明 + 本地隐私承诺 + 开启按钮；
+///   开启时自动从本地漫画/轻小说阅读历史冷启动补数。
+/// - 已开启：100% 离线本地分析（零自动网络请求），提供域/时间双维筛选、
+///   Hero 仪表盘、趋势/热力图与当日账单下钻、常读作品与作者、题材双形态分析、
+///   24h 作息画像、本地囤货清坑仪、静默里程碑徽章墙与隐私脱敏长图分享。
+class StatsPage extends ConsumerStatefulWidget {
   const StatsPage({super.key});
 
   @override
-  State<StatsPage> createState() => _StatsPageState();
+  ConsumerState<StatsPage> createState() => _StatsPageState();
 }
 
-class _StatsPageState extends State<StatsPage> {
+class _StatsPageState extends ConsumerState<StatsPage> {
+  static const _seenMilestonesCacheKey = 'cache_stats_seen_milestones_v1';
+
   final _reader = ReaderSettings();
+  final _user = UserManager();
+  final _pica = PicaSettings();
 
   bool _loading = false;
   bool _initializing = false;
   String? _error;
   ReadingStatsSnapshot? _snapshot;
+  OfflineStatsBundle _offlineBundle = OfflineStatsBundle.empty;
+
+  StatsDomain _domain = StatsDomain.all;
+  StatsRange _range = StatsRange.days30;
+  bool _rangeUserPicked = false;
+  bool _safeMode = false;
+
+  _ActivityViewMode _activityView = _ActivityViewMode.trend;
+  _ActivityMetric _activityMetric = _ActivityMetric.duration;
+  int _heatmapWeeks = 26;
+  String? _selectedHeatmapDay;
+  int? _selectedTrendIndex;
+
+  StatsTagSort _tagSort = StatsTagSort.duration;
+  bool _tagsRadarMode = false;
+  int? _selectedRadarIndex;
+
+  OfflineWorkDigestItem? _pickedDustyWork;
+  bool _hasResumeCandidate = false;
+
+  Timer? _confettiTimer;
+  bool _milestoneCelebrationChecked = false;
+
+  void _setState(VoidCallback fn) => setState(fn);
 
   @override
   void initState() {
     super.initState();
+    _reader.addListener(_onExternalSettingsChanged);
+    _user.addListener(_onExternalSettingsChanged);
+    _pica.addListener(_onExternalSettingsChanged);
+    ReadingStats.changes.addListener(_onStatsChanged);
+    _syncDomainConstraints();
     if (_reader.readingStatsEnabled) {
-      _load();
+      unawaited(_load());
     }
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    _confettiTimer?.cancel();
+    _confettiTimer = null;
+    ReadingStats.changes.removeListener(_onStatsChanged);
+    _pica.removeListener(_onExternalSettingsChanged);
+    _user.removeListener(_onExternalSettingsChanged);
+    _reader.removeListener(_onExternalSettingsChanged);
+    super.dispose();
+  }
+
+  bool get _comicsVisible => _reader.readingStatsShowComics;
+  bool get _novelsVisible => _user.showNovel && _reader.readingStatsShowNovels;
+
+  bool get _hidePicaActive => _pica.hideEntry || _safeMode;
+
+  void _syncDomainConstraints() {
+    if (!_novelsVisible && _comicsVisible) {
+      _domain = StatsDomain.comic;
+    } else if (!_comicsVisible && _novelsVisible) {
+      _domain = StatsDomain.novel;
+    } else if (!_comicsVisible && !_novelsVisible) {
+      _domain = StatsDomain.comic;
+    }
+    if (_domain == StatsDomain.all &&
+        _activityMetric == _ActivityMetric.primaryCount) {
+      _activityMetric = _ActivityMetric.duration;
+    }
+  }
+
+  void _onExternalSettingsChanged() {
+    if (!mounted) return;
+    final prevHidePica = _hidePicaActive;
+    _syncDomainConstraints();
+    setState(() {});
+    if (_reader.readingStatsEnabled &&
+        (_snapshot == null || prevHidePica != _hidePicaActive)) {
+      unawaited(_load(silent: _snapshot != null));
+    }
+  }
+
+  void _onStatsChanged() {
+    if (!mounted || !_reader.readingStatsEnabled) return;
+    unawaited(_load(silent: true));
+  }
+
+  int _loadToken = 0;
+
+  Future<void> _load({bool silent = false}) async {
+    final token = ++_loadToken;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
-      await ReadingStats.initializeNovelsFromHistory();
+      await Future.wait([
+        ReadingStats.initializeComicsFromHistory(),
+        ReadingStats.initializeNovelsFromHistory(),
+      ]);
       final snap = await ReadingStats.load();
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
+      final initialView = _computeViewData(snap, _offlineBundle);
+      var resolvedRange = _range;
+      if (!_rangeUserPicked &&
+          resolvedRange == StatsRange.days30 &&
+          !initialView.hasAnyVisibleData &&
+          !snap.isEmpty) {
+        final privacy = StatsPrivacyContext.fromSettings(
+          safeMode: _safeMode,
+          picaPrivacyMode: PicaPrivacyMode.fromWire(
+            snap.config.picaPrivacyMode,
+          ),
+        );
+        final allView = StatsViewData.compute(
+          snapshot: snap,
+          domain: _domain,
+          range: StatsRange.all,
+          privacy: privacy,
+        );
+        if (allView.hasAnyVisibleData) {
+          resolvedRange = StatsRange.all;
+        }
+      }
       setState(() {
         _snapshot = snap;
+        _range = resolvedRange;
         _loading = false;
+        _error = null;
       });
-    } catch (e) {
-      if (!mounted) return;
+
+      final hidePica = _hidePicaActive;
+      final offlineFuture = loadOfflineStatsBundle(hidePica: hidePica);
+      final resumeComicFuture = ReadingHistory.latestRecord().catchError(
+        (_) => null,
+      );
+      final resumeNovelFuture = _novelsVisible
+          ? NovelReadingStore()
+                .readRecent(limit: 1)
+                .catchError((_) => const <NovelReadingProgress>[])
+          : Future.value(const <NovelReadingProgress>[]);
+
+      final offline = await offlineFuture;
+      final latestComic = await resumeComicFuture;
+      final latestNovels = await resumeNovelFuture;
+      if (!mounted || token != _loadToken) return;
+
+      setState(() {
+        _offlineBundle = offline;
+        _hasResumeCandidate = latestComic != null || latestNovels.isNotEmpty;
+        if (_pickedDustyWork != null &&
+            hidePica &&
+            PicaId.isPica(_pickedDustyWork!.pathWord)) {
+          _pickedDustyWork = null;
+        }
+      });
+
+      final view = _computeViewData(snap, offline);
+      unawaited(_checkMilestoneCelebration(view));
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'stats_page.load',
+        ),
+      );
+      if (!mounted || token != _loadToken) return;
       setState(() {
         _error = e.toString();
         _loading = false;
@@ -71,7 +268,6 @@ class _StatsPageState extends State<StatsPage> {
     }
   }
 
-  /// 开启统计，小说统计全零时导入本地断点，之后随实际阅读增量累积。
   Future<void> _enableStats() async {
     setState(() => _initializing = true);
     try {
@@ -80,7 +276,14 @@ class _StatsPageState extends State<StatsPage> {
       await _load();
       if (!mounted) return;
       setState(() => _initializing = false);
-    } catch (e) {
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'stats_page.enable',
+        ),
+      );
       if (!mounted) return;
       setState(() {
         _error = e.toString();
@@ -89,475 +292,250 @@ class _StatsPageState extends State<StatsPage> {
     }
   }
 
-  Future<void> _clearData({required bool isNovel}) async {
-    final l10n = AppLocalizations.of(context)!;
-    final type = isNovel ? l10n.novelTitle : l10n.comicTabLabel;
-    final confirmed = await showConfirmDialog(
-      context,
-      title: l10n.statsClearTypeConfirmTitle(type),
-      content: l10n.statsClearTypeConfirmContent(type),
-      confirmLabel: l10n.statsClearButton,
-      tonal: true,
+  StatsViewData _computeViewData(
+    ReadingStatsSnapshot snap,
+    OfflineStatsBundle offline,
+  ) {
+    final privacy = StatsPrivacyContext.fromSettings(
+      safeMode: _safeMode,
+      picaPrivacyMode: PicaPrivacyMode.fromWire(snap.config.picaPrivacyMode),
     );
-    if (!confirmed) return;
-    try {
-      await ReadingStats.clear(novel: isNovel);
-      if (!mounted) return;
-      await _load();
-    } catch (error, stack) {
-      await AppLogger.instance.recordWarning(
-        error,
-        stackTrace: stack,
-        source: 'stats_page.clear',
-      );
-      if (!mounted) return;
-      showToast(context, error.toString(), isError: true);
-    }
-  }
-
-  /// 沿用阅读设置的 AppSheet / 分段切换；主统计页仍同时展示两类数据。
-  void _showSettingsSheet() {
-    final l10n = AppLocalizations.of(context)!;
-    final tt = Theme.of(context).textTheme;
-    var isNovel = false;
-    showAppSheet<void>(
-      context,
-      maxHeightFactor: 0.7,
-      child: StatefulBuilder(
-        builder: (ctx, setSheetState) => SingleChildScrollView(
-          key: PageStorageKey('stats-${isNovel ? 'novel' : 'comic'}-settings'),
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(l10n.statsSettings, style: tt.titleMedium),
-              const SizedBox(height: AppSpacing.sm),
-              SettingsSection(
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  secondary: const Icon(Icons.insights_rounded),
-                  title: Text(l10n.statsDisableButton),
-                  value: _reader.readingStatsEnabled,
-                  onChanged: (value) async {
-                    if (!value) {
-                      await _reader.setReadingStatsEnabled(false);
-                      if (!ctx.mounted) return;
-                      setSheetState(() {});
-                      if (!mounted) return;
-                      setState(() {
-                        _snapshot = null;
-                        _loading = false;
-                        _error = null;
-                      });
-                      Navigator.pop(ctx);
-                    }
-                    // 开启在未开启态的 body 内处理，此抽屉仅在已开启态可见。
-                  },
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SegmentedButton<bool>(
-                key: const ValueKey('stats-settings-tabs'),
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(
-                    value: false,
-                    label: Text(
-                      l10n.comicTabLabel,
-                      key: const ValueKey('stats-settings-comic-tab'),
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: true,
-                    label: Text(
-                      l10n.novelTitle,
-                      key: const ValueKey('stats-settings-novel-tab'),
-                    ),
-                  ),
-                ],
-                selected: {isNovel},
-                onSelectionChanged: (selection) =>
-                    setSheetState(() => isNovel = selection.single),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              ..._buildDomainSettings(ctx, setSheetState, isNovel: isNovel),
-            ],
-          ),
-        ),
-      ),
+    final offlineCompleted =
+        offline.comicDigest.completedCount + offline.novelDigest.completedCount;
+    return StatsViewData.compute(
+      snapshot: snap,
+      domain: _domain,
+      range: _range,
+      privacy: privacy,
+      safeFavoriteImageCount: offline.safeFavoriteCount,
+      offlineCompletedWorksCount: offlineCompleted,
     );
   }
 
-  List<Widget> _buildDomainSettings(
-    BuildContext ctx,
-    StateSetter setSheetState, {
-    required bool isNovel,
-  }) {
-    final l10n = AppLocalizations.of(ctx)!;
-    final cs = Theme.of(ctx).colorScheme;
-    final tt = Theme.of(ctx).textTheme;
-    final domain = isNovel ? 'novel' : 'comic';
-    return [
-      SwitchListTile(
-        key: ValueKey('stats-$domain-visible'),
-        contentPadding: EdgeInsets.zero,
-        title: Text(isNovel ? l10n.novelTitle : l10n.comicTabLabel),
-        subtitle: Text(l10n.statsVisibilityHint, style: tt.bodySmall),
-        value: isNovel
-            ? _reader.readingStatsShowNovels
-            : _reader.readingStatsShowComics,
-        onChanged: (value) async {
-          final otherVisible = isNovel
-              ? _reader.readingStatsShowComics
-              : _reader.readingStatsShowNovels;
-          if (!value && !otherVisible) {
-            showToast(ctx, l10n.statsKeepAtLeastOneType, isError: true);
-            return;
-          }
-          await _saveStatsSetting(
-            ctx,
-            setSheetState,
-            () => isNovel
-                ? _reader.setReadingStatsShowNovels(value)
-                : _reader.setReadingStatsShowComics(value),
-          );
-        },
-      ),
-      SettingsSection(
-        key: ValueKey(
-          isNovel
-              ? 'stats-novel-section-settings-card'
-              : 'stats-section-settings-card',
-        ),
-        child: Column(
-          children: [
-            // 显示组件：概览 / 常看类型 / 阅读活跃度，至少保留一个。
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    l10n.statsShowSections,
-                    style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                  Text(
-                    l10n.statsDragToReorder,
-                    style: tt.labelSmall?.copyWith(color: cs.outline),
-                  ),
-                ],
-              ),
-            ),
-            // 可拖拽排序 + 显示开关。拖拽把手在行首，长按拖动。
-            _SectionReorderList(
-              ctx: ctx,
-              setSheetState: setSheetState,
-              order: _sectionOrder(isNovel),
-              visibility: _sectionVisibility(isNovel),
-              onToggle:
-                  (sheetCtx, update, {required sectionId, required next}) =>
-                      _toggleSection(
-                        sheetCtx,
-                        update,
-                        isNovel: isNovel,
-                        sectionId: sectionId,
-                        next: next,
-                      ),
-              onReorder: (newOrder) => _saveStatsSetting(
-                ctx,
-                setSheetState,
-                () => isNovel
-                    ? _reader.setNovelReadingStatsSectionOrder(newOrder)
-                    : _reader.setReadingStatsSectionOrder(newOrder),
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: AppSpacing.sm),
-      SettingsSection(
-        key: ValueKey(
-          isNovel
-              ? 'stats-novel-chart-settings-card'
-              : 'stats-chart-settings-card',
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 图表样式：热力图 / 条形图
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Text(
-                l10n.statsChartStyle,
-                style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ),
-            RadioGroup<int>(
-              groupValue: isNovel
-                  ? _reader.novelReadingStatsChartStyle
-                  : _reader.readingStatsChartStyle,
-              onChanged: (value) async {
-                if (value == null) return;
-                await _saveStatsSetting(
-                  ctx,
-                  setSheetState,
-                  () => isNovel
-                      ? _reader.setNovelReadingStatsChartStyle(value)
-                      : _reader.setReadingStatsChartStyle(value),
-                );
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  RadioListTile<int>(
-                    value: 0,
-                    title: Text(l10n.statsChartStyleHeatmap),
-                    subtitle: Text(
-                      l10n.statsChartStyleHeatmapDesc,
-                      style: tt.bodySmall,
-                    ),
-                    dense: true,
-                  ),
-                  RadioListTile<int>(
-                    value: 1,
-                    title: Text(l10n.statsChartStyleBar),
-                    subtitle: Text(
-                      isNovel
-                          ? l10n.statsNovelChartStyleBarDesc
-                          : l10n.statsChartStyleBarDesc,
-                      style: tt.bodySmall,
-                    ),
-                    dense: true,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: AppSpacing.sm),
-      SettingsSection(
-        child: ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.delete_sweep_outlined),
-          key: ValueKey('stats-$domain-clear'),
-          title: Text(l10n.statsClearButton),
-          onTap: () {
-            Navigator.pop(ctx);
-            _clearData(isNovel: isNovel);
-          },
-        ),
-      ),
+  Future<void> _checkMilestoneCelebration(StatsViewData view) async {
+    if (_milestoneCelebrationChecked || !mounted) return;
+    _milestoneCelebrationChecked = true;
+    final unlockedIds = <String>[
+      for (final m in view.milestones)
+        if (m.unlocked) m.id,
     ];
-  }
+    if (unlockedIds.isEmpty) return;
 
-  List<String> _sectionOrder(bool isNovel) => isNovel
-      ? _reader.novelReadingStatsSectionOrder
-      : _reader.readingStatsSectionOrder;
-
-  Map<String, bool> _sectionVisibility(bool isNovel) => {
-    'overview': isNovel
-        ? _reader.novelReadingStatsShowOverview
-        : _reader.readingStatsShowOverview,
-    'tags': isNovel
-        ? _reader.novelReadingStatsShowTags
-        : _reader.readingStatsShowTags,
-    'activity': isNovel
-        ? _reader.novelReadingStatsShowActivityChart
-        : _reader.readingStatsShowActivityChart,
-  };
-
-  /// 切换某个统计组件的显示开关。
-  ///
-  /// 关闭时若其余可见组件为 0，则拒绝并提示"至少保留一个"，保持开关回弹到开。
-  ///
-  /// [sectionId] 为 `overview` / `tags` / `activity`，借此解析当前值、其余可见
-  /// 数与对应 setter，避免调用方手算。
-  Future<void> _toggleSection(
-    BuildContext sheetCtx,
-    void Function(void Function()) setSheetState, {
-    required bool isNovel,
-    required String sectionId,
-    required bool next,
-  }) async {
-    final show = _sectionVisibility(isNovel);
-    final current = show[sectionId]!;
-    final othersVisible = show.entries
-        .where((e) => e.key != sectionId)
-        .fold(0, (s, e) => s + (e.value ? 1 : 0));
-    Future<void> apply() {
-      switch (sectionId) {
-        case 'overview':
-          return isNovel
-              ? _reader.setNovelReadingStatsShowOverview(next)
-              : _reader.setReadingStatsShowOverview(next);
-        case 'tags':
-          return isNovel
-              ? _reader.setNovelReadingStatsShowTags(next)
-              : _reader.setReadingStatsShowTags(next);
-        case 'activity':
-          return isNovel
-              ? _reader.setNovelReadingStatsShowActivityChart(next)
-              : _reader.setReadingStatsShowActivityChart(next);
-      }
-      return Future.value();
-    }
-
-    if (current && !next && othersVisible == 0) {
-      final l10n = AppLocalizations.of(context)!;
-      if (mounted) {
-        // 顶部 toast 提示；用 sheet 的 ctx 让 Overlay 正确锚定在可见层级。
-        showToast(sheetCtx, l10n.statsKeepAtLeastOne, isError: true);
-        setSheetState(() {}); // 让开关回弹
-      }
-      return;
-    }
-    await _saveStatsSetting(sheetCtx, setSheetState, apply);
-  }
-
-  Future<void> _saveStatsSetting(
-    BuildContext sheetCtx,
-    StateSetter setSheetState,
-    Future<void> Function() save,
-  ) async {
     try {
-      await save();
-    } catch (error, stack) {
-      await AppLogger.instance.recordWarning(
-        error,
-        stackTrace: stack,
-        source: 'stats_page.settings',
+      final raw = await AppStorage.cache.get(_seenMilestonesCacheKey);
+      final seen = <String>{
+        if (raw is List)
+          for (final item in raw)
+            if (item is String && item.isNotEmpty) item,
+      };
+      final hasNew = unlockedIds.any((id) => !seen.contains(id));
+      await AppStorage.cache.put(
+        _seenMilestonesCacheKey,
+        {...seen, ...unlockedIds}.toList(),
       );
-      if (sheetCtx.mounted) {
-        showToast(sheetCtx, error.toString(), isError: true);
+      // 首次初始化已有一批历史解锁时仅记录基线；非首次且有新解锁且未开启减动效时轻触发樱花庆祝。
+      if (seen.isNotEmpty &&
+          hasNew &&
+          mounted &&
+          !prefersReducedMotion(context)) {
+        _confettiTimer?.cancel();
+        _confettiTimer = showConfettiCelebration(
+          context,
+          duration: const Duration(milliseconds: 2200),
+        );
       }
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'stats_page.milestones_cache',
+        ),
+      );
+    }
+  }
+
+  void _toggleSafeMode() {
+    final l10n = AppLocalizations.of(context)!;
+    final next = !_safeMode;
+    setState(() {
+      _safeMode = next;
+      _selectedHeatmapDay = null;
+      _selectedTrendIndex = null;
+      if (next &&
+          _pickedDustyWork != null &&
+          PicaId.isPica(_pickedDustyWork!.pathWord)) {
+        _pickedDustyWork = null;
+      }
+    });
+    showToast(
+      context,
+      next ? l10n.statsSafeModeOnToast : l10n.statsSafeModeOffToast,
+    );
+    unawaited(_load(silent: true));
+  }
+
+  Future<void> _openWorkDetail({
+    required String pathWord,
+    required bool isNovel,
+    required String source,
+  }) async {
+    final trimmed = pathWord.trim();
+    if (trimmed.isEmpty || trimmed == '_other' || trimmed == 'pica:_other') {
       return;
     }
-    if (sheetCtx.mounted) setSheetState(() {});
-    if (mounted) setState(() {});
+    if (isNovel) {
+      if (source == 'local') {
+        await context.pushNamed(
+          AppRoutes.localNovelDetail,
+          pathParameters: {'pathWord': trimmed},
+        );
+      } else {
+        await context.pushNamed(
+          AppRoutes.novelDetail,
+          pathParameters: {'pathWord': trimmed},
+        );
+      }
+    } else {
+      if (source == 'local' && !PicaId.isPica(trimmed)) {
+        await context.pushNamed(
+          AppRoutes.localComicDetail,
+          pathParameters: {'pathWord': trimmed},
+        );
+      } else {
+        await context.pushNamed(
+          AppRoutes.comicDetail,
+          pathParameters: {'pathWord': trimmed},
+        );
+      }
+    }
+    if (!mounted) return;
+    unawaited(_load(silent: true));
+  }
+
+  Future<void> _resumeLatestReading() async {
+    try {
+      final latestComic = await ReadingHistory.latestRecord();
+      if (!mounted) return;
+      if (latestComic != null) {
+        final rec = latestComic.record;
+        await context.pushNamed(
+          AppRoutes.reader,
+          pathParameters: {
+            'pathWord': latestComic.pathWord,
+            'chapterUuid': rec.chapterUuid,
+          },
+          extra: ReaderExtra(
+            comicName: rec.comicName.isEmpty ? null : rec.comicName,
+            group: rec.group,
+            chapterName: rec.chapterName,
+            chapterListPage: rec.chapterListPage,
+            initialPage: rec.page,
+            noCatalogBelow: true,
+          ),
+        );
+        if (mounted) unawaited(_load(silent: true));
+        return;
+      }
+      if (_novelsVisible) {
+        final recent = await NovelReadingStore().readRecent(limit: 1);
+        if (!mounted) return;
+        if (recent.isNotEmpty) {
+          final p = recent.first;
+          await context.pushNamed(
+            AppRoutes.novelReader,
+            pathParameters: {'pathWord': p.pathWord, 'volumeId': p.volumeId},
+            extra: NovelReaderExtra(
+              name: p.name,
+              cover: p.cover,
+              entryIndex: p.entryIndex,
+              resume: true,
+              noDetailBelow: true,
+            ),
+          );
+          if (mounted) unawaited(_load(silent: true));
+          return;
+        }
+      }
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'stats_page.resume_latest',
+        ),
+      );
+    }
+    if (mounted) context.goNamed(AppRoutes.home);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final enabled = _reader.readingStatsEnabled;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.statsTitle)),
-      body: enabled ? _buildEnabledBody() : _buildDisabledBody(),
-      floatingActionButton: enabled
-          ? FloatingActionButton(
-              onPressed: _showSettingsSheet,
-              tooltip: l10n.statsSettings,
-              child: const Icon(Icons.tune_rounded),
-            )
-          : null,
-    );
-  }
-
-  // ── 未开启态 ──────────────────────────────────────────────────────
-
-  Widget _buildDisabledBody() {
-    final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.insights_rounded,
-              size: 72,
-              color: cs.primary.withValues(alpha: 0.6),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(l10n.statsTitle, style: tt.titleLarge),
-            const SizedBox(height: AppSpacing.xl),
-            // 记录内容说明卡
-            Card(
-              color: cs.surfaceBright,
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _InfoRow(
-                      icon: Icons.book_outlined,
-                      text: l10n.statsRecordComics,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _InfoRow(
-                      icon: Icons.list_alt_rounded,
-                      text: l10n.statsRecordChapters,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _InfoRow(
-                      icon: Icons.image_outlined,
-                      text: l10n.statsRecordPages,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _InfoRow(
-                      icon: Icons.schedule_outlined,
-                      text: l10n.statsRecordDuration,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _InfoRow(
-                      icon: Icons.style_outlined,
-                      text: l10n.statsTopTags,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _InfoRow(
-                      icon: Icons.calendar_month_outlined,
-                      text: l10n.statsRecordHeatmap,
-                    ),
-                  ],
+    final enabled = _reader.readingStatsEnabled;
+    final snap = _snapshot;
+    final view = enabled && snap != null
+        ? _computeViewData(snap, _offlineBundle)
+        : null;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(l10n.statsTitle),
+        actions: enabled
+            ? [
+                if (view != null)
+                  IconButton(
+                    key: const ValueKey('stats-share-action'),
+                    tooltip: l10n.statsShareTooltip,
+                    icon: const Icon(Icons.ios_share_rounded),
+                    onPressed: () => _showShareSheet(view),
+                  ),
+                IconButton(
+                  key: const ValueKey('stats-safe-mode-action'),
+                  tooltip: l10n.statsSafeModeTooltip,
+                  icon: Icon(
+                    _safeMode
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_outlined,
+                    color: _safeMode ? cs.primary : null,
+                  ),
+                  onPressed: _toggleSafeMode,
                 ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              l10n.statsPrivacyNote,
-              textAlign: TextAlign.center,
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            if (_initializing)
-              const CircularProgressIndicator()
-            else
-              FilledButton.icon(
-                onPressed: _enableStats,
-                icon: const Icon(Icons.power_settings_new_rounded),
-                label: Text(l10n.statsEnableButton),
-              ),
-          ],
-        ),
+                IconButton(
+                  key: const ValueKey('stats-settings-action'),
+                  tooltip: l10n.statsSettings,
+                  icon: const Icon(Icons.tune_rounded),
+                  onPressed: _showSettingsSheet,
+                ),
+              ]
+            : null,
       ),
+      body: enabled ? _buildEnabledBody(view) : _buildDisabledBody(),
     );
   }
 
-  // ── 已开启态 ──────────────────────────────────────────────────────
-
-  Widget _buildEnabledBody() {
+  Widget _buildEnabledBody(StatsViewData? view) {
     if (_loading && _snapshot == null) return _buildLoadingBody();
     if (_error != null && _snapshot == null) {
       return ErrorRetryView(message: _error, onRetry: _load);
     }
+    if (view == null) return _buildLoadingBody();
+
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final hp = ScreenLayout.horizontalPadding(screenWidth);
-    final sections = [
-      if (_reader.readingStatsShowComics) _buildDomain(isNovel: false),
-      if (_reader.readingStatsShowNovels) _buildDomain(isNovel: true),
-    ];
-    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final useColumns =
-        sections.length == 2 &&
-        screenWidth - hp * 2 >= 840 * textScale.clamp(1.0, 2.0);
+    final isWide =
+        ScreenLayout.contentWidth(screenWidth) >= ScreenLayout.wideBreakpoint;
+
+    final cards = _buildDashboardModules(view);
+    final heroCard = cards.hero;
+    final gridModules = cards.grid;
+
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(),
       child: CustomScrollView(
         key: const PageStorageKey('reading-stats'),
         physics: const AlwaysScrollableScrollPhysics(),
@@ -567,38 +545,48 @@ class _StatsPageState extends State<StatsPage> {
               child: LinearProgressIndicator(minHeight: 2),
             ),
           SliverPadding(
-            // 预留悬浮设置按钮与系统安全区，页底提示不被遮挡。
             padding: EdgeInsets.fromLTRB(
               hp,
-              AppSpacing.lg,
+              AppSpacing.sm,
               hp,
-              AppSpacing.xxl + 56 + MediaQuery.paddingOf(context).bottom,
+              AppSpacing.xxl + MediaQuery.paddingOf(context).bottom,
             ),
             sliver: SliverList.list(
               children: [
-                if (useColumns)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: sections[0]),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(child: sections[1]),
-                    ],
-                  )
-                else
-                  for (final (index, section) in sections.indexed) ...[
-                    if (index > 0) const SizedBox(height: AppSpacing.xl),
-                    section,
+                _buildFilterBar(l10n, cs),
+                if (_safeMode) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  _buildSafeModeBanner(l10n, cs, tt),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                if (!view.hasAnyVisibleData) ...[
+                  _buildEmptyDataCard(view),
+                  if (_offlineBundle.digestFor(_domain).totalCount > 0 ||
+                      _offlineBundle.abandonedHistoryWorks.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    _buildDigestionCard(view),
                   ],
+                ] else ...[
+                  if (heroCard != null) ...[
+                    heroCard,
+                    const SizedBox(height: AppSpacing.md),
+                  ],
+                  if (isWide && gridModules.length >= 2)
+                    _buildWideTwoColumns(gridModules)
+                  else
+                    for (var i = 0; i < gridModules.length; i++) ...[
+                      if (i > 0) const SizedBox(height: AppSpacing.md),
+                      gridModules[i].widget,
+                    ],
+                ],
                 const SizedBox(height: AppSpacing.lg),
                 Text(
-                  AppLocalizations.of(context)!.statsAccuracyHint,
+                  l10n.statsAccuracyHint,
                   key: const ValueKey('stats-accuracy-hint'),
                   textAlign: TextAlign.center,
-                  style: AppTypography.meta(Theme.of(context).textTheme)
-                      ?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                  style: AppTypography.meta(
+                    tt,
+                  )?.copyWith(color: cs.onSurfaceVariant),
                 ),
               ],
             ),
@@ -608,606 +596,315 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
-  Widget _buildDomain({required bool isNovel}) {
-    final l10n = AppLocalizations.of(context)!;
-    final snap = _snapshot;
-    // 无数据时不显示空态，直接按 0 渲染（热力图、tag 列表自然为空）。
-    final booksCount = snap == null
-        ? 0
-        : isNovel
-        ? novelsReadCount(snap)
-        : comicsReadCount(snap);
-    final middleCount = snap == null
-        ? 0
-        : isNovel
-        ? novelVolumesReadCount(snap)
-        : chaptersReadCount(snap);
-    final lastCount = snap == null
-        ? 0
-        : isNovel
-        ? novelChaptersReadCount(snap)
-        : pagesReadCount(snap);
-    final tags = snap == null
-        ? const <TagCount>[]
-        : isNovel
-        ? topNovelTags(snap)
-        : topTags(snap);
-    final daily =
-        (isNovel ? snap?.novelDaily : snap?.daily) ?? const <String, int>{};
-    final durationDaily =
-        (isNovel ? snap?.novelDurationDaily : snap?.comicDurationDaily) ??
-        const <String, int>{};
-    final durationSeconds = snap == null
-        ? 0
-        : isNovel
-        ? novelDurationSeconds(snap)
-        : comicDurationSeconds(snap);
-    final todayDuration = todayDurationSeconds(durationDaily);
-    final since = isNovel ? snap?.novelSince : snap?.since;
-    final overview = _OverviewCard(
-      books: booksCount,
-      middleCount: middleCount,
-      lastCount: lastCount,
-      words: isNovel && snap != null ? novelWordsReadCount(snap) : 0,
-      durationSeconds: durationSeconds,
-      todayDurationSeconds: todayDuration,
-      isNovel: isNovel,
-    );
-    final entries = <(String, Widget)>[];
-    for (final id in _sectionOrder(isNovel)) {
-      final visible = _sectionVisibility(isNovel)[id] ?? false;
-      if (!visible) continue;
-      final card = switch (id) {
-        'overview' => overview,
-        'tags' => _TagsCard(tags: tags),
-        'activity' => _ActivityChartCard(
-          daily: daily,
-          since: since,
-          isNovel: isNovel,
-        ),
-        _ => null,
-      };
-      if (card == null) continue;
-      entries.add((id, card));
-    }
-    // 至少保留一个由设置抽屉层强制；此处防御性兜底。
-    if (entries.isEmpty) {
-      entries.add(('overview', overview));
-    }
-
-    final domain = isNovel ? 'novel' : 'comic';
+  Widget _buildFilterBar(AppLocalizations l10n, ColorScheme cs) {
+    final showDomainSwitch = _comicsVisible && _novelsVisible;
     return Column(
-      key: ValueKey('stats-$domain'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(
-          title: isNovel ? l10n.novelTitle : l10n.comicTabLabel,
-          icon: isNovel ? Icons.menu_book_outlined : Icons.book_outlined,
-        ),
-        for (final entry in entries) ...[
-          const SizedBox(height: AppSpacing.md),
-          KeyedSubtree(
-            key: ValueKey('stats-$domain-${entry.$1}'),
-            child: entry.$2,
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildLoadingBody() {
-    return const Padding(
-      padding: EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        children: [
-          ShimmerShell(
-            child: ShimmerBox(
-              width: double.infinity,
-              height: 100,
-              radius: AppRadius.lg,
-            ),
-          ),
-          SizedBox(height: AppSpacing.md),
-          ShimmerShell(
-            child: ShimmerBox(
-              width: double.infinity,
-              height: 160,
-              radius: AppRadius.lg,
-            ),
-          ),
-          SizedBox(height: AppSpacing.md),
-          ShimmerShell(
-            child: ShimmerBox(
-              width: double.infinity,
-              height: 140,
-              radius: AppRadius.lg,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── 子组件 ──────────────────────────────────────────────────────────
-
-class _InfoRow extends StatelessWidget {
-  final IconData icon;
-  final String text;
-  const _InfoRow({required this.icon, required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: cs.primary),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(child: Text(text, style: tt.bodyMedium)),
-      ],
-    );
-  }
-}
-
-class _OverviewCard extends StatelessWidget {
-  final int books;
-  final int middleCount;
-  final int lastCount;
-  final int words;
-  final int durationSeconds;
-  final int todayDurationSeconds;
-  final bool isNovel;
-  const _OverviewCard({
-    required this.books,
-    required this.middleCount,
-    required this.lastCount,
-    required this.words,
-    required this.durationSeconds,
-    required this.todayDurationSeconds,
-    required this.isNovel,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final domain = isNovel ? 'novel' : 'comic';
-    final cells = [
-      _StatCell(
-        icon: Icons.book_outlined,
-        value: _format(books),
-        label: isNovel ? l10n.statsNovelsRead : l10n.comicTabLabel,
-      ),
-      _StatCell(
-        icon: isNovel ? Icons.library_books_outlined : Icons.list_alt_rounded,
-        value: _format(middleCount),
-        label: isNovel ? l10n.statsNovelVolumesRead : l10n.statsChaptersRead,
-      ),
-      _StatCell(
-        icon: isNovel ? Icons.list_alt_rounded : Icons.image_outlined,
-        value: _format(lastCount),
-        label: isNovel ? l10n.statsChaptersRead : l10n.statsPagesRead,
-      ),
-      if (isNovel)
-        _StatCell(
-          icon: Icons.text_fields_rounded,
-          value: _format(words),
-          label: l10n.statsNovelWordsRead,
-        ),
-      _StatCell(
-        key: ValueKey('stats-$domain-duration'),
-        icon: Icons.schedule_outlined,
-        value: _formatDuration(l10n, durationSeconds),
-        label: l10n.statsReadingDuration,
-        subtitle: todayDurationSeconds > 0
-            ? l10n.statsTodayDuration(
-                _formatDuration(l10n, todayDurationSeconds),
-              )
-            : null,
-      ),
-    ];
-    return Card(
-      color: cs.surfaceBright,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-            if (constraints.maxWidth >=
-                cells.length * 80 * scale.clamp(1.0, 1.5)) {
-              return IntrinsicHeight(
-                child: Row(
-                  children: [
-                    for (final (index, cell) in cells.indexed) ...[
-                      if (index > 0)
-                        const VerticalDivider(
-                          width: 1,
-                          indent: 8,
-                          endIndent: 8,
-                        ),
-                      Expanded(child: cell),
-                    ],
-                  ],
-                ),
-              );
-            }
-            final halfWidth = (constraints.maxWidth - AppSpacing.sm) / 2;
-            final lastSpansFull = cells.length.isOdd && cells.length > 3;
-            return Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.lg,
-              children: [
-                for (final (index, cell) in cells.indexed)
-                  SizedBox(
-                    width: lastSpansFull && index == cells.length - 1
-                        ? constraints.maxWidth
-                        : halfWidth,
-                    child: cell,
-                  ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  /// 千位逗号：1234 → '1,234'。统计值可能很大，逗号便于快速读取。
-  static String _format(int n) {
-    final s = n.toString();
-    final buffer = StringBuffer();
-    for (var i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) buffer.write(',');
-      buffer.write(s[i]);
-    }
-    return buffer.toString();
-  }
-
-  static String _formatDuration(AppLocalizations l10n, int seconds) {
-    if (seconds <= 0) return l10n.statsDurationMinutes(0);
-    if (seconds < 60) return l10n.statsDurationLessThanMinute;
-    final totalMinutes = seconds ~/ 60;
-    if (totalMinutes < 60) return l10n.statsDurationMinutes(totalMinutes);
-    final hours = totalMinutes ~/ 60;
-    final remMinutes = totalMinutes % 60;
-    if (remMinutes == 0) return l10n.statsDurationHours(hours);
-    return l10n.statsDurationHoursMinutes(hours, remMinutes);
-  }
-}
-
-class _StatCell extends StatelessWidget {
-  final IconData icon;
-  final String value;
-  final String label;
-  final String? subtitle;
-  const _StatCell({
-    super.key,
-    required this.icon,
-    required this.value,
-    required this.label,
-    this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 20, color: cs.primary),
-        const SizedBox(height: AppSpacing.xs),
-        FittedBox(
-          child: Text(
-            value,
-            style: tt.headlineMedium?.copyWith(
-              color: cs.onSurface,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-          textAlign: TextAlign.center,
-        ),
-        if (subtitle != null) ...[
-          const SizedBox(height: 2),
-          Text(
-            subtitle!,
-            style: tt.labelSmall?.copyWith(color: cs.primary),
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _TagsCard extends StatelessWidget {
-  final List<TagCount> tags;
-  const _TagsCard({required this.tags});
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final maxCount = tags.isEmpty ? 1 : tags.first.count;
-    return Card(
-      color: cs.surfaceBright,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.style_outlined, size: 20, color: cs.primary),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(child: Text(l10n.statsTopTags, style: tt.titleMedium)),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
-            if (tags.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-                child: Center(
-                  child: Text(
-                    l10n.statsNoTags,
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ),
-              )
-            else
-              for (final t in tags)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                  child: _TagBar(name: t.name, count: t.count, max: maxCount),
-                ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TagBar extends StatelessWidget {
-  final String name;
-  final int count;
-  final int max;
-  const _TagBar({required this.name, required this.count, required this.max});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final ratio = max <= 0 ? 0.0 : count / max;
-    return Row(
-      children: [
-        SizedBox(
-          width: 72,
-          child: Text(
-            name,
-            style: tt.bodySmall,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: AppRadius.xsR,
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 10,
-              backgroundColor: cs.surfaceContainerHighest,
-              valueColor: AlwaysStoppedAnimation(cs.primary),
-            ),
-          ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Text(
-          '$count',
-          style: tt.labelSmall?.copyWith(color: cs.onSurface),
-          textAlign: TextAlign.end,
-        ),
-      ],
-    );
-  }
-}
-
-/// 阅读活跃度图表卡片。
-///
-/// 根据 [ReaderSettings.readingStatsChartStyle] 渲染热力图或条形图；
-/// 图例同步切换。卡片标题保持"阅读活跃度"。
-class _ActivityChartCard extends StatelessWidget {
-  final Map<String, int> daily;
-  final DateTime? since;
-  final bool isNovel;
-  const _ActivityChartCard({
-    required this.daily,
-    required this.isNovel,
-    this.since,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final reader = ReaderSettings();
-    final style = isNovel
-        ? reader.novelReadingStatsChartStyle
-        : reader.readingStatsChartStyle;
-    final useBar = style == 1;
-    final countLabel = isNovel
-        ? l10n.statsNovelWordsOnDate
-        : l10n.statsPagesOnDate;
-    return Card(
-      color: cs.surfaceBright,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  useBar
-                      ? Icons.bar_chart_rounded
-                      : Icons.calendar_month_outlined,
-                  size: 20,
-                  color: cs.primary,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(l10n.statsActivityHeatmap, style: tt.titleMedium),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
-            useBar
-                ? BarChartGrid(dailyCounts: daily, countLabel: countLabel)
-                : HeatmapGrid(
-                    dailyCounts: daily,
-                    countLabel: countLabel,
-                    thresholds: isNovel
-                        ? const [1000, 5000, 10000]
-                        : const [50, 150, 300],
-                  ),
-            const SizedBox(height: AppSpacing.sm),
-            if (!useBar)
-              const Align(
-                alignment: Alignment.centerRight,
-                child: HeatmapLegend(),
+        if (showDomainSwitch) ...[
+          SegmentedButton<StatsDomain>(
+            key: const ValueKey('stats-domain-selector'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(
+                value: StatsDomain.all,
+                label: Text(l10n.statsDomainAll),
               ),
-            if (since != null)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xs),
-                child: Text(
-                  l10n.statsRecordingSince(_formatDate(since!)),
-                  style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
+              ButtonSegment(
+                value: StatsDomain.comic,
+                label: Text(l10n.comicTabLabel),
               ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 设置抽屉里"显示组件"节的可拖拽列表。
-///
-/// 三行顺序由 [ReaderSettings.readingStatsSectionOrder] 决定；长按行首把手拖动
-/// 重排，松手后调 [onReorder] 写回。每行右侧的显示开关走 [onToggle]，关闭
-/// 最后一个时会由父级弹出"至少保留一个"提示。
-class _SectionReorderList extends StatelessWidget {
-  final BuildContext ctx;
-  final void Function(void Function()) setSheetState;
-  final Future<void> Function(
-    BuildContext sheetCtx,
-    void Function(void Function()) setSheetState, {
-    required String sectionId,
-    required bool next,
-  })
-  onToggle;
-  final Future<void> Function(List<String> newOrder) onReorder;
-  final List<String> order;
-  final Map<String, bool> visibility;
-
-  const _SectionReorderList({
-    required this.ctx,
-    required this.setSheetState,
-    required this.onToggle,
-    required this.onReorder,
-    required this.order,
-    required this.visibility,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final cs = Theme.of(context).colorScheme;
-    final meta = <String, ({IconData icon, String label, bool value})>{
-      'overview': (
-        icon: Icons.book_outlined,
-        label: l10n.statsSectionOverview,
-        value: visibility['overview']!,
-      ),
-      'tags': (
-        icon: Icons.style_outlined,
-        label: l10n.statsTopTags,
-        value: visibility['tags']!,
-      ),
-      'activity': (
-        icon: Icons.calendar_month_outlined,
-        label: l10n.statsActivityHeatmap,
-        value: visibility['activity']!,
-      ),
-    };
-
-    return ReorderableListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      buildDefaultDragHandles: false,
-      itemCount: order.length,
-      onReorderItem: (oldIndex, newIndex) {
-        // onReorderItem 已对 newIndex 做过校正（移除 oldIndex 处的项后），
-        // 直接 remove+insert 即可。
-        final next = List<String>.of(order);
-        final item = next.removeAt(oldIndex);
-        next.insert(newIndex, item);
-        onReorder(next);
-      },
-      proxyDecorator: (child, _, _) => Material(
-        color: Colors.transparent,
-        elevation: 2,
-        borderRadius: BorderRadius.circular(8),
-        child: child,
-      ),
-      itemBuilder: (context, i) {
-        final id = order[i];
-        final m = meta[id]!;
-        return Padding(
-          key: ValueKey(id),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-          child: Row(
-            children: [
-              // 拖拽把手：长按启动拖动
-              ReorderableDragStartListener(
-                index: i,
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  child: Icon(
-                    Icons.drag_handle_rounded,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              Icon(m.icon, color: cs.primary),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  m.label,
-                  style: Theme.of(context).textTheme.bodyLarge,
-                ),
-              ),
-              Switch(
-                value: m.value,
-                onChanged: (v) =>
-                    onToggle(ctx, setSheetState, sectionId: id, next: v),
+              ButtonSegment(
+                value: StatsDomain.novel,
+                label: Text(l10n.novelTitle),
               ),
             ],
+            selected: {_domain},
+            onSelectionChanged: (sel) {
+              final next = sel.single;
+              setState(() {
+                _domain = next;
+                _selectedTrendIndex = null;
+                _selectedHeatmapDay = null;
+                _selectedRadarIndex = null;
+                _pickedDustyWork = null;
+                if (next == StatsDomain.all) {
+                  _activityMetric = _ActivityMetric.duration;
+                }
+              });
+            },
           ),
-        );
-      },
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            key: const ValueKey('stats-range-selector'),
+            children: [
+              for (final entry in <(StatsRange, String)>[
+                (StatsRange.days7, l10n.statsRangeDays7),
+                (StatsRange.days30, l10n.statsRangeDays30),
+                (StatsRange.year, l10n.statsRangeYear),
+                (StatsRange.all, l10n.statsRangeAll),
+              ]) ...[
+                ChoiceChip(
+                  key: ValueKey('stats-range-${entry.$1.name}'),
+                  label: Text(entry.$2),
+                  selected: _range == entry.$1,
+                  onSelected: (_) {
+                    if (_range == entry.$1) return;
+                    setState(() {
+                      _range = entry.$1;
+                      _rangeUserPicked = true;
+                      _selectedTrendIndex = null;
+                    });
+                  },
+                ),
+                const SizedBox(width: AppSpacing.sm),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSafeModeBanner(
+    AppLocalizations l10n,
+    ColorScheme cs,
+    TextTheme tt,
+  ) {
+    return Container(
+      key: const ValueKey('stats-safe-mode-banner'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.65),
+        borderRadius: AppRadius.mdR,
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.shield_outlined,
+            size: AppIconSize.md,
+            color: cs.onPrimaryContainer,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              l10n.statsSafeModeBanner,
+              style: AppTypography.meta(
+                tt,
+              )?.copyWith(color: cs.onPrimaryContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  ({Widget? hero, List<({Widget widget, int weight})> grid})
+  _buildDashboardModules(StatsViewData view) {
+    final isNovelOnly = _domain == StatsDomain.novel;
+    final showOverview = isNovelOnly
+        ? _reader.novelReadingStatsShowOverview
+        : _reader.readingStatsShowOverview;
+    final showActivity = isNovelOnly
+        ? _reader.novelReadingStatsShowActivityChart
+        : _reader.readingStatsShowActivityChart;
+    final showTags = isNovelOnly
+        ? _reader.novelReadingStatsShowTags
+        : _reader.readingStatsShowTags;
+    final order = isNovelOnly
+        ? _reader.novelReadingStatsSectionOrder
+        : _reader.readingStatsSectionOrder;
+
+    final hero = showOverview
+        ? KeyedSubtree(
+            key: const ValueKey('stats-hero-card'),
+            child: _buildHeroCard(view),
+          )
+        : null;
+
+    final orderedGrid = <({Widget widget, int weight})>[];
+    var insertedTopWorks = false;
+
+    for (final sectionId in order) {
+      if (sectionId == 'activity' && showActivity) {
+        orderedGrid.add((
+          widget: KeyedSubtree(
+            key: const ValueKey('stats-activity-card'),
+            child: _buildActivitySection(view),
+          ),
+          weight: 5,
+        ));
+      } else if (sectionId == 'tags' && showTags) {
+        if (!insertedTopWorks) {
+          insertedTopWorks = true;
+          orderedGrid.add((
+            widget: KeyedSubtree(
+              key: const ValueKey('stats-top-works-card'),
+              child: _buildTopWorksCard(view),
+            ),
+            weight: 6,
+          ));
+        }
+        orderedGrid.add((
+          widget: KeyedSubtree(
+            key: const ValueKey('stats-tags-card'),
+            child: _buildTagsSection(view),
+          ),
+          weight: 4,
+        ));
+      }
+    }
+
+    if (!insertedTopWorks) {
+      orderedGrid.add((
+        widget: KeyedSubtree(
+          key: const ValueKey('stats-top-works-card'),
+          child: _buildTopWorksCard(view),
+        ),
+        weight: 6,
+      ));
+    }
+
+    orderedGrid.add((
+      widget: KeyedSubtree(
+        key: const ValueKey('stats-rhythm-card'),
+        child: _buildRhythmCard(view),
+      ),
+      weight: 5,
+    ));
+    orderedGrid.add((
+      widget: KeyedSubtree(
+        key: const ValueKey('stats-digestion-card'),
+        child: _buildDigestionCard(view),
+      ),
+      weight: 4,
+    ));
+    orderedGrid.add((
+      widget: KeyedSubtree(
+        key: const ValueKey('stats-milestones-card'),
+        child: _buildMilestonesCard(view),
+      ),
+      weight: 3,
+    ));
+
+    return (hero: hero, grid: orderedGrid);
+  }
+
+  Widget _buildWideTwoColumns(List<({Widget widget, int weight})> modules) {
+    final (leftIndices, rightIndices) = ScreenLayout.splitTwoColumns(
+      modules.length,
+      (i) => modules[i].weight,
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < leftIndices.length; i++) ...[
+                if (i > 0) const SizedBox(height: AppSpacing.md),
+                modules[leftIndices[i]].widget,
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < rightIndices.length; i++) ...[
+                if (i > 0) const SizedBox(height: AppSpacing.md),
+                modules[rightIndices[i]].widget,
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
-String _formatDate(DateTime t) =>
+// ── 共享格式化与主题助手 ──────────────────────────────────────────────
+
+Color _statsDomainAccent(ColorScheme cs, StatsDomain domain) =>
+    domain == StatsDomain.novel ? cs.tertiary : cs.primary;
+
+String _statsFormatInt(int n) {
+  final neg = n < 0;
+  final s = n.abs().toString();
+  final buffer = StringBuffer();
+  if (neg) buffer.write('-');
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(s[i]);
+  }
+  return buffer.toString();
+}
+
+String _statsFormatCompactCount(int n) {
+  if (n >= 10000) {
+    final wan = n / 10000.0;
+    return wan >= 100 ? '${wan.round()}万' : '${wan.toStringAsFixed(1)}万';
+  }
+  return _statsFormatInt(n);
+}
+
+String _statsFormatDuration(AppLocalizations l10n, int seconds) {
+  if (seconds <= 0) return l10n.statsDurationMinutes(0);
+  if (seconds < 60) return l10n.statsDurationLessThanMinute;
+  final totalMinutes = seconds ~/ 60;
+  if (totalMinutes < 60) return l10n.statsDurationMinutes(totalMinutes);
+  final hours = totalMinutes ~/ 60;
+  final remMinutes = totalMinutes % 60;
+  if (remMinutes == 0) return l10n.statsDurationHours(hours);
+  return l10n.statsDurationHoursMinutes(hours, remMinutes);
+}
+
+String _statsFormatRingMinutes(int seconds) {
+  if (seconds <= 0) return '0m';
+  if (seconds < 60) return '<1m';
+  final mins = seconds ~/ 60;
+  if (mins < 60) return '${mins}m';
+  final hours = mins / 60.0;
+  return (hours - hours.round()).abs() < 0.05
+      ? '${hours.round()}h'
+      : '${hours.toStringAsFixed(1)}h';
+}
+
+String _statsFormatDate(DateTime t) =>
     '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
+String _statsSourceLabel(AppLocalizations l10n, String sourceKey) =>
+    switch (sourceKey) {
+      'online_comic' || 'online' => l10n.statsSourceOnlineComic,
+      'pica' => l10n.statsSourcePica,
+      'local_comic' || 'local' => l10n.statsSourceLocalComic,
+      'online_novel' => l10n.statsSourceOnlineNovel,
+      'local_novel' => l10n.statsSourceLocalNovel,
+      _ => sourceKey,
+    };
+
+String _statsWorkSourceLabel(
+  AppLocalizations l10n, {
+  required String source,
+  required bool isNovel,
+}) {
+  if (isNovel) {
+    return source == 'local'
+        ? l10n.statsSourceLocalNovel
+        : l10n.statsSourceOnlineNovel;
+  }
+  return switch (source) {
+    'pica' => l10n.statsSourcePica,
+    'local' => l10n.statsSourceLocalComic,
+    _ => l10n.statsSourceOnlineComic,
+  };
+}

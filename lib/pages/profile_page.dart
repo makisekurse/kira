@@ -8,6 +8,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/novel_reading_progress.dart';
+import '../models/pica_settings.dart';
+import '../models/reader_settings.dart';
 import '../models/user_manager.dart';
 import '../repositories/comic_detail_repository.dart';
 import '../repositories/novel_repository.dart';
@@ -24,6 +26,8 @@ import '../utils/favorite_image_store.dart';
 import '../utils/novel_illustration_cache.dart';
 import '../utils/novel_reading_store.dart';
 import '../utils/reading_history.dart';
+import '../utils/reading_stats.dart';
+import '../utils/reading_stats_offline.dart';
 import '../utils/remote_notice_service.dart';
 import '../utils/screen_layout.dart';
 import '../utils/settings_rebuild_guard.dart';
@@ -48,6 +52,8 @@ class _ProfilePageState extends State<ProfilePage>
     with SettingsRebuildGuard<ProfilePage>, BranchDeferredInit {
   final _user = UserManager();
   final _favoriteImages = FavoriteImageStore();
+  final _readerSettings = ReaderSettings();
+  final _picaSettings = PicaSettings();
 
   /// 最近一次阅读记录,供「继续阅读」入口展示。null 表示无本地阅读记录。
   ({String pathWord, ReadingRecord record, String comicName})? _continueRecord;
@@ -58,19 +64,26 @@ class _ProfilePageState extends State<ProfilePage>
   /// 可再生缓存总占用（图片/正文/超分/临时诊断）；异步计算完成前为 null。
   int? _totalCacheBytes;
 
+  /// 阅读统计入口副标题摘要（严格联动 `PicaSettings.hideEntry`）。
+  ProfileStatsSummary? _statsSummary;
+
   bool _branchVisible = true;
   bool _comicHistoryDirty = false;
   bool _novelHistoryDirty = false;
+  bool _statsSummaryDirty = false;
 
   @override
   void initState() {
     super.initState();
     _user.addListener(handleSettingsChanged);
     _favoriteImages.addListener(_onFavoriteImagesChanged);
+    _readerSettings.addListener(_onStatsSummaryDependencyChanged);
+    _picaSettings.addListener(_onStatsSummaryDependencyChanged);
     // 页面常驻于底部导航分支，initState 只在首次进入时跑一次；
     // 漫画与轻小说进度监听解耦，且在非前台时仅标脏、切回前台再刷，避免阅读翻页触发后台读盘。
     ReadingHistory.changes.addListener(_onComicHistoryChanged);
     NovelReadingStore.changes.addListener(_onNovelHistoryChanged);
+    ReadingStats.changes.addListener(_onStatsSummaryDependencyChanged);
     deferInitialLoadToBranchActivation();
   }
 
@@ -79,6 +92,7 @@ class _ProfilePageState extends State<ProfilePage>
     unawaited(_loadContinueRecord());
     unawaited(_loadContinueNovel());
     unawaited(_loadCacheSizeSummary());
+    unawaited(_loadStatsSummary());
     unawaited(_favoriteImages.ensureLoaded());
   }
 
@@ -97,11 +111,18 @@ class _ProfilePageState extends State<ProfilePage>
         _novelHistoryDirty = false;
         unawaited(_loadContinueNovel());
       }
+      if (_statsSummaryDirty) {
+        _statsSummaryDirty = false;
+        unawaited(_loadStatsSummary());
+      }
     }
   }
 
   @override
   void dispose() {
+    ReadingStats.changes.removeListener(_onStatsSummaryDependencyChanged);
+    _picaSettings.removeListener(_onStatsSummaryDependencyChanged);
+    _readerSettings.removeListener(_onStatsSummaryDependencyChanged);
     NovelReadingStore.changes.removeListener(_onNovelHistoryChanged);
     ReadingHistory.changes.removeListener(_onComicHistoryChanged);
     _favoriteImages.removeListener(_onFavoriteImagesChanged);
@@ -149,6 +170,31 @@ class _ProfilePageState extends State<ProfilePage>
     unawaited(_loadContinueNovel());
   }
 
+  void _onStatsSummaryDependencyChanged() {
+    if (!branchInitialLoadStarted) return;
+    if (!_branchVisible) {
+      _statsSummaryDirty = true;
+      return;
+    }
+    unawaited(_loadStatsSummary());
+  }
+
+  Future<void> _loadStatsSummary() async {
+    try {
+      final summary = await computeProfileStatsSummary();
+      if (!mounted) return;
+      setState(() => _statsSummary = summary);
+    } catch (e, stack) {
+      unawaited(
+        AppLogger.instance.recordWarning(
+          e,
+          stackTrace: stack,
+          source: 'profile.load_stats_summary',
+        ),
+      );
+    }
+  }
+
   Future<void> _loadCacheSizeSummary() async {
     try {
       final tempDir = await getTemporaryDirectory();
@@ -191,8 +237,9 @@ class _ProfilePageState extends State<ProfilePage>
     var comicName = record.comicName;
     if (comicName.isEmpty) {
       try {
-        final data = await ComicDetailRepository(latest.pathWord)
-            .loadFromCache();
+        final data = await ComicDetailRepository(
+          latest.pathWord,
+        ).loadFromCache();
         comicName = data?.comic.name ?? '';
       } catch (e, stack) {
         unawaited(

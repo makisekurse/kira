@@ -186,4 +186,66 @@ void main() {
       expect(restored.novelSince, isNull);
     },
   );
+
+  test(
+    'schema v2 pica buckets, dailyWorks, hourlySec and config roundtrip cleanly',
+    () async {
+      final at = DateTime(2026, 10, 12, 23, 30);
+      await ReadingStats.recordComicPageVisible(
+        pathWord: 'pica:xyz',
+        chapterUuid: 'pica:xyz:ep:1',
+        pageIndex: 0,
+        comicName: 'PicaWork',
+        tags: const ['TagA'],
+        authors: const ['AuthorP'],
+        readAt: at,
+      );
+      await ReadingStats.recordReadingDuration(
+        seconds: 300,
+        isNovel: false,
+        startedAt: at,
+        recordedAt: at.add(const Duration(minutes: 5)),
+        pathWord: 'pica:xyz',
+      );
+      await ReadingStats.updateConfig(
+        goalMode: ReadingStatsConfig.goalModeWeekly,
+        weeklyGoalDays: 5,
+        dailyGoalMinutes: 45,
+        picaPrivacyMode: ReadingStatsConfig.picaPrivacyDurationOnly,
+      );
+
+      final service = SettingsBackupService(
+        journal: MemoryBackupJournal(),
+        runtime: _StatsRuntime(),
+        logger: TestBackupLogger(),
+      );
+      final codec = BackupCodec();
+      final exported = (await service.capture()).select({
+        BackupCategory.readingStatistics,
+      });
+      final bytes = await codec.encode(await codec.prepare(exported));
+      final decoded = await codec.decode(bytes.bytes);
+
+      await ReadingStats.clear();
+      await service.restore(decoded, {BackupCategory.readingStatistics});
+      SharedPreferences.resetStatic();
+      ReadingStats.reloadFromPrefs();
+      final restored = await ReadingStats.load();
+      expect(restored.picaDaily['2026-10-12'], 1);
+      expect(restored.picaTotalDurationSeconds, 300);
+      expect(restored.picaHourlySec[23], 300);
+      expect(
+        restored.dailyWorks['2026-10-12']!.comics['pica:xyz']!.durationSeconds,
+        300,
+      );
+      expect(restored.comicMeta['pica:xyz']!.authors, ['AuthorP']);
+      expect(restored.config.goalMode, ReadingStatsConfig.goalModeWeekly);
+      expect(restored.config.weeklyGoalDays, 5);
+      expect(restored.config.dailyGoalMinutes, 45);
+      expect(
+        restored.config.picaPrivacyMode,
+        ReadingStatsConfig.picaPrivacyDurationOnly,
+      );
+    },
+  );
 }
